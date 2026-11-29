@@ -8,6 +8,7 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 
 import java.net.URI;
@@ -135,6 +136,21 @@ public class MemberConverter {
                 .nextCursor(nextCursor)
                 .hasNext(hasNext)
                 .pageSize(pageSize)
+                .build();
+    }
+
+    public static MemberResponse.MemberRecommend toMemberRecommend(
+            MemberRecommendRow row,
+            List<String> genres
+    ) {
+        return MemberResponse.MemberRecommend.builder()
+                .id(row.id())
+                .nickname(row.nickname())
+                .profileImageUrl(row.profileImageObjectKey())
+                .genres(genres)
+                .representativeSongTitle(row.representativeSongTitle())
+                .representativeSongSinger(row.representativeSongSinger())
+                .isFollowing(row.isFollowing())
                 .build();
     }
 }

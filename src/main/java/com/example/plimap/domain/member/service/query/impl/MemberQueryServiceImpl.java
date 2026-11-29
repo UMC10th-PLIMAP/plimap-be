@@ -205,6 +205,11 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         return MemberConverter.toPagination(data, rows.nextCursor(), rows.hasNext(), rows.pageSize());
     }
 
+    @Override
+    public Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
+        return memberQueryRepository.getRecommendMembers(memberId, cursor, pageSize);
+    }
+
     private Member getVisibleActiveMember(Long targetMemberId, Long viewerId) {
         return memberQueryRepository.findVisibleActiveMember(targetMemberId, viewerId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));

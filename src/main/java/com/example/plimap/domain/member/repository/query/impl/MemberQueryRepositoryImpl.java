@@ -4,26 +4,25 @@ import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.CursorInfo;
 import com.example.plimap.domain.member.dto.MemberSearchCursorInfo;
 import com.example.plimap.domain.member.dto.Pagination;
+import com.example.plimap.domain.member.dto.RecommendCursorInfo;
+import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.QMember;
 import com.example.plimap.domain.member.entity.QMemberFollow;
+import com.example.plimap.domain.member.entity.QMemberGenre;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.auth.entity.QSocialAccount;
 import com.example.plimap.domain.report.entity.QReport;
+import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
+import com.querydsl.core.Tuple;
 import com.querydsl.core.types.Projections;
-import com.querydsl.core.types.dsl.BooleanExpression;
-import com.querydsl.core.types.dsl.CaseBuilder;
-import com.querydsl.core.types.dsl.DateTimePath;
-import com.querydsl.core.types.dsl.Expressions;
-import com.querydsl.core.types.dsl.NumberExpression;
-import com.querydsl.core.types.dsl.NumberPath;
-import com.querydsl.core.types.dsl.StringPath;
+import com.querydsl.core.types.dsl.*;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
@@ -34,8 +33,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 @Repository
 @RequiredArgsConstructor
@@ -247,6 +245,102 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
         return MemberConverter.toPagination(data, nextCursor, hasNext, pageSize);
     }
 
+    @Override
+    public Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
+        RecommendCursorInfo cursorInfo = recommendParseCursor(cursor);
+
+        QMember target = QMember.member;
+        QTrack track = QTrack.track;
+        QMemberGenre targetGenre = new QMemberGenre("targetGenre");
+        QMemberGenre viewerGenre = new QMemberGenre("viewerGenre");
+
+        NumberExpression<Long> matchedGenreCount =
+                Expressions.numberTemplate(
+                        Long.class,
+                        "({0})",
+                        JPAExpressions
+                                .select(targetGenre.genre.id.countDistinct())
+                                .from(targetGenre)
+                                .where(
+                                        targetGenre.member.id.eq(target.id),
+                                        targetGenre.genre.id.in(
+                                                JPAExpressions
+                                                        .select(viewerGenre.genre.id)
+                                                        .from(viewerGenre)
+                                                        .where(viewerGenre.member.id.eq(memberId))
+                                        )
+                                )
+                );
+
+        List<MemberRecommendRow> data = queryFactory
+                .select(
+                        Projections.constructor(
+                                MemberRecommendRow.class,
+                                target.id,
+                                target.nickname,
+                                target.profileImageObjectKey,
+                                target.createdAt,
+                                matchedGenreCount,
+                                track.title,
+                                track.artistName,
+                                isFollowedByViewer(memberId, target.id)
+                        )
+                )
+                .from(target)
+                .leftJoin(target.track, track)
+                .where(
+                        target.id.ne(memberId),
+                        target.status.eq(MemberStatus.ACTIVE),
+                        target.deletedAt.isNull(),
+                        target.reportCount.lt(REPORT_HIDE_THRESHOLD),
+                        notFollowingMember(memberId, target.id),
+                        recommendCursorCondition(
+                                matchedGenreCount,
+                                target.createdAt,
+                                target.id,
+                                cursorInfo
+                        )
+                )
+                .orderBy(
+                        matchedGenreCount.desc(),
+                        target.createdAt.desc(),
+                        target.id.desc()
+                )
+                .limit(pageSize + 1)
+                .fetch();
+
+        boolean hasNext = data.size() > pageSize;
+        if (hasNext) {
+            data.remove(pageSize.intValue());
+        }
+
+        MemberRecommendRow last = data.get(data.size() - 1);
+
+        String nextCursor = hasNext
+                ? encodeRecommendCursor(last)
+                : null;
+
+        List<Long> memberIds = data.stream()
+                .map(MemberRecommendRow::id)
+                .toList();
+
+        Map<Long, List<String>> genresMap = getMemberGenres(memberIds);
+
+        List<MemberResponse.MemberRecommend> response = data.stream()
+                .map(row -> MemberConverter.toMemberRecommend(
+                        row,
+                        genresMap.getOrDefault(row.id(), List.of())
+                ))
+                .toList();
+
+        return MemberConverter.toPagination(
+                response,
+                nextCursor,
+                hasNext,
+                pageSize
+        );
+    }
+
     private BooleanExpression searchQueryCondition(QMember target, String query) {
         if (query == null || query.isBlank()) {
             return null;
@@ -415,5 +509,98 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.createdAt.eq(createdAt)
                                 .and(counterpartId.lt(memberId))
                 );
+    }
+
+    private RecommendCursorInfo recommendParseCursor(String cursor) {
+        if (cursor == null) {
+            return new RecommendCursorInfo(null, null, null);
+        }
+        try {
+            String[] parts = cursor.split("/");
+            if (parts.length != 3) {
+                throw new MemberException(GeneralErrorCode.INVALID_CURSOR);
+            }
+
+            long matchedGenreCount = Long.parseLong(parts[0]);
+            Instant createdAt = Instant.parse(parts[1]);
+            long memberId = Long.parseLong(parts[2]);
+
+            return new RecommendCursorInfo(
+                    matchedGenreCount,
+                    createdAt,
+                    memberId
+            );
+
+        } catch (DateTimeParseException | NumberFormatException e) {
+            throw new MemberException(GeneralErrorCode.INVALID_CURSOR, e);
+        }
+    }
+
+    private BooleanExpression recommendCursorCondition(
+            NumberExpression<Long> matchedGenreCount,
+            DateTimePath<Instant> createdAt,
+            NumberPath<Long> memberId,
+            RecommendCursorInfo cursor
+    ) {
+        if (cursor == null || cursor.createdAt() == null || cursor.memberId() == null) {
+            return null;
+        }
+
+        return matchedGenreCount.lt(cursor.matchedGenreCount())
+                .or(
+                        matchedGenreCount.eq(cursor.matchedGenreCount())
+                                .and(createdAt.lt(cursor.createdAt()))
+                )
+                .or(
+                        matchedGenreCount.eq(cursor.matchedGenreCount())
+                                .and(createdAt.eq(cursor.createdAt()))
+                                .and(memberId.lt(cursor.memberId()))
+                );
+    }
+
+    private String encodeRecommendCursor(MemberRecommendRow last) {
+        return last.matchedGenreCount()
+                + "/"
+                + last.createdAt()
+                + "/"
+                + last.id();
+    }
+
+    private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {
+        QMemberGenre memberGenre = QMemberGenre.memberGenre;
+
+        List<Tuple> results = queryFactory
+                .select(
+                        memberGenre.member.id,
+                        memberGenre.genre.name
+                )
+                .from(memberGenre)
+                .where(memberGenre.member.id.in(memberIds))
+                .fetch();
+
+        Map<Long, List<String>> genresMap = new HashMap<>();
+
+        for (Tuple result : results) {
+            Long id = result.get(memberGenre.member.id);
+            String genreName = result.get(memberGenre.genre.name);
+
+            genresMap.computeIfAbsent(id, key -> new ArrayList<>())
+                    .add(genreName);
+        }
+
+        return genresMap;
+    }
+
+    private BooleanExpression notFollowingMember(Long memberId, NumberPath<Long> targetId) {
+        QMemberFollow memberFollow = new QMemberFollow("memberFollow");
+
+        return JPAExpressions
+                .selectOne()
+                .from(memberFollow)
+                .where(
+                        memberFollow.follower.id.eq(memberId),
+                        memberFollow.following.id.eq(targetId)
+                )
+                .notExists();
     }
 }
