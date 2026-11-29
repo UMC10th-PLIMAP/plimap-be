@@ -226,7 +226,7 @@ class YoutubeCandidateValidatorTest {
 
     static Stream<Arguments> suffixCases() {
         return Stream.of(
-                Arguments.of("Song", "SongLive", true),
+                Arguments.of("Song", "SongLive", false),
                 Arguments.of("Song", "Song Live2", true),
                 Arguments.of("Song", "Song Live한", true),
                 Arguments.of("Song", "Song 한Live", true),

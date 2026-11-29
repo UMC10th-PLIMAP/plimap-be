@@ -3,7 +3,9 @@ package com.example.plimap.domain.track.service.command;
 import com.example.plimap.domain.track.dto.TrackMetadataCache;
 import com.example.plimap.global.external.youtube.dto.YoutubeSearchResponse;
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -17,6 +19,7 @@ public final class YoutubeCandidateValidator {
     private static final Pattern ANNOTATION = Pattern.compile(
             "\\(([^()]*)\\)|\\[([^\\[\\]]*)\\]| [-–—|] (.*)"
     );
+    private static final Pattern BRACKET = Pattern.compile("\\(([^()]*)\\)|\\[([^\\[\\]]*)\\]");
     private static final Pattern VERSION = bounded("instrumental|inst|cover|remix|sped up|live clip|live");
     private static final Pattern VIDEO_TYPE = bounded("full album|playlist");
 
@@ -33,7 +36,11 @@ public final class YoutubeCandidateValidator {
         String title = normalize(metadata.title());
         String artist = normalize(metadata.artistName());
         String videoTitle = normalize(candidate.snippet().title());
-        if (title.isEmpty() || artist.isEmpty() || !videoTitle.contains(title)) {
+        if (title.isEmpty() || artist.isEmpty()) {
+            return false;
+        }
+        List<TextRange> titleRanges = findTitleRanges(videoTitle, title);
+        if (titleRanges.isEmpty()) {
             return false;
         }
 
@@ -43,12 +50,13 @@ public final class YoutubeCandidateValidator {
             return false;
         }
 
-        Set<String> selectedVersions = findVersions(title, null);
-        // 원래 판별 영역과 경계를 유지하면서 실제 곡 제목에 겹치는 키워드만 보호한다.
+        List<TextRange> protectedRanges = findProtectedRanges(videoTitle, titleRanges);
+        Set<String> selectedVersions = findVersions(title, List.of(), title.length());
+        // 원래 판별 영역과 경계를 유지하면서 실제 제목에 완전히 포함된 키워드만 보호함
         Set<String> videoVersions = new HashSet<>(selectedVersions);
-        videoVersions.addAll(findVersions(videoTitle, title));
+        videoVersions.addAll(findVersions(videoTitle, protectedRanges, titleRanges.getFirst().end()));
         return selectedVersions.equals(videoVersions)
-                && findKeywords(videoTitle, VIDEO_TYPE, title).isEmpty();
+                && findKeywords(videoTitle, VIDEO_TYPE, protectedRanges).isEmpty();
     }
 
     private static String normalize(String value) {
@@ -61,16 +69,14 @@ public final class YoutubeCandidateValidator {
         return WHITESPACE.matcher(normalized).replaceAll(" ").strip();
     }
 
-    private static Set<String> findVersions(String title, String protectedTitle) {
-        Set<String> keywords = findKeywords(title, VERSION, protectedTitle);
-        if (protectedTitle != null) {
-            int titleEnd = title.indexOf(protectedTitle) + protectedTitle.length();
-            // 문자열을 자르지 않아 제목 끝과 키워드 사이의 원래 단어 경계를 유지한다.
+    private static Set<String> findVersions(String title, List<TextRange> protectedRanges, int titleEnd) {
+        Set<String> keywords = findKeywords(title, VERSION, protectedRanges);
+        if (titleEnd < title.length()) {
+            // 문자열을 자르지 않고 제목 끝과 키워드 사이의 원래 단어 경계를 유지
             Matcher suffixVersions = VERSION.matcher(title);
             while (suffixVersions.find()) {
                 if (suffixVersions.start() >= titleEnd
-                        && !overlapsTitle(title, protectedTitle,
-                                suffixVersions.start(), suffixVersions.end())) {
+                        && !isProtected(protectedRanges, suffixVersions.start(), suffixVersions.end())) {
                     keywords.add(suffixVersions.group());
                 }
             }
@@ -86,7 +92,7 @@ public final class YoutubeCandidateValidator {
         return versions;
     }
 
-    private static Set<String> findKeywords(String title, Pattern pattern, String protectedTitle) {
+    private static Set<String> findKeywords(String title, Pattern pattern, List<TextRange> protectedRanges) {
         Set<String> result = new HashSet<>();
         Matcher annotations = ANNOTATION.matcher(title);
         while (annotations.find()) {
@@ -95,7 +101,7 @@ public final class YoutubeCandidateValidator {
             while (keywords.find()) {
                 int start = annotations.start(group) + keywords.start();
                 int end = annotations.start(group) + keywords.end();
-                if (!overlapsTitle(title, protectedTitle, start, end)) {
+                if (!isProtected(protectedRanges, start, end)) {
                     result.add(keywords.group());
                 }
             }
@@ -103,16 +109,37 @@ public final class YoutubeCandidateValidator {
         return result;
     }
 
-    private static boolean overlapsTitle(String text, String title, int start, int end) {
-        if (title == null) {
-            return false;
+    private static List<TextRange> findTitleRanges(String text, String title) {
+        List<TextRange> ranges = new ArrayList<>();
+        Matcher titles = bounded(Pattern.quote(title)).matcher(text);
+        int from = 0;
+        while (titles.find(from)) {
+            ranges.add(new TextRange(titles.start(), titles.end()));
+            from = titles.start() + 1;
         }
-        for (int index = text.indexOf(title); index >= 0; index = text.indexOf(title, index + 1)) {
-            if (start < index + title.length() && end > index) {
-                return true;
-            }
+        return ranges;
+    }
+
+    private static List<TextRange> findProtectedRanges(String text, List<TextRange> titleRanges) {
+        List<TextRange> bracketRanges = new ArrayList<>();
+        // 구분자 뒤 접미부에 포함된 괄호도 독립적으로 확인함
+        Matcher brackets = BRACKET.matcher(text);
+        while (brackets.find()) {
+            int group = annotationGroup(brackets);
+            bracketRanges.add(new TextRange(brackets.start(group), brackets.end(group)));
         }
-        return false;
+        List<TextRange> outsideRanges = titleRanges.stream()
+                .filter(range -> !isProtected(bracketRanges, range.start(), range.end()))
+                .toList();
+        // 괄호 안에만 제목이 있으면 보호하며, 선택 제목 자체의 괄호는 전체 제목에 포함시킴
+        return outsideRanges.isEmpty() ? titleRanges : outsideRanges;
+    }
+
+    private static boolean isProtected(List<TextRange> ranges, int start, int end) {
+        return ranges.stream().anyMatch(range -> range.start() <= start && end <= range.end());
+    }
+
+    private record TextRange(int start, int end) {
     }
 
     private static int annotationGroup(Matcher matcher) {

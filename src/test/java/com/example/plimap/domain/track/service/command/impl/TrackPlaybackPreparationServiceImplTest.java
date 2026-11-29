@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -279,6 +280,40 @@ class TrackPlaybackPreparationServiceImplTest {
                         original.albumTitle(), original.albumImageUrl(), original.previewUrl(),
                         original.durationMs(), genre
                 )));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "ON, Permission to Dance",
+            "I, I (Live Clip)",
+            "Clip, Clip (Live Clip)",
+            "Up, Up (Sped up)",
+            "Live, Live (Live Clip)",
+            "Cover, Cover (Cover)"
+    })
+    void 제목_오매핑_후보를_일차와_Fallback에서_제외하고_정상_후보만_저장한다(
+            String title, String invalidTitle
+    ) {
+        // given
+        TrackMetadataCache metadata = new TrackMetadataCache(
+                ITUNES_TRACK_ID, title, "Artist", "Album", null, null, 1000, "Pop"
+        );
+        when(trackMetadataCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(metadata));
+        String query = "Artist " + title;
+        YoutubeSearchResponse.Item invalid = candidate("wrong", "Artist - " + invalidTitle);
+        when(youtubeSearchClient.search(query, 5))
+                .thenReturn(new YoutubeSearchResponse(List.of(invalid)));
+        when(youtubeSearchClient.search(query + " Pop", 5))
+                .thenReturn(new YoutubeSearchResponse(List.of(invalid, candidate("valid", query))));
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+        // then
+        assertThat(result.youtubeVideoId()).isEqualTo("valid");
+        verify(youtubeSearchClient).search(query, 5);
+        verify(youtubeSearchClient).search(query + " Pop", 5);
+        verifyNoMoreInteractions(youtubeSearchClient);
+        verify(selectedTrackCacheRepository).save(SelectedTrackCache.from(metadata, "valid"));
     }
 
     @Test
