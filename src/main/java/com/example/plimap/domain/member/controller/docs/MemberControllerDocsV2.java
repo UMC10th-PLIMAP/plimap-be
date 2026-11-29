@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Min;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -38,7 +39,7 @@ public interface MemberControllerDocsV2 {
     })
     public  ApiResponse<Pagination<MemberResponse.MemberRecommend>> getRecommendMembers(
             @AuthenticationPrincipal AuthMember authMember,
-            @RequestParam(required = false, defaultValue = "2") Integer pageSize,
+            @Min(1) @RequestParam(required = false, defaultValue = "2") Integer pageSize,
             @RequestParam(required = false) String cursor
     );
 }

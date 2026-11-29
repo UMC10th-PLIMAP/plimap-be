@@ -5,7 +5,6 @@ import com.example.plimap.domain.member.dto.CursorInfo;
 import com.example.plimap.domain.member.dto.MemberSearchCursorInfo;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.RecommendCursorInfo;
-import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.QMember;
 import com.example.plimap.domain.member.entity.QMemberFollow;
@@ -20,7 +19,6 @@ import com.example.plimap.domain.auth.entity.QSocialAccount;
 import com.example.plimap.domain.report.entity.QReport;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
-import com.querydsl.core.Tuple;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.*;
 import com.querydsl.jpa.JPAExpressions;
@@ -246,7 +244,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
     }
 
     @Override
-    public Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
+    public Pagination<MemberRecommendRow> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
         RecommendCursorInfo cursorInfo = recommendParseCursor(cursor);
 
         QMember target = QMember.member;
@@ -294,6 +292,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         target.deletedAt.isNull(),
                         target.reportCount.lt(REPORT_HIDE_THRESHOLD),
                         notFollowingMember(memberId, target.id),
+                        notReportedByViewer(memberId, target.id),
                         recommendCursorCondition(
                                 matchedGenreCount,
                                 target.createdAt,
@@ -314,31 +313,21 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
             data.remove(pageSize.intValue());
         }
 
+        if (data.isEmpty()) {
+            return Pagination.<MemberRecommendRow>builder()
+                    .data(List.of())
+                    .nextCursor(null)
+                    .hasNext(false)
+                    .build();
+        }
+
         MemberRecommendRow last = data.get(data.size() - 1);
 
         String nextCursor = hasNext
                 ? encodeRecommendCursor(last)
                 : null;
 
-        List<Long> memberIds = data.stream()
-                .map(MemberRecommendRow::id)
-                .toList();
-
-        Map<Long, List<String>> genresMap = getMemberGenres(memberIds);
-
-        List<MemberResponse.MemberRecommend> response = data.stream()
-                .map(row -> MemberConverter.toMemberRecommend(
-                        row,
-                        genresMap.getOrDefault(row.id(), List.of())
-                ))
-                .toList();
-
-        return MemberConverter.toPagination(
-                response,
-                nextCursor,
-                hasNext,
-                pageSize
-        );
+        return MemberConverter.toPagination(data, nextCursor, hasNext, pageSize);
     }
 
     private BooleanExpression searchQueryCondition(QMember target, String query) {
@@ -564,31 +553,6 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                 + last.createdAt()
                 + "/"
                 + last.id();
-    }
-
-    private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {
-        QMemberGenre memberGenre = QMemberGenre.memberGenre;
-
-        List<Tuple> results = queryFactory
-                .select(
-                        memberGenre.member.id,
-                        memberGenre.genre.name
-                )
-                .from(memberGenre)
-                .where(memberGenre.member.id.in(memberIds))
-                .fetch();
-
-        Map<Long, List<String>> genresMap = new HashMap<>();
-
-        for (Tuple result : results) {
-            Long id = result.get(memberGenre.member.id);
-            String genreName = result.get(memberGenre.genre.name);
-
-            genresMap.computeIfAbsent(id, key -> new ArrayList<>())
-                    .add(genreName);
-        }
-
-        return genresMap;
     }
 
     private BooleanExpression notFollowingMember(Long memberId, NumberPath<Long> targetId) {

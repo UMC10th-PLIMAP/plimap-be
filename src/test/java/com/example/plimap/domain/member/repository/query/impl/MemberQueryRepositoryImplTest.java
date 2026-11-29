@@ -14,6 +14,7 @@ import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.report.entity.Report;
 import com.example.plimap.domain.report.enums.ReportCategory;
@@ -746,7 +747,7 @@ class MemberQueryRepositoryImplTest {
         entityManager.clear();
 
         // when
-        Pagination<MemberResponse.MemberRecommend> response =
+        Pagination<MemberRecommendRow> response =
                 memberQueryRepository.getRecommendMembers(
                         viewer.getId(), null, 20
                 );
@@ -781,7 +782,7 @@ class MemberQueryRepositoryImplTest {
         entityManager.clear();
 
         // when
-        Pagination<MemberResponse.MemberRecommend> response =
+        Pagination<MemberRecommendRow> response =
                 memberQueryRepository.getRecommendMembers(
                         viewer.getId(), null, 20
                 );
@@ -825,7 +826,7 @@ class MemberQueryRepositoryImplTest {
         entityManager.clear();
 
         // when
-        Pagination<MemberResponse.MemberRecommend> response =
+        Pagination<MemberRecommendRow> response =
                 memberQueryRepository.getRecommendMembers(
                         viewer.getId(), null, 20
                 );
@@ -865,7 +866,7 @@ class MemberQueryRepositoryImplTest {
         entityManager.clear();
 
         // when
-        Pagination<MemberResponse.MemberRecommend> response =
+        Pagination<MemberRecommendRow> response =
                 memberQueryRepository.getRecommendMembers(
                         viewer.getId(), null, 20
                 );
@@ -919,7 +920,7 @@ class MemberQueryRepositoryImplTest {
         entityManager.clear();
 
         // when: 첫 번째 페이지
-        Pagination<MemberResponse.MemberRecommend> firstPage =
+        Pagination<MemberRecommendRow> firstPage =
                 memberQueryRepository.getRecommendMembers(
                         viewer.getId(), null, 1
                 );
@@ -933,7 +934,7 @@ class MemberQueryRepositoryImplTest {
         assertThat(firstPage.nextCursor()).isNotNull();
 
         // when: 두 번째 페이지
-        Pagination<MemberResponse.MemberRecommend> secondPage =
+        Pagination<MemberRecommendRow> secondPage =
                 memberQueryRepository.getRecommendMembers(
                         viewer.getId(), firstPage.nextCursor(), 1
                 );

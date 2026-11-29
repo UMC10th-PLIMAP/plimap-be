@@ -10,11 +10,17 @@ import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.util.List;
 
+@Component
+@RequiredArgsConstructor
 public class MemberConverter {
+    private final ProfileImageStorage profileImageStorage;
 
     public static Member toMember(OAuthDTO dto) {
         MemberRole role = AdminEmailPolicy.isAdminEmail(dto.getEmail()) ? MemberRole.ADMIN : null;
@@ -139,14 +145,14 @@ public class MemberConverter {
                 .build();
     }
 
-    public static MemberResponse.MemberRecommend toMemberRecommend(
+    public MemberResponse.MemberRecommend toMemberRecommend(
             MemberRecommendRow row,
             List<String> genres
     ) {
         return MemberResponse.MemberRecommend.builder()
                 .id(row.id())
                 .nickname(row.nickname())
-                .profileImageUrl(row.profileImageObjectKey())
+                .profileImageUrl(profileImageStorage.getPublicUrlOrNull(row.profileImageObjectKey()))
                 .genres(genres)
                 .representativeSongTitle(row.representativeSongTitle())
                 .representativeSongSinger(row.representativeSongSinger())

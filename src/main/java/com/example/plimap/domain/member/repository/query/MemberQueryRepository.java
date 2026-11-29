@@ -1,7 +1,6 @@
 package com.example.plimap.domain.member.repository.query;
 
 import com.example.plimap.domain.member.dto.Pagination;
-import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import org.springframework.data.domain.Page;
@@ -21,5 +20,5 @@ public interface MemberQueryRepository {
 
     Pagination<MemberSearchRow> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
 
-    Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize);
+    Pagination<MemberRecommendRow> getRecommendMembers(Long memberId, String cursor, Integer pageSize);
 }

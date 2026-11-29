@@ -83,7 +83,7 @@ public class Member extends SoftDeleteEntity {
     @Column(name = "last_penalty_period")
     private SuspensionPeriod lastPenaltyPeriod;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "representative_track_id",
             nullable = true,
