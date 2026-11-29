@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.auditing.AuditingHandler;
 
 import java.util.Optional;
 
@@ -39,6 +40,7 @@ class TrackCommandServiceImplTest {
     private final SelectedTrackCacheReader selectedTrackCacheReader = mock(SelectedTrackCacheReader.class);
     private final ObjectProvider<SelectedTrackCacheReader> selectedTrackCacheReaderProvider = mock(ObjectProvider.class);
     private final AlbumImageUrlResolver albumImageUrlResolver = mock(AlbumImageUrlResolver.class);
+    private final AuditingHandler auditingHandler = mock(AuditingHandler.class);
 
     private TrackCommandServiceImpl trackCommandService;
 
@@ -49,7 +51,8 @@ class TrackCommandServiceImplTest {
                 trackRepository,
                 placeTrackRepository,
                 selectedTrackCacheReaderProvider,
-                albumImageUrlResolver
+                albumImageUrlResolver,
+                auditingHandler
         );
     }
 
@@ -101,8 +104,8 @@ class TrackCommandServiceImplTest {
         InOrder flow = inOrder(selectedTrackCacheReader, trackRepository);
         flow.verify(selectedTrackCacheReader).findByItunesTrackId(ITUNES_TRACK_ID);
         flow.verify(trackRepository).findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID);
-        verify(trackRepository, never()).save(any(Track.class));
-        verifyNoInteractions(albumImageUrlResolver);
+        verify(trackRepository, never()).insertIfAbsent(any(Track.class));
+        verifyNoInteractions(albumImageUrlResolver, auditingHandler);
         verify(placeTrackRepository, never())
                 .findFirstByPlace_IdAndTrack_IdAndDeletedAtIsNotNullOrderByIdDesc(any(), any());
         verify(placeTrackRepository, never()).save(any(PlaceTrack.class));
@@ -130,8 +133,11 @@ class TrackCommandServiceImplTest {
         PlaceTrack result = trackCommandService.getOrCreatePlaceTrack(place, command());
 
         assertThat(result).isSameAs(savedPlaceTrack);
-        verify(trackRepository).insertIfAbsent(trackCaptor.capture());
+        InOrder creation = inOrder(auditingHandler, trackRepository);
+        creation.verify(auditingHandler).markCreated(trackCaptor.capture());
         Track createdTrack = trackCaptor.getValue();
+        creation.verify(trackRepository).insertIfAbsent(createdTrack);
+        creation.verify(trackRepository).findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID);
         assertThat(createdTrack.getProvider()).isEqualTo("YOUTUBE");
         assertThat(createdTrack.getProviderTrackId()).isEqualTo(YOUTUBE_VIDEO_ID);
         assertThat(createdTrack.getTitle()).isEqualTo("title");

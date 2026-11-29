@@ -2,6 +2,7 @@ package com.example.plimap.domain.todaysong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.entity.Member;
@@ -14,26 +15,38 @@ import com.example.plimap.domain.todaysong.service.command.TodaySongCommandServi
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.domain.track.dto.SelectedTrackCache;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.auditing.AuditingHandler;
+import org.springframework.data.auditing.CurrentDateTimeProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout = '10s'")
 @ActiveProfiles("test")
 @Import({PostgisContainerConfiguration.class, RedisContainerConfiguration.class})
 class TodaySongIntegrationTest {
+
+    private static final Instant BEFORE_KST_MIDNIGHT = Instant.parse("2026-11-30T14:59:59Z");
+    private static final Instant KST_MIDNIGHT = BEFORE_KST_MIDNIGHT.plusSeconds(1);
 
     @Autowired
     private TodaySongCommandService commandService;
@@ -48,7 +61,27 @@ class TodaySongIntegrationTest {
     private SelectedTrackCacheRepository selectedTrackCacheRepository;
 
     @Autowired
+    private TrackRepository trackRepository;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AuditingHandler auditingHandler;
+
+    @MockitoBean
+    private Clock clock;
+
+    @BeforeEach
+    void freezeTime() {
+        when(clock.instant()).thenReturn(BEFORE_KST_MIDNIGHT);
+        auditingHandler.setDateTimeProvider(() -> Optional.of(clock.instant()));
+    }
+
+    @AfterEach
+    void restoreAuditingTimeProvider() {
+        auditingHandler.setDateTimeProvider(CurrentDateTimeProvider.INSTANCE);
+    }
 
     @Test
     void 한_회원의_동시_등록은_하나만_성공한다() throws Exception {
@@ -82,6 +115,9 @@ class TodaySongIntegrationTest {
                 "SELECT count(*) FROM track WHERE provider = 'YOUTUBE' AND provider_track_id = 'song-shared'",
                 Long.class
         )).isEqualTo(1L);
+        var track = trackRepository.findByProviderAndProviderTrackId("YOUTUBE", "song-shared").orElseThrow();
+        assertThat(track.getCreatedAt()).isEqualTo(BEFORE_KST_MIDNIGHT);
+        assertThat(track.getUpdatedAt()).isEqualTo(BEFORE_KST_MIDNIGHT);
     }
 
     @Test
@@ -113,17 +149,29 @@ class TodaySongIntegrationTest {
     }
 
     @Test
+    void 보관한_다음_날_한국_시간_자정부터_다시_등록할_수_있다() {
+        // given
+        Long memberId = createMember();
+        TodaySongRequest.Create request = prepareTrack(386_005L, "song-next-day");
+        var created = commandService.createTodaySong(memberId, request);
+        commandService.archiveTodaySong(memberId, created.todaySongId());
+        when(clock.instant()).thenReturn(KST_MIDNIGHT);
+
+        // when
+        var next = commandService.createTodaySong(memberId, request);
+
+        // then
+        assertThat(next.todaySongId()).isNotEqualTo(created.todaySongId());
+        assertThat(next.expiresAt()).isEqualTo(KST_MIDNIGHT.plus(Duration.ofHours(24)));
+    }
+
+    @Test
     void 만료된_곡은_상세에서_숨기고_새_곡을_등록할_수_있다() {
         // given
         Long memberId = createMember();
         TodaySongRequest.Create request = prepareTrack(386_004L, "song-expired");
         var created = commandService.createTodaySong(memberId, request);
-        jdbcTemplate.update("""
-                UPDATE today_song
-                SET created_at = CURRENT_TIMESTAMP - INTERVAL '24 hours 1 second',
-                    expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'
-                WHERE id = ?
-                """, created.todaySongId());
+        when(clock.instant()).thenReturn(created.expiresAt());
 
         // when, then
         assertThatThrownBy(() -> queryService.getTodaySong(created.todaySongId()))
@@ -144,17 +192,24 @@ class TodaySongIntegrationTest {
     }
 
     private List<Result> registerConcurrently(Long first, Long second, TodaySongRequest.Create request) throws Exception {
-        CountDownLatch start = new CountDownLatch(1);
-        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
-            Future<Result> firstResult = workers.submit(() -> registerAfter(start, first, request));
-            Future<Result> secondResult = workers.submit(() -> registerAfter(start, second, request));
-            start.countDown();
-            return List.of(firstResult.get(15, TimeUnit.SECONDS), secondResult.get(15, TimeUnit.SECONDS));
+        CountDownLatch start = new CountDownLatch(2);
+        ExecutorService workers = Executors.newFixedThreadPool(2, Thread.ofPlatform().daemon().factory());
+        try {
+            List<Future<Result>> results = workers.invokeAll(List.of(
+                    () -> registerTogether(start, first, request),
+                    () -> registerTogether(start, second, request)
+            ), 15, TimeUnit.SECONDS);
+            assertThat(results).as("동시 등록이 15초 안에 완료되어야 한다").noneMatch(Future::isCancelled);
+            return List.of(results.get(0).get(), results.get(1).get());
+        } finally {
+            workers.shutdownNow();
+            workers.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
 
-    private Result registerAfter(CountDownLatch start, Long memberId, TodaySongRequest.Create request)
+    private Result registerTogether(CountDownLatch start, Long memberId, TodaySongRequest.Create request)
             throws InterruptedException {
+        start.countDown();
         start.await();
         try {
             commandService.createTodaySong(memberId, request);

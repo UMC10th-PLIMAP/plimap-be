@@ -18,7 +18,7 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
                                album_image_url, preview_url, duration_ms, created_at, updated_at)
             VALUES (:#{#track.provider}, :#{#track.providerTrackId}, :#{#track.title},
                     :#{#track.artistName}, :#{#track.albumTitle}, :#{#track.albumImageUrl},
-                    :#{#track.previewUrl}, :#{#track.durationMs}, statement_timestamp(), statement_timestamp())
+                    :#{#track.previewUrl}, :#{#track.durationMs}, :#{#track.createdAt}, :#{#track.updatedAt})
             ON CONFLICT (provider, provider_track_id) DO NOTHING
             """, nativeQuery = true)
     int insertIfAbsent(@Param("track") Track track);

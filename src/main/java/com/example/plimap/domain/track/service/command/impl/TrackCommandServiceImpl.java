@@ -14,6 +14,7 @@ import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.domain.track.service.query.SelectedTrackCacheReader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ public class TrackCommandServiceImpl implements TrackCommandService {
     private final PlaceTrackRepository placeTrackRepository;
     private final ObjectProvider<SelectedTrackCacheReader> selectedTrackCacheReaderProvider;
     private final AlbumImageUrlResolver albumImageUrlResolver;
+    private final AuditingHandler auditingHandler;
 
     @Override
     @Transactional
@@ -62,7 +64,7 @@ public class TrackCommandServiceImpl implements TrackCommandService {
 
     private Track createTrack(SelectedTrackCache selectedTrack, String youtubeVideoId) {
         String albumImageUrl = albumImageUrlResolver.resolve(selectedTrack.albumImageUrl());
-        trackRepository.insertIfAbsent(Track.create(
+        Track track = Track.create(
                 YOUTUBE_PROVIDER,
                 youtubeVideoId,
                 selectedTrack.title(),
@@ -71,7 +73,10 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 albumImageUrl,
                 selectedTrack.previewUrl(),
                 selectedTrack.durationMs()
-        ));
+        );
+        // Native INSERT는 JPA Auditing 리스너를 호출하지 않는다.
+        auditingHandler.markCreated(track);
+        trackRepository.insertIfAbsent(track);
         return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
                 .orElseThrow();
     }
