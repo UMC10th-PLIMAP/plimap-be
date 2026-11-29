@@ -118,10 +118,9 @@ class TrackCommandServiceImplTest {
         when(selectedTrackCacheReader.findByItunesTrackId(ITUNES_TRACK_ID))
                 .thenReturn(Optional.of(selectedTrackCache(YOUTUBE_VIDEO_ID)));
         when(trackRepository.findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID))
-                .thenReturn(Optional.empty());
+                .thenReturn(Optional.empty(), Optional.of(savedTrack));
         when(albumImageUrlResolver.resolve("https://example.com/album.jpg"))
                 .thenReturn("https://example.com/album-600.jpg");
-        when(trackRepository.save(any(Track.class))).thenReturn(savedTrack);
         when(placeTrackRepository.findByPlace_IdAndTrack_IdAndDeletedAtIsNull(1L, 2L))
                 .thenReturn(Optional.empty());
         when(placeTrackRepository.findFirstByPlace_IdAndTrack_IdAndDeletedAtIsNotNullOrderByIdDesc(1L, 2L))
@@ -131,7 +130,7 @@ class TrackCommandServiceImplTest {
         PlaceTrack result = trackCommandService.getOrCreatePlaceTrack(place, command());
 
         assertThat(result).isSameAs(savedPlaceTrack);
-        verify(trackRepository).save(trackCaptor.capture());
+        verify(trackRepository).insertIfAbsent(trackCaptor.capture());
         Track createdTrack = trackCaptor.getValue();
         assertThat(createdTrack.getProvider()).isEqualTo("YOUTUBE");
         assertThat(createdTrack.getProviderTrackId()).isEqualTo(YOUTUBE_VIDEO_ID);

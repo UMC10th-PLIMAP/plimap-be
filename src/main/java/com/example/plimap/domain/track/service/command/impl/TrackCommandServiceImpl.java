@@ -35,6 +35,12 @@ public class TrackCommandServiceImpl implements TrackCommandService {
     public PlaceTrack getOrCreatePlaceTrack(Place place, TrackCommand.Create command) {
         Objects.requireNonNull(place, "place must not be null");
         Objects.requireNonNull(place.getId(), "place must be persisted");
+        return getOrCreatePlaceTrack(place, getOrCreateTrack(command));
+    }
+
+    @Override
+    @Transactional
+    public Track getOrCreateTrack(TrackCommand.Create command) {
         Objects.requireNonNull(command, "command must not be null");
 
         SelectedTrackCache selectedTrack = getSelectedTrackCacheReader()
@@ -42,8 +48,8 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 .orElseThrow(() -> new TrackException(TrackErrorCode.SELECTED_TRACK_CACHE_NOT_FOUND));
         String youtubeVideoId = getYoutubeVideoId(selectedTrack);
 
-        Track track = getOrCreateTrack(selectedTrack, youtubeVideoId);
-        return getOrCreatePlaceTrack(place, track);
+        return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
+                .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
     }
 
     private SelectedTrackCacheReader getSelectedTrackCacheReader() {
@@ -54,15 +60,9 @@ public class TrackCommandServiceImpl implements TrackCommandService {
         return cacheReader;
     }
 
-    private Track getOrCreateTrack(SelectedTrackCache selectedTrack, String youtubeVideoId) {
-        return trackRepository
-                .findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
-                .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
-    }
-
     private Track createTrack(SelectedTrackCache selectedTrack, String youtubeVideoId) {
         String albumImageUrl = albumImageUrlResolver.resolve(selectedTrack.albumImageUrl());
-        return trackRepository.save(Track.create(
+        trackRepository.insertIfAbsent(Track.create(
                 YOUTUBE_PROVIDER,
                 youtubeVideoId,
                 selectedTrack.title(),
@@ -72,6 +72,8 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 selectedTrack.previewUrl(),
                 selectedTrack.durationMs()
         ));
+        return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
+                .orElseThrow();
     }
 
     private String getYoutubeVideoId(SelectedTrackCache selectedTrack) {

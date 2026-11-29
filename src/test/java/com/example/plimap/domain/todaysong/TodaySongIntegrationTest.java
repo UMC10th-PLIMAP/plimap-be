@@ -1,0 +1,173 @@
+package com.example.plimap.domain.todaysong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
+import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
+import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
+import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
+import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
+import com.example.plimap.domain.track.dto.SelectedTrackCache;
+import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
+import com.example.plimap.support.PostgisContainerConfiguration;
+import com.example.plimap.support.RedisContainerConfiguration;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@Import({PostgisContainerConfiguration.class, RedisContainerConfiguration.class})
+class TodaySongIntegrationTest {
+
+    @Autowired
+    private TodaySongCommandService commandService;
+
+    @Autowired
+    private TodaySongQueryService queryService;
+
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private SelectedTrackCacheRepository selectedTrackCacheRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void 한_회원의_동시_등록은_하나만_성공한다() throws Exception {
+        // given
+        Long memberId = createMember();
+        TodaySongRequest.Create request = prepareTrack(386_001L, "song-first");
+
+        // when
+        List<Result> results = registerConcurrently(memberId, memberId, request);
+
+        // then
+        assertThat(results).containsExactlyInAnyOrder(Result.CREATED, Result.CONFLICT);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM today_song WHERE member_id = ?", Long.class, memberId
+        )).isEqualTo(1L);
+    }
+
+    @Test
+    void 서로_다른_회원이_같은_곡을_동시에_등록해도_곡은_하나만_저장한다() throws Exception {
+        // given
+        TodaySongRequest.Create request = prepareTrack(386_002L, "song-shared");
+        Long firstMemberId = createMember();
+        Long secondMemberId = createMember();
+
+        // when
+        List<Result> results = registerConcurrently(firstMemberId, secondMemberId, request);
+
+        // then
+        assertThat(results).containsExactly(Result.CREATED, Result.CREATED);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM track WHERE provider = 'YOUTUBE' AND provider_track_id = 'song-shared'",
+                Long.class
+        )).isEqualTo(1L);
+    }
+
+    @Test
+    void 삭제하면_같은_날_다시_등록할_수_있고_보관하면_제한된다() {
+        // given
+        Long memberId = createMember();
+        TodaySongRequest.Create request = prepareTrack(386_003L, "song-lived");
+        var created = commandService.createTodaySong(memberId, request);
+        var detail = queryService.getTodaySong(created.todaySongId());
+
+        // when
+        commandService.deleteTodaySong(memberId, created.todaySongId());
+        var second = commandService.createTodaySong(memberId, request);
+        commandService.archiveTodaySong(memberId, second.todaySongId());
+
+        // then
+        assertThat(detail.expiresAt()).isEqualTo(detail.createdAt().plus(Duration.ofHours(24)));
+        assertThat(detail.track().itunesTrackId()).isEqualTo(request.itunesTrackId());
+        assertThat(detail.track().youtubeVideoId()).isEqualTo("song-lived");
+        assertThatThrownBy(() -> queryService.getTodaySong(created.todaySongId()))
+                .isInstanceOfSatisfying(TodaySongException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
+        assertThatThrownBy(() -> queryService.getTodaySong(second.todaySongId()))
+                .isInstanceOfSatisfying(TodaySongException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
+        assertThatThrownBy(() -> commandService.createTodaySong(memberId, request))
+                .isInstanceOfSatisfying(TodaySongException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_REGISTRATION_CONFLICT));
+    }
+
+    @Test
+    void 만료된_곡은_상세에서_숨기고_새_곡을_등록할_수_있다() {
+        // given
+        Long memberId = createMember();
+        TodaySongRequest.Create request = prepareTrack(386_004L, "song-expired");
+        var created = commandService.createTodaySong(memberId, request);
+        jdbcTemplate.update("""
+                UPDATE today_song
+                SET created_at = CURRENT_TIMESTAMP - INTERVAL '24 hours 1 second',
+                    expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'
+                WHERE id = ?
+                """, created.todaySongId());
+
+        // when, then
+        assertThatThrownBy(() -> queryService.getTodaySong(created.todaySongId()))
+                .isInstanceOfSatisfying(TodaySongException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
+        assertThat(commandService.createTodaySong(memberId, request).todaySongId()).isNotEqualTo(created.todaySongId());
+    }
+
+    private Long createMember() {
+        return memberRepository.save(Member.create(AuthProvider.GOOGLE, MemberRole.USER)).getId();
+    }
+
+    private TodaySongRequest.Create prepareTrack(Long itunesTrackId, String videoId) {
+        selectedTrackCacheRepository.save(new SelectedTrackCache(
+                itunesTrackId, videoId, "곡 제목", "가수 이름", null, "https://image.example/cover.jpg", null, 120_000
+        ));
+        return new TodaySongRequest.Create(itunesTrackId, 10_000, "sleepy");
+    }
+
+    private List<Result> registerConcurrently(Long first, Long second, TodaySongRequest.Create request) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            Future<Result> firstResult = workers.submit(() -> registerAfter(start, first, request));
+            Future<Result> secondResult = workers.submit(() -> registerAfter(start, second, request));
+            start.countDown();
+            return List.of(firstResult.get(15, TimeUnit.SECONDS), secondResult.get(15, TimeUnit.SECONDS));
+        }
+    }
+
+    private Result registerAfter(CountDownLatch start, Long memberId, TodaySongRequest.Create request)
+            throws InterruptedException {
+        start.await();
+        try {
+            commandService.createTodaySong(memberId, request);
+            return Result.CREATED;
+        } catch (TodaySongException exception) {
+            if (exception.getErrorCode() == TodaySongErrorCode.TODAY_SONG_REGISTRATION_CONFLICT) {
+                return Result.CONFLICT;
+            }
+            throw exception;
+        }
+    }
+
+    private enum Result {
+        CREATED, CONFLICT
+    }
+}
