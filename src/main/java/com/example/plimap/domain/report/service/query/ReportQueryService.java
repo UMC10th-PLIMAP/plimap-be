@@ -9,4 +9,6 @@ public interface ReportQueryService {
     Map<Long, List<ReportReason>> findReasonsByPinIds(List<Long> pinIds);
 
     ReportReason getReasonById(Long reportId);
+
+    boolean existsMemberReport(Long reporterId, Long reportedMemberId);
 }

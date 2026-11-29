@@ -22,6 +22,7 @@ public enum MemberErrorCode implements BaseErrorCode {
     CANNOT_BLOCK_SELF(HttpStatus.BAD_REQUEST, "MEMBER_CANNOT_BLOCK_SELF", "자기 자신을 차단할 수 없습니다."),
     ALREADY_BLOCKED(HttpStatus.CONFLICT, "MEMBER_ALREADY_BLOCKED", "이미 차단한 사용자입니다."),
     NOT_BLOCKED(HttpStatus.NOT_FOUND, "MEMBER_NOT_BLOCKED", "차단하지 않은 사용자입니다."),
+    PROFILE_NOT_VISIBLE(HttpStatus.NOT_FOUND, "MEMBER_PROFILE_NOT_VISIBLE", "이 프로필은 볼 수 없어요."),
     CANNOT_VIEW_SELF_PROFILE(HttpStatus.BAD_REQUEST, "MEMBER_CANNOT_VIEW_SELF_PROFILE", "본인 프로필은 내 프로필 조회 API를 이용해 주세요."),
     INVALID_PROFILE_IMAGE(HttpStatus.BAD_REQUEST, "MEMBER_INVALID_PROFILE_IMAGE", "유효하지 않은 프로필 이미지입니다."),
     PROFILE_IMAGE_UPLOAD_FAILED(HttpStatus.BAD_GATEWAY, "MEMBER_PROFILE_IMAGE_UPLOAD_FAILED", "프로필 이미지 업로드에 실패했습니다."),

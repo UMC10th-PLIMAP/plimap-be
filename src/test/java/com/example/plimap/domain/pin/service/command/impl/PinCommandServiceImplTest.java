@@ -410,7 +410,7 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(member, "id", 1L);
         ReflectionTestUtils.setField(pin, "id", 1L);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinQueryRepository.getPinPreview(1L, 1L))
                 .thenReturn(Optional.of(pin));
         when(pinLikeRepository.insertIfAbsent(1L, 1L))
                 .thenReturn(1);
@@ -436,7 +436,7 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(pin, "id", 1L);
         ReflectionTestUtils.setField(pin, "likeCount", 10);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinQueryRepository.getPinPreview(1L, 1L))
                 .thenReturn(Optional.of(pin));
 
         when(pinLikeRepository.insertIfAbsent(1L, 1L))

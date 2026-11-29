@@ -1,6 +1,8 @@
 package com.example.plimap.domain.place.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.when;
@@ -69,9 +71,7 @@ class PlaceAddressSelectionIntegrationTest {
                         "강남구",
                         "역삼동"
                 ));
-        when(pinQueryService.findPinInfosByPlaceIds(
-                org.mockito.ArgumentMatchers.<List<Long>>any()
-        )).thenReturn(Map.of());
+        when(pinQueryService.findPinInfosByPlaceIds(org.mockito.ArgumentMatchers.<List<Long>>any(), any())).thenReturn(Map.of());
         clearData();
         jdbcTemplate.update("""
                 INSERT INTO member (id, nickname, status)
@@ -344,7 +344,7 @@ class PlaceAddressSelectionIntegrationTest {
                 created.placeId(),
                 MEMBER_ID
         );
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(created.placeId())))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(created.placeId())), any()))
                 .thenReturn(Map.of(
                         created.placeId(),
                         new PlacePinInfo(true, "핀작성자", 3L)

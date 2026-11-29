@@ -25,7 +25,7 @@ public interface PinQueryService {
 
     PinResponse.PinAvailability validatePinAvailability(PinRequest.PinAvailability request);
 
-    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds);
+    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId);
 
     Pagination<PinResponse.Feed> findFeedListByMemberId(Long memberId, Long viewerId, String cursor, Integer pageSize, PinRequest.UserLocation request);
 

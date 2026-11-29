@@ -132,7 +132,7 @@ public class PlaceCommandServiceImpl implements PlaceCommandService {
                 () -> new PlaceException(PlaceErrorCode.PLACE_NOT_FOUND)
         );
 
-        PlacePinInfo pinInfo = findPinInfo(place.getId());
+        PlacePinInfo pinInfo = findPinInfo(place.getId(), memberId);
         long pinCount = pinInfo.pinCount() == null ? 0L : pinInfo.pinCount();
         double distance = GeoDistanceCalculator.calculateMeters(
                 request.userLatitude(),
@@ -192,9 +192,10 @@ public class PlaceCommandServiceImpl implements PlaceCommandService {
                 .orElseThrow(() -> new PlaceException(PlaceErrorCode.PLACE_NOT_FOUND));
     }
 
-    private PlacePinInfo findPinInfo(Long placeId) {
+    private PlacePinInfo findPinInfo(Long placeId, Long viewerId) {
         Map<Long, PlacePinInfo> pinInfos = pinQueryService.findPinInfosByPlaceIds(
-                List.of(placeId)
+                List.of(placeId),
+                viewerId
         );
         return pinInfos.getOrDefault(placeId, NO_PIN_INFO);
     }

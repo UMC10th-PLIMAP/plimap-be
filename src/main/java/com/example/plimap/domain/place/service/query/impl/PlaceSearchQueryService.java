@@ -39,7 +39,7 @@ public class PlaceSearchQueryService {
     private final KakaoPlaceSearchClient kakaoPlaceSearchClient;
     private final PinQueryService pinQueryService;
 
-    public PlaceResponse.SearchResult searchPlaces(PlaceRequest.Search request) {
+    public PlaceResponse.SearchResult searchPlaces(Long memberId, PlaceRequest.Search request) {
         validateSearchRequest(request);
 
         KakaoAddressSearchResponse addressResponse = searchKakaoAddress(request.keyword());
@@ -54,7 +54,7 @@ public class PlaceSearchQueryService {
         validateKakaoDocuments(kakaoResponse.documents());
 
         Map<String, Long> placeIdsByProviderPlaceId = findActivePlaceIds(kakaoResponse);
-        Map<Long, PlacePinInfo> pinInfosByPlaceId = findPinInfos(placeIdsByProviderPlaceId);
+        Map<Long, PlacePinInfo> pinInfosByPlaceId = findPinInfos(placeIdsByProviderPlaceId, memberId);
 
         return new PlaceResponse.SearchResult(kakaoResponse.documents().stream()
                 .map(document -> toSearchItem(
@@ -207,14 +207,14 @@ public class PlaceSearchQueryService {
         }
     }
 
-    private Map<Long, PlacePinInfo> findPinInfos(Map<String, Long> placeIdsByProviderPlaceId) {
+    private Map<Long, PlacePinInfo> findPinInfos(Map<String, Long> placeIdsByProviderPlaceId, Long viewerId) {
         List<Long> placeIds = placeIdsByProviderPlaceId.values().stream()
                 .distinct()
                 .toList();
         if (placeIds.isEmpty()) {
             return Map.of();
         }
-        return pinQueryService.findPinInfosByPlaceIds(placeIds);
+        return pinQueryService.findPinInfosByPlaceIds(placeIds, viewerId);
     }
 
     private PlaceResponse.SearchItem toSearchItem(

@@ -82,11 +82,11 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
-    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds) {
+    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId) {
         if (placeIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        return pinQueryRepository.findPinInfosByPlaceIds(placeIds);
+        return pinQueryRepository.findPinInfosByPlaceIds(placeIds, viewerId);
     }
 
     @Override

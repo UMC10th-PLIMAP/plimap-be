@@ -60,6 +60,9 @@ final class MemberSwaggerErrorExamples {
     static final String NOT_BLOCKED =
             JSON_PREFIX + "MEMBER_NOT_BLOCKED"
                     + JSON_MESSAGE_SEPARATOR + "차단하지 않은 사용자입니다." + JSON_SUFFIX;
+    static final String PROFILE_NOT_VISIBLE =
+            JSON_PREFIX + "MEMBER_PROFILE_NOT_VISIBLE"
+                    + JSON_MESSAGE_SEPARATOR + "이 프로필은 볼 수 없어요." + JSON_SUFFIX;
 
     private MemberSwaggerErrorExamples() {
     }

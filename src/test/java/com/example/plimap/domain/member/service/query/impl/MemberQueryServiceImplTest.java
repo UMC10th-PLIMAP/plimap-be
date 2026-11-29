@@ -18,6 +18,7 @@ import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
+import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -47,7 +48,7 @@ class MemberQueryServiceImplTest {
     private final JPAQueryFactory jpaQueryFactory = mock(JPAQueryFactory.class);
     private final MemberQueryServiceImpl memberQueryService =
             new MemberQueryServiceImpl(memberRepository, memberFollowRepository, mock(MemberBlockRepository.class), memberQueryRepository,
-                    profileImageStorage, pinQueryService, memberConverter, jpaQueryFactory);
+                    profileImageStorage, pinQueryService, mock(ReportQueryService.class), memberConverter, jpaQueryFactory);
 
     @Test
     void 활성_회원을_조회한다() {
@@ -513,7 +514,7 @@ class MemberQueryServiceImplTest {
         // when & then
         assertThatThrownBy(() -> memberQueryService.getOtherProfile(1L, 2L))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_NOT_VISIBLE));
     }
 
     @Test
@@ -565,7 +566,7 @@ class MemberQueryServiceImplTest {
         // when & then
         assertThatThrownBy(() -> memberQueryService.findFollowers(99L, 1L, null, 10))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_NOT_VISIBLE));
 
         verify(memberQueryRepository, never()).findFollowersByMemberId(any(), any(), any(), any());
     }
@@ -608,7 +609,7 @@ class MemberQueryServiceImplTest {
         // when & then
         assertThatThrownBy(() -> memberQueryService.findFollowing(99L, 1L, null, 10))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_NOT_VISIBLE));
 
         verify(memberQueryRepository, never()).findFollowingByMemberId(any(), any(), any(), any());
     }

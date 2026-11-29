@@ -20,7 +20,7 @@ import java.util.Optional;
 public interface PinQueryRepository{
     Optional<Double> findNearestActivePinWithin10m(double latitude, double longitude);
 
-    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds);
+    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId);
 
     Pagination<PinResponse.Feed> findFeedListByMemberId(Long memberId, Long viewerId, String cursor, Integer pageSize, PinRequest.UserLocation request);
 
