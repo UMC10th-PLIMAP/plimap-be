@@ -1,9 +1,14 @@
 package com.example.plimap.domain.report.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.BlockSource;
+import com.example.plimap.domain.member.exception.MemberErrorCode;
+import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.entity.Pin;
+import com.example.plimap.domain.pin.exception.PinErrorCode;
+import com.example.plimap.domain.pin.exception.PinException;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.dto.request.ReportRequest;
@@ -32,6 +37,7 @@ public class ReportCommandServiceImpl implements ReportCommandService {
     @Override
     public void reportMember(Member reporter, Long reportedMemberId, ReportRequest.Create request) {
         Member reportedMember = memberQueryService.getActiveMember(reportedMemberId);
+        validateVisibleTo(reporter, reportedMemberId, new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         Report report = Report.createMemberReport(
                 reporter,
                 reportedMember,
@@ -48,12 +54,15 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
         saveReport(report, ReportErrorCode.REPORT_MEMBER_ALREADY_EXISTS);
         memberCommandService.increaseReportCount(reportedMemberId);
+        memberCommandService.blockInternal(reporter.getId(), reportedMemberId, BlockSource.REPORT);
     }
 
     @Override
     public void reportPin(Member reporter, Long reportedPinId, ReportRequest.Create request) {
         Pin reportedPin = pinQueryService.getActivePin(reportedPinId);
         validatePinReportTarget(reporter, reportedPin);
+        Long pinOwnerId = reportedPin.getMember().getId();
+        validateVisibleTo(reporter, pinOwnerId, new PinException(PinErrorCode.PIN_NOT_FOUND));
 
         Report report = Report.createPinReport(
                 reporter,
@@ -68,6 +77,15 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
         saveReport(report, ReportErrorCode.REPORT_PIN_ALREADY_EXISTS);
         pinCommandService.increaseReportCount(reportedPinId);
+        // 핀 하나만 신고해도 작성자 전체를 자동 차단한다(직접 차단과 같은 처리: 팔로우·좋아요 삭제 + 차단 기록).
+        memberCommandService.blockInternal(reporter.getId(), pinOwnerId, BlockSource.REPORT);
+    }
+
+    // 차단 관계(어느 방향이든)인 대상은 신고자에게 보이지 않으므로 신고도 할 수 없다. 존재하지 않는 대상과 같게 404로 응답한다.
+    private void validateVisibleTo(Member reporter, Long targetOwnerId, RuntimeException notFound) {
+        if (memberQueryService.existsBlockBetween(reporter.getId(), targetOwnerId)) {
+            throw notFound;
+        }
     }
 
     private void validatePinReportTarget(Member reporter, Pin reportedPin) {
@@ -111,6 +129,11 @@ public class ReportCommandServiceImpl implements ReportCommandService {
     @Override
     public void markPinReportsReviewed(Long pinId) {
         reportRepository.markReviewedByReportedPinId(pinId);
+    }
+
+    @Override
+    public void markMemberReportsReviewed(Long memberId) {
+        reportRepository.markReviewedByReportedMemberId(memberId);
     }
 
     private void saveReport(Report report, ReportErrorCode duplicateErrorCode) {

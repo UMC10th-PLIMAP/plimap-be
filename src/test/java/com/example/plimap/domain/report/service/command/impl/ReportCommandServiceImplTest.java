@@ -1,6 +1,7 @@
 package com.example.plimap.domain.report.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
@@ -87,6 +88,7 @@ class ReportCommandServiceImplTest {
         assertThat(savedReport.getReportedMember()).isSameAs(reportedMember);
         assertThat(savedReport.getReportedPin()).isNull();
         verify(memberCommandService).increaseReportCount(TARGET_ID);
+        verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
     }
 
     @Test
@@ -108,6 +110,50 @@ class ReportCommandServiceImplTest {
         assertThat(savedReport.getReportedPin()).isSameAs(reportedPin);
         assertThat(savedReport.getDetail()).isEqualTo("가");
         verify(pinCommandService).increaseReportCount(TARGET_ID);
+        // 핀 하나만 신고해도 작성자 전체를 자동 차단한다.
+        verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+    }
+
+    @Test
+    void 차단_관계인_회원은_신고할_수_없고_존재하지_않는_회원과_같게_응답한다() {
+        // given
+        Member reportedMember = mock(Member.class);
+        when(memberQueryService.getActiveMember(TARGET_ID)).thenReturn(reportedMember);
+        when(memberQueryService.existsBlockBetween(REPORTER_ID, TARGET_ID)).thenReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> reportCommandService.reportMember(
+                reporter, TARGET_ID, request(ReportCategory.ABUSE_OR_HATE_SPEECH, null)))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+        verify(reportRepository, never()).saveAndFlush(any());
+        verify(memberCommandService, never()).increaseReportCount(any());
+    }
+
+    @Test
+    void 차단_관계인_작성자의_PIN은_신고할_수_없고_존재하지_않는_PIN과_같게_응답한다() {
+        // given
+        Member pinAuthor = member(TARGET_ID);
+        Pin reportedPin = pin(pinAuthor, true);
+        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(memberQueryService.existsBlockBetween(REPORTER_ID, TARGET_ID)).thenReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> reportCommandService.reportPin(
+                reporter, TARGET_ID, request(ReportCategory.ABUSE_OR_HATE_SPEECH, null)))
+                .isInstanceOfSatisfying(PinException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(PinErrorCode.PIN_NOT_FOUND));
+        verify(reportRepository, never()).saveAndFlush(any());
+        verify(pinCommandService, never()).increaseReportCount(any());
+    }
+
+    @Test
+    void 회원_신고를_리뷰_완료로_표시한다() {
+        // when
+        reportCommandService.markMemberReportsReviewed(TARGET_ID);
+
+        // then
+        verify(reportRepository).markReviewedByReportedMemberId(TARGET_ID);
     }
 
     @Test

@@ -26,10 +26,11 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     @Query("delete from Report r where r.reporter.id = :memberId")
     void deleteAllByReporterId(Long memberId);
 
-    @Query("select r.reportedPin.id from Report r where r.reporter.id = :memberId and r.reportedPin.id is not null")
+    // 처리 완료(reviewed)된 신고는 관리자 처리 때 이미 누적에서 빠졌으므로 차감 대상에서 제외한다(이중 차감 방지).
+    @Query("select r.reportedPin.id from Report r where r.reporter.id = :memberId and r.reportedPin.id is not null and r.reviewed = false")
     List<Long> findReportedPinIdsByReporterId(Long memberId);
 
-    @Query("select r.reportedMember.id from Report r where r.reporter.id = :memberId and r.reportedMember.id is not null")
+    @Query("select r.reportedMember.id from Report r where r.reporter.id = :memberId and r.reportedMember.id is not null and r.reviewed = false")
     List<Long> findReportedMemberIdsByReporterId(Long memberId);
 
     @Query("""
@@ -52,4 +53,8 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     @Modifying
     @Query("update Report r set r.reviewed = true where r.reportedPin.id = :pinId and r.reviewed = false")
     void markReviewedByReportedPinId(Long pinId);
+
+    @Modifying
+    @Query("update Report r set r.reviewed = true where r.reportedMember.id = :memberId and r.reviewed = false")
+    void markReviewedByReportedMemberId(Long memberId);
 }
