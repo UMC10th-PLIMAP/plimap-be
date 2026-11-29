@@ -6,6 +6,7 @@ import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
+import com.example.plimap.domain.member.entity.QMemberGenre;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
@@ -14,10 +15,13 @@ import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import com.querydsl.core.Tuple;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.vane.badwordfiltering.BadWordFiltering;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -25,11 +29,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
-import java.util.Random;
+import java.util.*;
 import java.util.regex.Pattern;
 
 @Service
@@ -60,6 +60,8 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     private final ProfileImageStorage profileImageStorage;
     private final PinQueryService pinQueryService;
     private final BadWordFiltering badWordFiltering = new BadWordFiltering();
+    private final MemberConverter memberConverter;
+    private final JPAQueryFactory queryFactory;
 
     @Override
     public Member getActiveMember(Long memberId) {
@@ -205,8 +207,59 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         return MemberConverter.toPagination(data, rows.nextCursor(), rows.hasNext(), rows.pageSize());
     }
 
+    @Override
+    public Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
+        Pagination<MemberRecommendRow> rows = memberQueryRepository.getRecommendMembers(memberId, cursor, pageSize);
+
+        List<Long> memberIds = rows.data().stream()
+                .map(MemberRecommendRow::id)
+                .toList();
+        Map<Long, List<String>> genresMap = memberIds.isEmpty()
+                ? Map.of()
+                : getMemberGenres(memberIds);
+
+        List<MemberResponse.MemberRecommend> response = rows.data().stream()
+                .map(row -> memberConverter.toMemberRecommend(
+                        row,
+                        genresMap.getOrDefault(row.id(), List.of())
+                ))
+                .toList();
+
+        return MemberConverter.toPagination(
+                response,
+                rows.nextCursor(),
+                rows.hasNext(),
+                pageSize
+        );
+    }
+
     private Member getVisibleActiveMember(Long targetMemberId, Long viewerId) {
         return memberQueryRepository.findVisibleActiveMember(targetMemberId, viewerId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {
+        QMemberGenre memberGenre = QMemberGenre.memberGenre;
+
+        List<Tuple> results = queryFactory
+                .select(
+                        memberGenre.member.id,
+                        memberGenre.genre.name
+                )
+                .from(memberGenre)
+                .where(memberGenre.member.id.in(memberIds))
+                .fetch();
+
+        Map<Long, List<String>> genresMap = new HashMap<>();
+
+        for (Tuple result : results) {
+            Long id = result.get(memberGenre.member.id);
+            String genreName = result.get(memberGenre.genre.name);
+
+            genresMap.computeIfAbsent(id, key -> new ArrayList<>())
+                    .add(genreName);
+        }
+
+        return genresMap;
     }
 }

@@ -4,6 +4,7 @@ import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
 import com.example.plimap.domain.member.dto.Pagination;
+import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -13,6 +14,7 @@ import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.report.entity.Report;
 import com.example.plimap.domain.report.enums.ReportCategory;
@@ -714,6 +716,238 @@ class MemberQueryRepositoryImplTest {
                         assertThat(exception.getErrorCode()).isEqualTo(GeneralErrorCode.INVALID_CURSOR));
     }
 
+    @Test
+    void 추천_회원은_장르_일치_개수가_많은_순서로_조회된다() {
+        // given
+        Member viewer = createMember("추천검색자");
+        Member twoMatch = createMember("recGenre2개일치");
+        Member oneMatch = createMember("recGenre1개일치");
+        Member noMatch = createMember("recGenre0개일치");
+
+        memberRepository.saveAll(List.of(
+                viewer, twoMatch, oneMatch, noMatch
+        ));
+        entityManager.flush();
+
+        Long kpop = createGenre("TEST_KPOP", 100);
+        Long rock = createGenre("TEST_ROCK", 101);
+        Long jazz = createGenre("TEST_JAZZ", 102);
+
+        addMemberGenre(viewer.getId(), kpop, 1);
+        addMemberGenre(viewer.getId(), rock, 2);
+
+        addMemberGenre(twoMatch.getId(), kpop, 1);
+        addMemberGenre(twoMatch.getId(), rock, 2);
+
+        addMemberGenre(oneMatch.getId(), kpop, 1);
+
+        addMemberGenre(noMatch.getId(), jazz, 3);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Pagination<MemberRecommendRow> response =
+                memberQueryRepository.getRecommendMembers(
+                        viewer.getId(), null, 20
+                );
+
+        // then
+        assertThat(response.data())
+                .extracting("nickname")
+                .filteredOn(nickname -> ((String) nickname).startsWith("recGenre"))
+                .containsExactly(
+                        "recGenre2개일치",
+                        "recGenre1개일치",
+                        "recGenre0개일치"
+                );
+    }
+
+    @Test
+    void 추천_회원에서_본인과_이미_팔로우한_회원은_제외된다() {
+        // given
+        Member viewer = createMember("추천뷰어");
+        Member followed = createMember("recFollowed");
+        Member notFollowed = createMember("recNotFollowed");
+
+        memberRepository.saveAll(List.of(
+                viewer, followed, notFollowed
+        ));
+
+        memberFollowRepository.save(
+                MemberFollow.create(viewer, followed)
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Pagination<MemberRecommendRow> response =
+                memberQueryRepository.getRecommendMembers(
+                        viewer.getId(), null, 20
+                );
+
+        // then
+        assertThat(response.data())
+                .extracting("nickname")
+                .doesNotContain(
+                        "추천뷰어",
+                        "recFollowed"
+                )
+                .contains("recNotFollowed");
+    }
+
+    @Test
+    void 추천_회원에서_탈퇴_정지_신고누적_회원은_제외된다() {
+        // given
+        Member viewer = createMember("추천필터뷰어");
+        Member active = createMember("recActive");
+        Member suspended = createMember("recSuspended");
+        Member deleted = createMember("recDeleted");
+        Member reported = createMember("recReported");
+
+        memberRepository.saveAll(List.of(
+                viewer, active, suspended, deleted, reported
+        ));
+
+        ReflectionTestUtils.setField(
+                suspended, "status", MemberStatus.SUSPENDED
+        );
+
+        deleted.delete();
+
+        memberRepository.saveAll(List.of(suspended, deleted));
+
+        for (int i = 0; i < 10; i++) {
+            memberRepository.increaseReportCount(reported.getId());
+        }
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Pagination<MemberRecommendRow> response =
+                memberQueryRepository.getRecommendMembers(
+                        viewer.getId(), null, 20
+                );
+
+        // then
+        assertThat(response.data())
+                .extracting("nickname")
+                .contains("recActive")
+                .doesNotContain(
+                        "recSuspended",
+                        "recDeleted",
+                        "recReported"
+                );
+    }
+
+    @Test
+    void 장르_일치_개수가_같으면_가입일과_id_내림차순으로_정렬한다() {
+        // given
+        Member viewer = createMember("추천정렬뷰어");
+        Member older = createMember("recOlder");
+        Member newer = createMember("recNewer");
+
+        memberRepository.saveAll(List.of(viewer, older, newer));
+        entityManager.flush();
+
+        Long kpop = createGenre("TEST_SORT_KPOP", 103);
+        addMemberGenre(viewer.getId(), kpop, 1);
+        addMemberGenre(older.getId(), kpop, 1);
+        addMemberGenre(newer.getId(), kpop, 1);
+
+        Instant now = Instant.now();
+
+        forceCreatedAt(older, now.minusSeconds(3600));
+        forceCreatedAt(newer, now);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Pagination<MemberRecommendRow> response =
+                memberQueryRepository.getRecommendMembers(
+                        viewer.getId(), null, 20
+                );
+
+        // then
+        assertThat(response.data())
+                .extracting("nickname")
+                .filteredOn(nickname ->
+                        List.of("recOlder", "recNewer").contains(nickname)
+                )
+                .containsExactly("recNewer", "recOlder");
+    }
+
+    @Test
+    void 추천_회원_커서가_장르_일치_개수_경계를_넘어_페이지네이션된다() {
+        // given
+        Member viewer = createMember("추천페이지뷰어");
+        Member twoMatch = createMember("recPage2Match");
+        Member oneMatch = createMember("recPage1Match");
+
+        memberRepository.saveAll(List.of(
+                viewer, twoMatch, oneMatch
+        ));
+        entityManager.flush();
+
+        Long kpop = createGenre("TEST_PAGE_KPOP", 104);
+        Long rock = createGenre("TEST_PAGE_ROCK", 105);
+
+        addMemberGenre(viewer.getId(), kpop, 1);
+        addMemberGenre(viewer.getId(), rock, 2);
+
+        addMemberGenre(twoMatch.getId(), kpop, 1);
+        addMemberGenre(twoMatch.getId(), rock, 2);
+
+        addMemberGenre(oneMatch.getId(), kpop, 1);
+
+        // setup 멤버 팔로우 -> 테스트 응답에서 제외
+        memberFollowRepository.saveAll(List.of(
+                MemberFollow.create(viewer, target),
+                MemberFollow.create(viewer, source),
+                MemberFollow.create(viewer, follower1),
+                MemberFollow.create(viewer, follower2),
+                MemberFollow.create(viewer, follower3),
+                MemberFollow.create(viewer, outsider),
+                MemberFollow.create(viewer, following1),
+                MemberFollow.create(viewer, following2),
+                MemberFollow.create(viewer, following3)
+        ));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when: 첫 번째 페이지
+        Pagination<MemberRecommendRow> firstPage =
+                memberQueryRepository.getRecommendMembers(
+                        viewer.getId(), null, 1
+                );
+
+        // then
+        assertThat(firstPage.data())
+                .extracting("nickname")
+                .containsExactly("recPage2Match");
+
+        assertThat(firstPage.hasNext()).isTrue();
+        assertThat(firstPage.nextCursor()).isNotNull();
+
+        // when: 두 번째 페이지
+        Pagination<MemberRecommendRow> secondPage =
+                memberQueryRepository.getRecommendMembers(
+                        viewer.getId(), firstPage.nextCursor(), 1
+                );
+
+        // then
+        assertThat(secondPage.data())
+                .extracting("nickname")
+                .containsExactly("recPage1Match");
+
+        assertThat(secondPage.hasNext()).isFalse();
+        assertThat(secondPage.nextCursor()).isNull();
+    }
+
     // created_at 컬럼은 @Column(updatable = false)라 ReflectionTestUtils.setField 후 재저장해도
     // Hibernate가 UPDATE 문에서 그 컬럼을 제외해 DB에는 반영되지 않는다. 정렬 순서를 결정적으로
     // 재현해야 하는 테스트에서는 JPQL/엔티티 저장을 우회하는 직접 SQL UPDATE로 강제한다.
@@ -728,5 +962,36 @@ class MemberQueryRepositoryImplTest {
                 .introduction("소개")
                 .profileImageObjectKey("key")
                 .build();
+    }
+
+    private Long createGenre(String name, int displayOrder) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO genre (name, display_order)
+                VALUES (?, ?)
+                """,
+                name,
+                displayOrder
+        );
+
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM genre WHERE name = ?",
+                Long.class,
+                name
+        );
+    }
+
+    private void addMemberGenre(Long memberId, Long genreId, int displayOrder) {
+        jdbcTemplate.update("""
+        INSERT INTO member_genre (
+            member_id,
+            genre_id,
+            display_order,
+            created_at,
+            updated_at
+        )
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """, memberId, genreId, displayOrder
+        );
     }
 }

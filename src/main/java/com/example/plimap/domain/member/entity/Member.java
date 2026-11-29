@@ -6,6 +6,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.report.enums.ReportCategory;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.entity.SoftDeleteEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -81,6 +82,13 @@ public class Member extends SoftDeleteEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "last_penalty_period")
     private SuspensionPeriod lastPenaltyPeriod;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "representative_track_id",
+            nullable = true,
+            foreignKey = @ForeignKey(name = "fk_member_representative_track_id"))
+    private Track track;
 
     @Builder
     private Member(String nickname, String name, String introduction,

@@ -19,4 +19,6 @@ public interface MemberQueryRepository {
     Page<Member> searchMembers(String query, MemberStatus status, Pageable pageable);
 
     Pagination<MemberSearchRow> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
+
+    Pagination<MemberRecommendRow> getRecommendMembers(Long memberId, String cursor, Integer pageSize);
 }

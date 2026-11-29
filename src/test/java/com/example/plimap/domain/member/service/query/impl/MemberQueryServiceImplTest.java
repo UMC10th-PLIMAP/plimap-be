@@ -1,5 +1,6 @@
 package com.example.plimap.domain.member.service.query.impl;
 
+import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
@@ -18,6 +19,7 @@ import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -40,8 +42,11 @@ class MemberQueryServiceImplTest {
     private final MemberQueryRepository memberQueryRepository = mock(MemberQueryRepository.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
     private final PinQueryService pinQueryService = mock(PinQueryService.class);
+    private final MemberConverter memberConverter = mock(MemberConverter.class);
+    private final JPAQueryFactory jpaQueryFactory = mock(JPAQueryFactory.class);
     private final MemberQueryServiceImpl memberQueryService =
-            new MemberQueryServiceImpl(memberRepository, memberFollowRepository, memberQueryRepository, profileImageStorage, pinQueryService);
+            new MemberQueryServiceImpl(memberRepository, memberFollowRepository, memberQueryRepository,
+                    profileImageStorage, pinQueryService, memberConverter, jpaQueryFactory);
 
     @Test
     void 활성_회원을_조회한다() {

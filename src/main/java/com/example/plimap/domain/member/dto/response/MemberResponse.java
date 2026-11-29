@@ -10,6 +10,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.Instant;
+import java.util.List;
 
 public class MemberResponse {
 
@@ -117,5 +118,17 @@ public class MemberResponse {
             String objectKey,
             String imageUrl
     ) {
+    }
+
+    @Getter
+    @Builder
+    public static class MemberRecommend {
+        Long id;
+        String nickname;
+        String profileImageUrl;
+        List<String> genres;
+        String representativeSongTitle;
+        String representativeSongSinger;
+        boolean isFollowing;
     }
 }

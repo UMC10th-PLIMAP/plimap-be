@@ -23,7 +23,8 @@ public enum MemberSuccessCode implements BaseSuccessCode {
     PROFILE_IMAGE_UPLOADED(HttpStatus.OK, "MEMBER_PROFILE_IMAGE_UPLOADED_SUCCESS", "프로필 이미지가 업로드되었습니다."),
     PROFILE_IMAGE_REMOVED(HttpStatus.OK, "MEMBER_PROFILE_IMAGE_REMOVED_SUCCESS", "프로필 이미지가 제거되었습니다."),
     WITHDRAWN(HttpStatus.OK, "MEMBER_WITHDRAWN_SUCCESS", "회원 탈퇴가 완료되었습니다."),
-    MEMBERS_SEARCHED(HttpStatus.OK, "MEMBER_MEMBERS_SEARCHED_SUCCESS", "회원 검색 결과를 조회했습니다.");
+    MEMBERS_SEARCHED(HttpStatus.OK, "MEMBER_MEMBERS_SEARCHED_SUCCESS", "회원 검색 결과를 조회했습니다."),
+    RECOMMEND_MEMBERS(HttpStatus.OK, "MEMBER_RECOMMEND_MEMBERS_SEARCH_SUCCESS", "추천 플러 목록을 조회했습니다.");
 
     private final HttpStatus status;
     private final String code;
