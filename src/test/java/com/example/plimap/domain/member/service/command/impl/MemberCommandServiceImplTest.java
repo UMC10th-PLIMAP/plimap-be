@@ -14,9 +14,11 @@ import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
+import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.global.external.storage.ProfileImageObjectKeyGenerator;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
@@ -55,6 +57,8 @@ class MemberCommandServiceImplTest {
 
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final MemberFollowRepository memberFollowRepository = mock(MemberFollowRepository.class);
+    private final MemberBlockRepository memberBlockRepository = mock(MemberBlockRepository.class);
+    private final PinCommandService pinCommandService = mock(PinCommandService.class);
     private final MemberQueryService memberQueryService = mock(MemberQueryService.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
@@ -70,6 +74,8 @@ class MemberCommandServiceImplTest {
         memberCommandService = new MemberCommandServiceImpl(
                 memberRepository,
                 memberFollowRepository,
+                memberBlockRepository,
+                pinCommandService,
                 memberQueryService,
                 eventPublisher,
                 profileImageStorage,

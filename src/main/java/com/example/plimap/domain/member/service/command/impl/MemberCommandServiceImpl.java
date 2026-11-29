@@ -5,18 +5,23 @@ import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.entity.MemberBlock;
+import com.example.plimap.domain.member.entity.MemberBlockId;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
+import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
 import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
+import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.global.external.storage.ProfileImageObjectKeyGenerator;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
@@ -43,6 +48,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     private final MemberRepository memberRepository;
     private final MemberFollowRepository memberFollowRepository;
+    private final MemberBlockRepository memberBlockRepository;
+    private final PinCommandService pinCommandService;
     private final MemberQueryService memberQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final ProfileImageStorage profileImageStorage;
@@ -245,6 +252,11 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         Member following = memberRepository.findByIdAndDeletedAtIsNull(followingId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
 
+        // 차단 관계에서는 서로 보이지 않으므로 존재하지 않는 회원과 같게 응답한다.
+        if (memberBlockRepository.existsBetween(followerId, followingId)) {
+            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
+
         MemberFollowId id = new MemberFollowId(followerId, followingId);
         if (memberFollowRepository.existsById(id)) {
             throw new MemberException(MemberErrorCode.ALREADY_FOLLOWING);
@@ -276,6 +288,52 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     @Transactional
+    public void block(Long blockerId, Long blockedId) {
+        blockInternal(blockerId, blockedId, BlockSource.MANUAL);
+    }
+
+    @Override
+    @Transactional
+    public void blockInternal(Long blockerId, Long blockedId, BlockSource source) {
+        if (blockerId.equals(blockedId)) {
+            throw new MemberException(MemberErrorCode.CANNOT_BLOCK_SELF);
+        }
+
+        Member blocker = memberRepository.findByIdAndDeletedAtIsNull(blockerId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        Member blocked = memberRepository.findByIdAndDeletedAtIsNull(blockedId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+
+        // MemberBlock은 ID를 직접 지정하므로 save()가 merge로 동작해 중복을 덮어쓴다. 저장 전에 직접 확인한다.
+        if (memberBlockRepository.existsById(new MemberBlockId(blockerId, blockedId))) {
+            throw new MemberException(MemberErrorCode.ALREADY_BLOCKED);
+        }
+
+        // 팔로우(양방향)와 서로 누른 좋아요를 지운 뒤 차단 기록을 저장한다. 한 트랜잭션이라 중간 실패 시 전부 롤백된다.
+        memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockerId, blockedId);
+        memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockedId, blockerId);
+        pinCommandService.deleteMutualLikes(blockerId, blockedId);
+
+        try {
+            memberBlockRepository.saveAndFlush(MemberBlock.create(blocker, blocked, source));
+        } catch (DataIntegrityViolationException e) {
+            // 이미 차단했거나 동시에 같은 차단 요청이 들어온 경우 복합 PK(pk_member_block)에서 걸러진다.
+            throw new MemberException(MemberErrorCode.ALREADY_BLOCKED, e);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void unblock(Long blockerId, Long blockedId) {
+        // 차단 기록만 지운다. 차단할 때 삭제된 팔로우·좋아요는 복원하지 않는다.
+        long deletedCount = memberBlockRepository.deleteByIdBlockerIdAndIdBlockedId(blockerId, blockedId);
+        if (deletedCount == 0) {
+            throw new MemberException(MemberErrorCode.NOT_BLOCKED);
+        }
+    }
+
+    @Override
+    @Transactional
     public void increaseReportCount(Long memberId) {
         memberRepository.increaseReportCount(memberId);
     }
@@ -295,6 +353,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         member.withdrawVoluntarily();
         memberFollowRepository.deleteByIdFollowerId(memberId);
         memberFollowRepository.deleteByIdFollowingId(memberId);
+        memberBlockRepository.deleteAllByMemberId(memberId);
 
         try {
             memberRepository.saveAndFlush(member);
@@ -333,6 +392,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
         memberFollowRepository.deleteByIdFollowerId(memberId);
         memberFollowRepository.deleteByIdFollowingId(memberId);
+        memberBlockRepository.deleteAllByMemberId(memberId);
         // 재가입 차단용 SocialAccount는 남기되 provider 연결은 끊는다. 실패해도 자동 탈퇴는 진행한다.
         socialAccountCommandService.unlinkQuietly(memberId);
 

@@ -102,6 +102,14 @@ public class MemberResponse {
     ) {
     }
 
+    @Schema(name = "MemberBlockedItem")
+    public record BlockedItem(
+            Long id,
+            String nickname,
+            String profileImageUrl
+    ) {
+    }
+
     @Schema(name = "MemberSearchItem")
     public record SearchItem(
             Long id,

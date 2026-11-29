@@ -37,6 +37,8 @@ public interface MemberQueryService {
 
     Pagination<MemberResponse.FollowingItem> findFollowing(Long viewerId, Long memberId, String cursor, Integer pageSize);
 
+    List<MemberResponse.BlockedItem> findBlockedMembers(Long blockerId);
+
     Pagination<MemberResponse.SearchItem> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
 
     Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize);
