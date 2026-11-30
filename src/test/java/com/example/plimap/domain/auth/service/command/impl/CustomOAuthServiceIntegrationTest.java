@@ -101,12 +101,21 @@ class CustomOAuthServiceIntegrationTest {
         withdrawnBanCommandService.banMember(member.getId(), WithdrawnBanReason.PENALTY);
         jdbcTemplate.update("DELETE FROM social_account WHERE member_id = ?", member.getId());
         jdbcTemplate.update("UPDATE withdrawn_ban SET expires_at = now() - interval '1 second'");
+        // 만료 처리 뒤에 만든 활성 기록: 정리 후에도 남아 계속 가입을 막아야 한다.
+        Member active = memberRepository.saveAndFlush(Member.builder().build());
+        socialAccountRepository.saveAndFlush(
+                SocialAccount.create(active, AuthProvider.KAKAO, "active-ban-subject", "active@example.com"));
+        withdrawnBanCommandService.banMember(active.getId(), WithdrawnBanReason.VOLUNTARY);
+        jdbcTemplate.update("DELETE FROM social_account WHERE member_id = ?", active.getId());
 
         Member rejoined = customOAuthService.resolveMember(
                 AuthProvider.KAKAO, new KakaoDTO("expired-ban-subject", "expired@example.com", "예림"));
 
         assertThat(rejoined.getId()).isNotEqualTo(member.getId());
         assertThat(withdrawnBanCommandService.deleteExpired()).isPositive();
+        assertThatThrownBy(() -> customOAuthService.resolveMember(
+                AuthProvider.KAKAO, new KakaoDTO("active-ban-subject", "active@example.com", "예림")))
+                .isInstanceOf(WithdrawnMemberAuthenticationException.class);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM withdrawn_ban WHERE expires_at <= now()", Long.class))
                 .isZero();
     }

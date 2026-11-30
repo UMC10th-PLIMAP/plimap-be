@@ -98,14 +98,16 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     @Transactional
     Member resolveMember(AuthProvider provider, OAuthDTO dto) {
         // 탈퇴 후 14일이 지나지 않은 소셜 계정은 가입(재가입)을 거부한다. 기존 회원 조회·신규 가입보다 먼저 확인한다(정책 2-4).
-        authQueryService.findRejoinAvailableAt(provider, dto.getProviderSubject())
-                .ifPresent(rejoinAvailableAt -> {
-                    throw new WithdrawnMemberAuthenticationException(rejoinAvailableAt);
-                });
+        rejectIfRejoinBanned(provider, dto);
         Member member = socialAccountRepository
                 .findByProviderAndProviderSubject(provider, dto.getProviderSubject())
                 .map(SocialAccount::getMember)
-                .orElseGet(() -> createMemberWithSocialAccount(provider, dto));
+                .orElseGet(() -> {
+                    // 첫 확인과 계정 조회 사이에 탈퇴가 커밋되면(기록 저장 + 소셜 계정 삭제가 한 트랜잭션) 계정이 없어 보인다.
+                    // 신규 가입 직전에 한 번 더 확인하면 그 커밋의 기록을 본다.
+                    rejectIfRejoinBanned(provider, dto);
+                    return createMemberWithSocialAccount(provider, dto);
+                });
         // 벌점 4점 누적으로 자동 탈퇴된 회원은 SocialAccount가 유지되어 여기서 발견되므로 재가입을 차단한다.
         // 자발적 탈퇴는 SocialAccount를 하드 삭제하므로 이 분기에 도달하지 않고 새 회원으로 처리된다.
         if (member.getWithdrawalReason() == WithdrawalReason.PENALTY) {
@@ -130,6 +132,13 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
         // 세션이 살아있는 지금 초기화해둔다.
         Hibernate.initialize(member);
         return member;
+    }
+
+    private void rejectIfRejoinBanned(AuthProvider provider, OAuthDTO dto) {
+        authQueryService.findRejoinAvailableAt(provider, dto.getProviderSubject())
+                .ifPresent(rejoinAvailableAt -> {
+                    throw new WithdrawnMemberAuthenticationException(rejoinAvailableAt);
+                });
     }
 
     private Member createMemberWithSocialAccount(AuthProvider provider, OAuthDTO dto) {
