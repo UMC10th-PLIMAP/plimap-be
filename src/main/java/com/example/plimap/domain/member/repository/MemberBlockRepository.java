@@ -25,6 +25,14 @@ public interface MemberBlockRepository extends JpaRepository<MemberBlock, Member
             """)
     List<MemberBlock> findAllByBlockerId(@Param("blockerId") Long blockerId);
 
+    @Modifying
+    @Query(value = """
+            INSERT INTO member_block (blocker_id, blocked_id, source)
+            VALUES (:blockerId, :blockedId, :source)
+            ON CONFLICT (blocker_id, blocked_id) DO NOTHING
+            """, nativeQuery = true)
+    int insertIfAbsent(@Param("blockerId") Long blockerId, @Param("blockedId") Long blockedId, @Param("source") String source);
+
     long deleteByIdBlockerIdAndIdBlockedId(Long blockerId, Long blockedId);
 
     // Member가 soft delete라 FK ON DELETE CASCADE가 실행되지 않으므로 탈퇴 시 직접 지운다.
