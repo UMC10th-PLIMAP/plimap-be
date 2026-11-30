@@ -37,6 +37,11 @@ public interface MemberQueryService {
 
     Pagination<MemberResponse.FollowingItem> findFollowing(Long viewerId, Long memberId, String cursor, Integer pageSize);
 
+    List<MemberResponse.BlockedItem> findBlockedMembers(Long blockerId);
+
+    // 뷰어에게 보이는 활성 회원(차단·신고 누적 숨김 제외). 없으면 PROFILE_NOT_VISIBLE.
+    Member getVisibleMember(Long targetMemberId, Long viewerId);
+
     Pagination<MemberResponse.SearchItem> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
 
     Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize);

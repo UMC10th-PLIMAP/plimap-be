@@ -3,6 +3,7 @@ package com.example.plimap.domain.member.service.command;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import org.springframework.web.multipart.MultipartFile;
@@ -22,6 +23,13 @@ public interface MemberCommandService {
     void follow(Long followerId, Long followingId);
 
     void unfollow(Long followerId, Long followingId);
+
+    void block(Long blockerId, Long blockedId);
+
+    // 직접 차단과 신고 시 자동 차단이 공유하는 처리(팔로우·좋아요 삭제 + 차단 기록 저장)
+    void blockInternal(Long blockerId, Long blockedId, BlockSource source);
+
+    void unblock(Long blockerId, Long blockedId);
 
     void increaseReportCount(Long memberId);
 

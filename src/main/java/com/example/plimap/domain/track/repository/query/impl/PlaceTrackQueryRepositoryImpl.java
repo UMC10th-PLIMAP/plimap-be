@@ -9,6 +9,7 @@ import com.example.plimap.domain.track.dto.LikedPlaceTrackQueryResult;
 import com.example.plimap.domain.track.dto.PlaceTrackQueryResult;
 import com.example.plimap.domain.track.enums.PlaceTrackSort;
 import com.example.plimap.domain.track.repository.query.PlaceTrackQueryRepository;
+import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.core.Tuple;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Projections;
@@ -99,8 +100,7 @@ public class PlaceTrackQueryRepositoryImpl implements PlaceTrackQueryRepository 
                 .join(pin)
                 .on(
                         pin.placeTrack.eq(placeTrack),
-                        pin.place.eq(placeTrack.place),
-                        pin.deletedAt.isNull()
+                        pin.place.eq(placeTrack.place)
                 )
                 .leftJoin(placeTrackLike)
                 .on(
@@ -109,7 +109,9 @@ public class PlaceTrackQueryRepositoryImpl implements PlaceTrackQueryRepository 
                 )
                 .where(
                         placeTrack.place.id.eq(placeId),
-                        placeTrack.deletedAt.isNull()
+                        placeTrack.deletedAt.isNull(),
+                        // "N명이 등록"은 뷰어에게 보이는 핀만 센다. 보이는 핀이 0개인 곡은 목록에서 빠진다(정책 1-4).
+                        Visibility.pinVisibleTo(pin, memberId)
                 )
                 .groupBy(
                         placeTrack.id,

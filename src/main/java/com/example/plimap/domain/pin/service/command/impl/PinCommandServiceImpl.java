@@ -138,7 +138,9 @@ public class PinCommandServiceImpl implements PinCommandService {
 
     @Override
     public PinResponse.LikeCount createPinLike(Member currentMember, Long pinId) {
-        Pin pin = getPin(pinId);
+        // 뷰어에게 보이지 않는 핀(차단·신고 누적 숨김)은 좋아요도 누를 수 없다(정책 1-4).
+        Pin pin = pinQueryRepository.getPinPreview(pinId, currentMember.getId())
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
         int inserted = pinLikeRepository.insertIfAbsent(
                 pinId,
                 currentMember.getId()
@@ -213,6 +215,11 @@ public class PinCommandServiceImpl implements PinCommandService {
     @Override
     public void hardDeleteLikesByMember(Long memberId) {
         pinLikeRepository.deleteByMemberId(memberId);
+    }
+
+    @Override
+    public void deleteMutualLikes(Long memberId, Long otherMemberId) {
+        pinLikeRepository.deleteMutualLikesAndDecreaseCount(memberId, otherMemberId);
     }
 
     @Override

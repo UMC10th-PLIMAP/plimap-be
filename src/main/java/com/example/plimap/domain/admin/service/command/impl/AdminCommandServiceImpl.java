@@ -64,6 +64,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
             throw new AdminException(AdminErrorCode.PENALTY_GRANT_NOT_SUPPORTED);
         }
         memberCommandService.resetReportCount(memberId);
+        // 신고 누적만 0으로 되돌리고 신고 기록은 남겨 같은 신고자의 재신고를 막는다.
+        reportCommandService.markMemberReportsReviewed(memberId);
     }
 
     @Override
@@ -76,6 +78,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         Pin pin = pinQueryService.getActivePin(pinId);
         Long ownerId = pin.getMember().getId();
         pinCommandService.penalizePin(pinId);
+        reportCommandService.markPinReportsReviewed(pinId);
 
         if (memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail())) {
             cascadeAutoWithdrawal(ownerId);
@@ -86,6 +89,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     public void grantMemberSanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
         String newNickname = memberQueryService.pickAvailablePenaltyNickname();
         memberCommandService.replacePenalizedNickname(memberId, newNickname);
+        // replacePenalizedNickname이 신고 누적을 0으로 초기화하므로 그 신고들은 처리 완료로 표시한다.
+        reportCommandService.markMemberReportsReviewed(memberId);
 
         if (memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail)) {
             cascadeAutoWithdrawal(memberId);

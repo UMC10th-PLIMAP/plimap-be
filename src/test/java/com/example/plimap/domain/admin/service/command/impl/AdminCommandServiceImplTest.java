@@ -93,10 +93,11 @@ class AdminCommandServiceImplTest {
     }
 
     @Test
-    void 프로필_신고를_반려하면_신고누적만_초기화한다() {
+    void 프로필_신고를_반려하면_신고누적을_초기화하고_신고를_처리완료로_표시한다() {
         adminCommandService.reviewProfileReport(MEMBER_ID, false);
 
         verify(memberCommandService).resetReportCount(MEMBER_ID);
+        verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
         verifyNoInteractions(memberQueryService);
     }
 
@@ -123,6 +124,7 @@ class AdminCommandServiceImplTest {
         adminCommandService.grantPinSanction(PIN_ID, REPORT_ID, SuspensionPeriod.THREE_DAYS);
 
         verify(pinCommandService).penalizePin(PIN_ID);
+        verify(reportCommandService).markPinReportsReviewed(PIN_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.THREE_DAYS, ReportCategory.ABUSE_OR_HATE_SPEECH, null);
         verifyNoInteractions(notificationCommandService, placeTrackCommandService);
     }
@@ -176,8 +178,9 @@ class AdminCommandServiceImplTest {
         adminCommandService.grantMemberSanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
 
         verify(memberCommandService).replacePenalizedNickname(MEMBER_ID, "참새");
+        verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
-        verifyNoInteractions(notificationCommandService, reportCommandService, placeTrackCommandService, pinCommandService);
+        verifyNoInteractions(notificationCommandService, placeTrackCommandService, pinCommandService);
     }
 
     // 사유(category/detail) 정합성 검증은 AdminReqDTO.MemberSanctionDecision의 @AssertTrue로 이동됨

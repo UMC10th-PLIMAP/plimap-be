@@ -202,7 +202,7 @@ class MemberControllerTest {
     @Test
     void 다른_사용자_프로필_조회에_성공하면_200과_OTHER_PROFILE_FETCHED_응답을_반환한다() throws Exception {
         MemberResponse.OtherProfile profile = new MemberResponse.OtherProfile(
-                TARGET_MEMBER_ID, "상대방", "김상대", "소개", "key", 3L, 5L, true, false, 7L);
+                TARGET_MEMBER_ID, "상대방", "김상대", "소개", "key", 3L, 5L, true, false, 7L, false);
         when(memberQueryService.getOtherProfile(AUTH_MEMBER_ID, TARGET_MEMBER_ID)).thenReturn(profile);
 
         mockMvc.perform(get("/api/v1/members/{memberId}", TARGET_MEMBER_ID)

@@ -6,6 +6,9 @@ import com.example.plimap.domain.auth.repository.SocialAccountRepository;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.entity.MemberBlock;
+import com.example.plimap.domain.member.enums.BlockSource;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
@@ -16,8 +19,6 @@ import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
-import com.example.plimap.domain.report.entity.Report;
-import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.repository.ReportRepository;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
 import com.example.plimap.support.PostgisContainerConfiguration;
@@ -60,6 +61,9 @@ class MemberQueryRepositoryImplTest {
 
     @Autowired
     private ReportRepository reportRepository;
+
+    @Autowired
+    private MemberBlockRepository memberBlockRepository;
 
     @Autowired
     private SocialAccountRepository socialAccountRepository;
@@ -193,8 +197,8 @@ class MemberQueryRepositoryImplTest {
     }
 
     @Test
-    void 팔로워_목록에서_뷰어가_신고한_회원은_제외된다() {
-        reportRepository.save(Report.createMemberReport(outsider, follower1, ReportCategory.OBSCENE_OR_HARMFUL, null));
+    void 팔로워_목록에서_뷰어와_차단_관계인_회원은_제외된다() {
+        memberBlockRepository.save(MemberBlock.create(outsider, follower1, BlockSource.REPORT));
         entityManager.flush();
         entityManager.clear();
 
@@ -315,8 +319,8 @@ class MemberQueryRepositoryImplTest {
     }
 
     @Test
-    void 뷰어가_신고한_회원은_조회되지_않는다() {
-        reportRepository.save(Report.createMemberReport(outsider, target, ReportCategory.OBSCENE_OR_HARMFUL, null));
+    void 뷰어와_차단_관계인_회원은_조회되지_않는다() {
+        memberBlockRepository.save(MemberBlock.create(outsider, target, BlockSource.REPORT));
         entityManager.flush();
         entityManager.clear();
 
@@ -563,14 +567,14 @@ class MemberQueryRepositoryImplTest {
     }
 
     @Test
-    void 신고_누적_10회_이상인_회원과_내가_신고한_회원은_검색_결과에서_제외된다() {
+    void 신고_누적_10회_이상인_회원과_차단_관계인_회원은_검색_결과에서_제외된다() {
         Member overReported = createMember("zzr신고누적");
         Member reportedByMe = createMember("zzr내가신고");
         memberRepository.saveAll(List.of(overReported, reportedByMe));
         for (int i = 0; i < 10; i++) {
             memberRepository.increaseReportCount(overReported.getId());
         }
-        reportRepository.save(Report.createMemberReport(outsider, reportedByMe, ReportCategory.OBSCENE_OR_HARMFUL, null));
+        memberBlockRepository.save(MemberBlock.create(outsider, reportedByMe, BlockSource.REPORT));
         entityManager.flush();
         entityManager.clear();
 

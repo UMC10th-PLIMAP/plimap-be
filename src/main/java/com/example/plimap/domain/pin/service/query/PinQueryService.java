@@ -23,9 +23,12 @@ public interface PinQueryService {
 
     Pin getActivePin(Long pinId);
 
+    // 뷰어에게 보이는 핀(차단·신고 누적 숨김 제외). 없으면 PIN_NOT_FOUND.
+    Pin getVisiblePin(Long pinId, Long viewerId);
+
     PinResponse.PinAvailability validatePinAvailability(PinRequest.PinAvailability request);
 
-    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds);
+    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId);
 
     Pagination<PinResponse.Feed> findFeedListByMemberId(Long memberId, Long viewerId, String cursor, Integer pageSize, PinRequest.UserLocation request);
 

@@ -76,7 +76,9 @@ public class MemberResponse {
             long followingCount,
             boolean isFollowing,
             boolean isFollowingViewer,
-            long pinCount
+            long pinCount,
+            // 내가 이미 신고한 프로필이면 true(차단 해제 후 "신고 완료" 버튼 상태)
+            boolean reportedByMe
     ) {
     }
 
@@ -99,6 +101,14 @@ public class MemberResponse {
             Instant followedAt,
             boolean isFollowing,
             boolean isFollowingViewer
+    ) {
+    }
+
+    @Schema(name = "MemberBlockedItem")
+    public record BlockedItem(
+            Long id,
+            String nickname,
+            String profileImageUrl
     ) {
     }
 

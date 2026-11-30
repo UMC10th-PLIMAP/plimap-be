@@ -13,6 +13,7 @@ import com.example.plimap.domain.place.entity.QPlace;
 import com.example.plimap.domain.track.entity.QPlaceTrack;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
+import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.NumberPath;
@@ -58,6 +59,8 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 .leftJoin(placeTrack.track, track).fetchJoin()
                 .where(
                         notification.recipient.id.eq(memberId),
+                        // 차단 관계(양방향)인 회원이 보낸 알림은 보여주지 않는다(정책 1-4).
+                        Visibility.notBlocked(notification.actor.id, memberId),
                         cursorCondition(parsedCursor)
                 )
                 .orderBy(notification.createdAt.desc(), notification.id.desc())

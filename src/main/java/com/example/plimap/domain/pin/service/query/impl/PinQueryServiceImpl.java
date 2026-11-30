@@ -59,6 +59,12 @@ public class PinQueryServiceImpl implements PinQueryService {
     GeometryFactory geometryFactory = new GeometryFactory(new PrecisionModel(), 4326);
 
     @Override
+    public Pin getVisiblePin(Long pinId, Long viewerId) {
+        return pinQueryRepository.getPinPreview(pinId, viewerId)
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
+    }
+
+    @Override
     public Pin getActivePin(Long pinId) {
         return pinRepository.findByIdAndDeletedAtIsNull(pinId)
                 .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
@@ -82,11 +88,11 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
-    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds) {
+    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId) {
         if (placeIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        return pinQueryRepository.findPinInfosByPlaceIds(placeIds);
+        return pinQueryRepository.findPinInfosByPlaceIds(placeIds, viewerId);
     }
 
     @Override

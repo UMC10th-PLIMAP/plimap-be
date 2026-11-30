@@ -1,6 +1,7 @@
 package com.example.plimap.domain.report.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
@@ -74,7 +75,7 @@ class ReportCommandServiceImplTest {
     void 회원_신고에_성공한다() {
         // given
         Member reportedMember = member(TARGET_ID);
-        when(memberQueryService.getActiveMember(TARGET_ID)).thenReturn(reportedMember);
+        when(memberQueryService.getVisibleMember(TARGET_ID, REPORTER_ID)).thenReturn(reportedMember);
 
         // when
         reportCommandService.reportMember(reporter, TARGET_ID, request(ReportCategory.OBSCENE_OR_HARMFUL, null));
@@ -86,7 +87,11 @@ class ReportCommandServiceImplTest {
         assertThat(savedReport.getReporter()).isSameAs(reporter);
         assertThat(savedReport.getReportedMember()).isSameAs(reportedMember);
         assertThat(savedReport.getReportedPin()).isNull();
-        verify(memberCommandService).increaseReportCount(TARGET_ID);
+        // 회원 행 잠금(자동 차단)이 신고 저장·누적 증가보다 먼저 와야 교착이 생기지 않는다.
+        InOrder order = inOrder(memberCommandService, reportRepository);
+        order.verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+        order.verify(reportRepository).saveAndFlush(any());
+        order.verify(memberCommandService).increaseReportCount(TARGET_ID);
     }
 
     @Test
@@ -94,7 +99,7 @@ class ReportCommandServiceImplTest {
         // given
         Member pinAuthor = member(TARGET_ID);
         Pin reportedPin = pin(pinAuthor, true);
-        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID)).thenReturn(reportedPin);
 
         // when
         reportCommandService.reportPin(reporter, TARGET_ID, request(ReportCategory.OTHER, "가"));
@@ -107,14 +112,57 @@ class ReportCommandServiceImplTest {
         assertThat(savedReport.getReportedMember()).isNull();
         assertThat(savedReport.getReportedPin()).isSameAs(reportedPin);
         assertThat(savedReport.getDetail()).isEqualTo("가");
-        verify(pinCommandService).increaseReportCount(TARGET_ID);
+        // 핀 하나만 신고해도 작성자 전체를 자동 차단하고, 회원 행 잠금이 신고 저장보다 먼저 온다.
+        InOrder order = inOrder(memberCommandService, reportRepository, pinCommandService);
+        order.verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+        order.verify(reportRepository).saveAndFlush(any());
+        order.verify(pinCommandService).increaseReportCount(TARGET_ID);
+    }
+
+    @Test
+    void 볼_수_없는_회원은_신고할_수_없고_프로필_조회와_같은_404로_응답한다() {
+        // given: 차단 관계이거나 신고 누적 10회로 숨겨진 회원
+        when(memberQueryService.getVisibleMember(TARGET_ID, REPORTER_ID))
+                .thenThrow(new MemberException(MemberErrorCode.PROFILE_NOT_VISIBLE));
+
+        // when & then
+        assertThatThrownBy(() -> reportCommandService.reportMember(
+                reporter, TARGET_ID, request(ReportCategory.ABUSE_OR_HATE_SPEECH, null)))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_NOT_VISIBLE));
+        verify(reportRepository, never()).saveAndFlush(any());
+        verify(memberCommandService, never()).increaseReportCount(any());
+    }
+
+    @Test
+    void 볼_수_없는_PIN은_비공개_여부를_드러내지_않고_404로_응답한다() {
+        // given: 차단한 작성자의 핀이거나 신고 누적으로 숨겨진 핀(비공개 핀 포함)
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID))
+                .thenThrow(new PinException(PinErrorCode.PIN_NOT_FOUND));
+
+        // when & then
+        assertThatThrownBy(() -> reportCommandService.reportPin(
+                reporter, TARGET_ID, request(ReportCategory.ABUSE_OR_HATE_SPEECH, null)))
+                .isInstanceOfSatisfying(PinException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(PinErrorCode.PIN_NOT_FOUND));
+        verify(reportRepository, never()).saveAndFlush(any());
+        verify(pinCommandService, never()).increaseReportCount(any());
+    }
+
+    @Test
+    void 회원_신고를_리뷰_완료로_표시한다() {
+        // when
+        reportCommandService.markMemberReportsReviewed(TARGET_ID);
+
+        // then
+        verify(reportRepository).markReviewedByReportedMemberId(TARGET_ID);
     }
 
     @Test
     void 동일_회원을_중복_신고하면_예외가_발생한다() {
         // given
         Member reportedMember = member(TARGET_ID);
-        when(memberQueryService.getActiveMember(TARGET_ID)).thenReturn(reportedMember);
+        when(memberQueryService.getVisibleMember(TARGET_ID, REPORTER_ID)).thenReturn(reportedMember);
         when(reportRepository.existsByReporter_IdAndReportedMember_Id(REPORTER_ID, TARGET_ID))
                 .thenReturn(true);
 
@@ -135,7 +183,7 @@ class ReportCommandServiceImplTest {
         // given
         Member pinAuthor = member(TARGET_ID);
         Pin reportedPin = pin(pinAuthor, true);
-        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID)).thenReturn(reportedPin);
         when(reportRepository.existsByReporter_IdAndReportedPin_Id(REPORTER_ID, TARGET_ID))
                 .thenReturn(true);
 
@@ -154,7 +202,7 @@ class ReportCommandServiceImplTest {
     @Test
     void 자기_자신을_신고하면_예외가_발생한다() {
         // given
-        when(memberQueryService.getActiveMember(REPORTER_ID)).thenReturn(reporter);
+        when(memberQueryService.getVisibleMember(REPORTER_ID, REPORTER_ID)).thenReturn(reporter);
 
         // when & then
         assertReportError(
@@ -172,7 +220,7 @@ class ReportCommandServiceImplTest {
     void 자신이_작성한_PIN을_신고하면_예외가_발생한다() {
         // given
         Pin reportedPin = pin(reporter, true);
-        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID)).thenReturn(reportedPin);
 
         // when & then
         assertReportError(
@@ -191,7 +239,7 @@ class ReportCommandServiceImplTest {
         // given
         Member pinAuthor = member(TARGET_ID);
         Pin reportedPin = pin(pinAuthor, false);
-        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID)).thenReturn(reportedPin);
 
         // when & then
         assertReportError(
@@ -209,7 +257,7 @@ class ReportCommandServiceImplTest {
     void 존재하지_않거나_삭제된_회원은_신고할_수_없다() {
         // given
         MemberException exception = new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
-        when(memberQueryService.getActiveMember(TARGET_ID)).thenThrow(exception);
+        when(memberQueryService.getVisibleMember(TARGET_ID, REPORTER_ID)).thenThrow(exception);
 
         // when & then
         assertThatThrownBy(() -> reportCommandService.reportMember(
@@ -224,7 +272,7 @@ class ReportCommandServiceImplTest {
     void 존재하지_않거나_삭제된_PIN은_신고할_수_없다() {
         // given
         PinException exception = new PinException(PinErrorCode.PIN_NOT_FOUND);
-        when(pinQueryService.getActivePin(TARGET_ID)).thenThrow(exception);
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID)).thenThrow(exception);
 
         // when & then
         assertThatThrownBy(() -> reportCommandService.reportPin(
@@ -239,7 +287,7 @@ class ReportCommandServiceImplTest {
     void 회원_신고_저장_중_유니크_위반은_중복_신고_예외로_변환한다() {
         // given
         Member reportedMember = member(TARGET_ID);
-        when(memberQueryService.getActiveMember(TARGET_ID)).thenReturn(reportedMember);
+        when(memberQueryService.getVisibleMember(TARGET_ID, REPORTER_ID)).thenReturn(reportedMember);
         doThrow(new DataIntegrityViolationException("duplicate member report"))
                 .when(reportRepository).saveAndFlush(any(Report.class));
 
@@ -259,7 +307,7 @@ class ReportCommandServiceImplTest {
         // given
         Member pinAuthor = member(TARGET_ID);
         Pin reportedPin = pin(pinAuthor, true);
-        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(pinQueryService.getVisiblePin(TARGET_ID, REPORTER_ID)).thenReturn(reportedPin);
         doThrow(new DataIntegrityViolationException("duplicate pin report"))
                 .when(reportRepository).saveAndFlush(any(Report.class));
 
