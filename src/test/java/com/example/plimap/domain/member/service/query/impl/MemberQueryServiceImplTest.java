@@ -11,6 +11,7 @@ import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
@@ -45,7 +46,7 @@ class MemberQueryServiceImplTest {
     private final MemberConverter memberConverter = mock(MemberConverter.class);
     private final JPAQueryFactory jpaQueryFactory = mock(JPAQueryFactory.class);
     private final MemberQueryServiceImpl memberQueryService =
-            new MemberQueryServiceImpl(memberRepository, memberFollowRepository, memberQueryRepository,
+            new MemberQueryServiceImpl(memberRepository, memberFollowRepository, mock(MemberBlockRepository.class), memberQueryRepository,
                     profileImageStorage, pinQueryService, memberConverter, jpaQueryFactory);
 
     @Test

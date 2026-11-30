@@ -1,9 +1,11 @@
 package com.example.plimap.domain.member.service.query.impl;
 
+import com.example.plimap.domain.member.NicknameOrder;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.entity.MemberBlock;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.entity.QMemberGenre;
@@ -11,6 +13,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
@@ -56,6 +59,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
     private final MemberRepository memberRepository;
     private final MemberFollowRepository memberFollowRepository;
+    private final MemberBlockRepository memberBlockRepository;
     private final MemberQueryRepository memberQueryRepository;
     private final ProfileImageStorage profileImageStorage;
     private final PinQueryService pinQueryService;
@@ -194,6 +198,19 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .toList();
 
         return MemberConverter.toPagination(data, rows.nextCursor(), rows.hasNext(), rows.pageSize());
+    }
+
+    @Override
+    public List<MemberResponse.BlockedItem> findBlockedMembers(Long blockerId) {
+        // ponytail: 차단 목록은 수십 건 규모라 페이지네이션 없이 전부 내려준다. 많아지면 커서 페이지네이션 추가.
+        return memberBlockRepository.findAllByBlockerId(blockerId).stream()
+                .map(MemberBlock::getBlocked)
+                .sorted(Comparator.comparing(Member::getNickname, NicknameOrder.KOREAN_FIRST))
+                .map(member -> new MemberResponse.BlockedItem(
+                        member.getId(),
+                        member.getNickname(),
+                        profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey())))
+                .toList();
     }
 
     @Override
