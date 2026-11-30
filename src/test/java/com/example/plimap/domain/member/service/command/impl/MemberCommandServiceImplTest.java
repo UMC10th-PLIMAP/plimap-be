@@ -303,26 +303,45 @@ class MemberCommandServiceImplTest {
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.CANNOT_FOLLOW_SELF));
 
-        verify(memberRepository, never()).findByIdAndDeletedAtIsNull(any());
+        verify(memberRepository, never()).findByIdAndDeletedAtIsNullForUpdate(any());
+    }
+
+    @Test
+    void 팔로우와_차단은_두_회원을_ID_오름차순으로_잠근다() {
+        // 요청 순서와 무관하게 낮은 ID부터 잠가야 동시에 실행되는 팔로우·차단끼리 교착되지 않는다.
+        Member lower = mock(Member.class);
+        Member higher = mock(Member.class);
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(lower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(higher));
+        when(memberBlockRepository.insertIfAbsent(OTHER_MEMBER_ID, MEMBER_ID, "MANUAL")).thenReturn(1);
+
+        memberCommandService.follow(OTHER_MEMBER_ID, MEMBER_ID);
+        memberCommandService.block(OTHER_MEMBER_ID, MEMBER_ID);
+
+        InOrder order = inOrder(memberRepository);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID);
     }
 
     @Test
     void 팔로우를_요청한_회원이_탈퇴한_회원이면_예외가_발생한다() {
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.empty());
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
 
-        verify(memberRepository, never()).findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID);
+        verify(memberRepository, never()).findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID);
         verify(memberFollowRepository, never()).existsById(any());
     }
 
     @Test
     void 팔로우_대상_회원이_존재하지_않으면_예외가_발생한다() {
         Member follower = mock(Member.class);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.empty());
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
@@ -335,8 +354,8 @@ class MemberCommandServiceImplTest {
     void 이미_팔로우_중이면_예외가_발생한다() {
         Member follower = mock(Member.class);
         Member following = mock(Member.class);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
         when(memberFollowRepository.existsById(new MemberFollowId(MEMBER_ID, OTHER_MEMBER_ID))).thenReturn(true);
 
         assertThatThrownBy(() -> memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID))
@@ -352,8 +371,8 @@ class MemberCommandServiceImplTest {
         when(follower.getId()).thenReturn(MEMBER_ID);
         Member following = mock(Member.class);
         when(following.getId()).thenReturn(OTHER_MEMBER_ID);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
         when(memberFollowRepository.existsById(new MemberFollowId(MEMBER_ID, OTHER_MEMBER_ID))).thenReturn(false);
 
         memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID);
@@ -367,8 +386,8 @@ class MemberCommandServiceImplTest {
         when(follower.getId()).thenReturn(MEMBER_ID);
         Member following = mock(Member.class);
         when(following.getId()).thenReturn(OTHER_MEMBER_ID);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
         when(memberFollowRepository.existsById(new MemberFollowId(MEMBER_ID, OTHER_MEMBER_ID))).thenReturn(false);
         doThrow(new DataIntegrityViolationException("duplicate")).when(memberFollowRepository).saveAndFlush(any(MemberFollow.class));
 

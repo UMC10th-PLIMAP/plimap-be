@@ -87,8 +87,11 @@ class ReportCommandServiceImplTest {
         assertThat(savedReport.getReporter()).isSameAs(reporter);
         assertThat(savedReport.getReportedMember()).isSameAs(reportedMember);
         assertThat(savedReport.getReportedPin()).isNull();
-        verify(memberCommandService).increaseReportCount(TARGET_ID);
-        verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+        // 회원 행 잠금(자동 차단)이 신고 저장·누적 증가보다 먼저 와야 교착이 생기지 않는다.
+        InOrder order = inOrder(memberCommandService, reportRepository);
+        order.verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+        order.verify(reportRepository).saveAndFlush(any());
+        order.verify(memberCommandService).increaseReportCount(TARGET_ID);
     }
 
     @Test
@@ -109,9 +112,11 @@ class ReportCommandServiceImplTest {
         assertThat(savedReport.getReportedMember()).isNull();
         assertThat(savedReport.getReportedPin()).isSameAs(reportedPin);
         assertThat(savedReport.getDetail()).isEqualTo("가");
-        verify(pinCommandService).increaseReportCount(TARGET_ID);
-        // 핀 하나만 신고해도 작성자 전체를 자동 차단한다.
-        verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+        // 핀 하나만 신고해도 작성자 전체를 자동 차단하고, 회원 행 잠금이 신고 저장보다 먼저 온다.
+        InOrder order = inOrder(memberCommandService, reportRepository, pinCommandService);
+        order.verify(memberCommandService).blockInternal(REPORTER_ID, TARGET_ID, BlockSource.REPORT);
+        order.verify(reportRepository).saveAndFlush(any());
+        order.verify(pinCommandService).increaseReportCount(TARGET_ID);
     }
 
     @Test

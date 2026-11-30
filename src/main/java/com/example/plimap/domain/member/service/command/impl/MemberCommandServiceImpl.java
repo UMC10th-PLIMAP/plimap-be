@@ -245,10 +245,9 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.CANNOT_FOLLOW_SELF);
         }
 
-        Member follower = memberRepository.findByIdAndDeletedAtIsNull(followerId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        Member following = memberRepository.findByIdAndDeletedAtIsNull(followingId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        Member[] pair = lockMemberPair(followerId, followingId);
+        Member follower = pair[0];
+        Member following = pair[1];
 
         // 차단 관계에서는 서로 보이지 않으므로 프로필 조회와 같은 "볼 수 없는 프로필"로 응답한다.
         if (memberBlockRepository.existsBetween(followerId, followingId)) {
@@ -297,10 +296,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.CANNOT_BLOCK_SELF);
         }
 
-        memberRepository.findByIdAndDeletedAtIsNull(blockerId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        memberRepository.findByIdAndDeletedAtIsNull(blockedId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        lockMemberPair(blockerId, blockedId);
 
         // 팔로우(양방향)와 서로 누른 좋아요를 지운 뒤 차단 기록을 저장한다. 한 트랜잭션이라 중간 실패 시 전부 롤백된다.
         memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockerId, blockedId);
@@ -312,6 +308,21 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         if (memberBlockRepository.insertIfAbsent(blockerId, blockedId, source.name()) == 0) {
             throw new MemberException(MemberErrorCode.ALREADY_BLOCKED);
         }
+    }
+
+    // 같은 두 회원에 대한 팔로우와 차단이 동시에 실행되면 차단 뒤에도 팔로우 행이 남을 수 있다.
+    // 두 회원 행을 ID 오름차순으로 잠가(교착 방지) 먼저 잡은 쪽이 커밋될 때까지 다른 쪽이 기다리게 한다.
+    // 반환 배열은 인자 순서(first, second)를 따른다.
+    private Member[] lockMemberPair(Long firstId, Long secondId) {
+        boolean firstIsLower = firstId < secondId;
+        Member lower = lockActiveMember(firstIsLower ? firstId : secondId);
+        Member higher = lockActiveMember(firstIsLower ? secondId : firstId);
+        return firstIsLower ? new Member[]{lower, higher} : new Member[]{higher, lower};
+    }
+
+    private Member lockActiveMember(Long memberId) {
+        return memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
     }
 
     @Override
