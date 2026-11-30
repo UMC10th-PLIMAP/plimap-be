@@ -1,6 +1,7 @@
 package com.example.plimap.domain.auth.dto.response;
 
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.report.enums.ReportCategory;
@@ -25,12 +26,14 @@ public final class AuthResponse {
             String reasonDetail,
             Instant suspendedUntil,
             SuspensionPeriod lastPenaltyPeriod,
-            int penaltyPoint
+            int penaltyPoint,
+            // 탈퇴 후 재가입 제한 중이면 재가입 가능 시각(status는 WITHDRAWN). 그 외에는 null
+            Instant rejoinAvailableAt
     ) {
         public static AppLogin of(String accessToken, String refreshToken, boolean isNewUser) {
             return new AppLogin(
                     accessToken, refreshToken, isNewUser,
-                    MemberStatus.ACTIVE, null, null, null, null, 0
+                    MemberStatus.ACTIVE, null, null, null, null, 0, null
             );
         }
 
@@ -42,7 +45,16 @@ public final class AuthResponse {
                     exception.getReasonDetail(),
                     exception.getSuspendedUntil(),
                     exception.getLastPenaltyPeriod(),
-                    exception.getPenaltyPoint()
+                    exception.getPenaltyPoint(),
+                    null
+            );
+        }
+
+        public static AppLogin rejoinBanned(WithdrawnMemberAuthenticationException exception) {
+            return new AppLogin(
+                    null, null, false,
+                    MemberStatus.WITHDRAWN, null, null, null, null, 0,
+                    exception.getRejoinAvailableAt()
             );
         }
     }

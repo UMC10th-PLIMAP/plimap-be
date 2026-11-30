@@ -1,6 +1,8 @@
 package com.example.plimap.domain.member.service.command.impl;
 
+import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
+import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
@@ -54,6 +56,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final ProfileImageStorage profileImageStorage;
     private final ProfileImageObjectKeyGenerator profileImageObjectKeyGenerator;
     private final SocialAccountCommandService socialAccountCommandService;
+    private final WithdrawnBanCommandService withdrawnBanCommandService;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -378,6 +381,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         // DB 검증(닉네임 충돌)을 통과한 뒤 같은 트랜잭션 안에서 소셜 연결을 끊는다. 애플/구글을 끊지 못하면
         // 재로그인 요청 예외로 탈퇴 전체가 롤백되고, revoke 이후 닉네임 충돌로 롤백되는 경우는 생기지 않는다.
         socialAccountCommandService.unlink(memberId, reauthCode);
+        // SocialAccount를 지우기 전에 소셜 식별값으로 14일 재가입 제한 기록을 남긴다(정책 2-3).
+        withdrawnBanCommandService.banMember(memberId, WithdrawnBanReason.VOLUNTARY);
         socialAccountCommandService.deleteByMemberId(memberId);
 
         // 탈퇴 트랜잭션 커밋 전에 스토리지 객체를 지우면, 커밋 실패(롤백) 시 DB는 여전히

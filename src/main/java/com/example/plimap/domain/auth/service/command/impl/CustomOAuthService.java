@@ -7,7 +7,9 @@ import com.example.plimap.domain.auth.entity.OAuthMember;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
+import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.AdminEmailPolicy;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.entity.Member;
@@ -39,6 +41,7 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     private final MemberRepository memberRepository;
     private final SocialAccountRepository socialAccountRepository;
     private final PlatformTransactionManager transactionManager;
+    private final AuthQueryService authQueryService;
 
     @Override
     @Transactional
@@ -94,6 +97,11 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     // 토큰 검증 없이 호출 가능한 이 메서드를 다른 패키지에서도 호출 가능하게 넓힐 이유가 없다.
     @Transactional
     Member resolveMember(AuthProvider provider, OAuthDTO dto) {
+        // 탈퇴 후 14일이 지나지 않은 소셜 계정은 가입(재가입)을 거부한다. 기존 회원 조회·신규 가입보다 먼저 확인한다(정책 2-4).
+        authQueryService.findRejoinAvailableAt(provider, dto.getProviderSubject())
+                .ifPresent(rejoinAvailableAt -> {
+                    throw new WithdrawnMemberAuthenticationException(rejoinAvailableAt);
+                });
         Member member = socialAccountRepository
                 .findByProviderAndProviderSubject(provider, dto.getProviderSubject())
                 .map(SocialAccount::getMember)

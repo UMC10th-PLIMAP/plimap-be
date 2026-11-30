@@ -88,7 +88,7 @@ public interface AuthControllerDocs {
     })
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",
-            description = "요청 성공(제재 회원은 토큰 없이 제재 정보만 포함)")
+            description = "요청 성공(제재 회원은 토큰 없이 제재 정보만 포함. 탈퇴 후 14일 재가입 제한 중이면 status=WITHDRAWN과 rejoinAvailableAt)")
     ApiResponse<AuthResponse.AppLogin> appLogin(@Valid AuthReqDTO.AppLogin request);
 
     @Operation(

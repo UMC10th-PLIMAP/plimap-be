@@ -2,7 +2,9 @@ package com.example.plimap.domain.member.service.command.impl;
 
 import com.example.plimap.domain.auth.exception.AuthErrorCode;
 import com.example.plimap.domain.auth.exception.AuthException;
+import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
+import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
@@ -66,6 +68,8 @@ class MemberCommandServiceImplTest {
             mock(ProfileImageObjectKeyGenerator.class);
     private final SocialAccountCommandService socialAccountCommandService =
             mock(SocialAccountCommandService.class);
+    private final WithdrawnBanCommandService withdrawnBanCommandService =
+            mock(WithdrawnBanCommandService.class);
 
     private MemberCommandServiceImpl memberCommandService;
 
@@ -80,7 +84,8 @@ class MemberCommandServiceImplTest {
                 eventPublisher,
                 profileImageStorage,
                 profileImageObjectKeyGenerator,
-                socialAccountCommandService
+                socialAccountCommandService,
+                withdrawnBanCommandService
         );
     }
 
@@ -678,8 +683,11 @@ class MemberCommandServiceImplTest {
         verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
         verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
         verify(memberBlockRepository).deleteAllByMemberId(MEMBER_ID);
-        verify(socialAccountCommandService).unlink(MEMBER_ID, null);
-        verify(socialAccountCommandService).deleteByMemberId(MEMBER_ID);
+        // 소셜 식별값이 남아 있을 때(SocialAccount 삭제 전) 재가입 제한 기록을 남겨야 한다.
+        InOrder banOrder = inOrder(withdrawnBanCommandService, socialAccountCommandService);
+        banOrder.verify(socialAccountCommandService).unlink(MEMBER_ID, null);
+        banOrder.verify(withdrawnBanCommandService).banMember(MEMBER_ID, WithdrawnBanReason.VOLUNTARY);
+        banOrder.verify(socialAccountCommandService).deleteByMemberId(MEMBER_ID);
         verify(profileImageStorage, never()).delete(any());
         verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
     }
