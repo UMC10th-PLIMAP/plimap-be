@@ -9,6 +9,11 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum HomeSuccessCode implements BaseSuccessCode {
 
+    WEEKLY_TOP_TRACKS(
+            HttpStatus.OK,
+            "HOME_WEEKLY_TOP_TRACKS_SUCCESS",
+            "주간 인기 곡 조회에 성공했습니다."),
+
     CONTEXT_FETCHED(
             HttpStatus.OK,
             "HOME_CONTEXT_FETCHED_SUCCESS",

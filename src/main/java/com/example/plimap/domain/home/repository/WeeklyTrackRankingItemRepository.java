@@ -5,12 +5,16 @@ import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 public interface WeeklyTrackRankingItemRepository extends JpaRepository<WeeklyTrackRankingItem, Long> {
 
     List<WeeklyTrackRankingItem> findAllBySnapshotIdOrderByRankAsc(Long snapshotId);
+
+    @EntityGraph(attributePaths = "track")
+    List<WeeklyTrackRankingItem> findWithTrackBySnapshotIdOrderByRankAsc(Long snapshotId);
 
     /**
      * 같은 기준일 재집계 시 호출자가 삭제와 새 Item 저장을 하나의 트랜잭션으로 묶는다.
