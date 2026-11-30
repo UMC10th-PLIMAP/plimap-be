@@ -2,6 +2,8 @@ package com.example.plimap.domain.track.repository;
 
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -37,6 +39,14 @@ public interface PlaceTrackRepository extends JpaRepository<PlaceTrack, Long> {
     );
 
     Optional<PlaceTrack> findByPlace_IdAndTrack_IdAndDeletedAtIsNull(Long placeId, Long trackId);
+
+    // 남은(삭제되지 않은) 핀이 하나도 없는 활성 곡
+    @Query("""
+            select pt from PlaceTrack pt
+            where pt.id in :placeTrackIds and pt.deletedAt is null
+              and not exists (select 1 from Pin p where p.placeTrack = pt and p.deletedAt is null)
+            """)
+    List<PlaceTrack> findActiveWithoutActivePins(@Param("placeTrackIds") Collection<Long> placeTrackIds);
 
     Optional<PlaceTrack> findFirstByPlace_IdAndTrack_IdAndDeletedAtIsNotNullOrderByIdDesc(
             Long placeId,

@@ -18,6 +18,7 @@ import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.Objects;
 
 @Service
@@ -31,6 +32,15 @@ public class TrackCommandServiceImpl implements TrackCommandService {
     private final ObjectProvider<SelectedTrackCacheReader> selectedTrackCacheReaderProvider;
     private final AlbumImageUrlResolver albumImageUrlResolver;
     private final AuditingHandler auditingHandler;
+
+    @Override
+    @Transactional
+    public void deletePlaceTracksWithoutPins(Collection<Long> placeTrackIds) {
+        if (placeTrackIds.isEmpty()) {
+            return;
+        }
+        placeTrackRepository.findActiveWithoutActivePins(placeTrackIds).forEach(PlaceTrack::delete);
+    }
 
     @Override
     @Transactional

@@ -90,6 +90,15 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         notificationRepository.deleteByMemberId(memberId);
     }
 
+    @Override
+    @Transactional
+    public void deleteByPinIds(List<Long> pinIds) {
+        if (pinIds.isEmpty()) {
+            return;
+        }
+        notificationRepository.deleteByPinIdIn(pinIds);
+    }
+
     private void pushAfterCommit(Notification notification) {
         Long recipientId = notification.getRecipient().getId();
 
