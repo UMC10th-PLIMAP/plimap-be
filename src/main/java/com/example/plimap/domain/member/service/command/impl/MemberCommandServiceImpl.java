@@ -250,9 +250,9 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         Member following = memberRepository.findByIdAndDeletedAtIsNull(followingId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
 
-        // 차단 관계에서는 서로 보이지 않으므로 존재하지 않는 회원과 같게 응답한다.
+        // 차단 관계에서는 서로 보이지 않으므로 프로필 조회와 같은 "볼 수 없는 프로필"로 응답한다.
         if (memberBlockRepository.existsBetween(followerId, followingId)) {
-            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+            throw new MemberException(MemberErrorCode.PROFILE_NOT_VISIBLE);
         }
 
         MemberFollowId id = new MemberFollowId(followerId, followingId);

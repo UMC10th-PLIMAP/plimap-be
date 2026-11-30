@@ -28,9 +28,11 @@ public final class Visibility {
                 .from(AUTHOR)
                 .where(AUTHOR.id.eq(pin.member.id), AUTHOR.reportCount.goe(REPORT_HIDE_THRESHOLD))
                 .notExists();
+        // 작성자 본인에게는 작성자 신고 누적 숨김을 적용하지 않는다(내 피드에서 내 핀이 사라지지 않게). 본인과는 차단 관계가 없다.
+        BooleanExpression authorVisible = viewerId == null ? authorNotHidden : pin.member.id.eq(viewerId).or(authorNotHidden);
         return pin.deletedAt.isNull()
                 .and(pin.reportCount.lt(REPORT_HIDE_THRESHOLD))
-                .and(authorNotHidden)
+                .and(authorVisible)
                 .and(notBlocked(pin.member.id, viewerId));
     }
 
@@ -59,15 +61,18 @@ public final class Visibility {
         String base = """
                  AND %1$s.deleted_at IS NULL
                  AND %1$s.report_count < %2$d
-                 AND NOT EXISTS (
+                """.formatted(pinAlias, REPORT_HIDE_THRESHOLD);
+        String authorNotHidden = """
+                 NOT EXISTS (
                      SELECT 1 FROM member vis_m
                      WHERE vis_m.id = %1$s.member_id AND vis_m.report_count >= %2$d
                  )
                 """.formatted(pinAlias, REPORT_HIDE_THRESHOLD);
         if (viewerParam == null) {
-            return base;
+            return base + " AND " + authorNotHidden;
         }
-        return base + """
+        // 작성자 본인에게는 작성자 신고 누적 숨김을 적용하지 않는다(QueryDSL 버전과 동일).
+        return base + " AND (%1$s.member_id = :%2$s OR ".formatted(pinAlias, viewerParam) + authorNotHidden + ")" + """
                  AND NOT EXISTS (
                      SELECT 1 FROM member_block vis_b
                      WHERE (vis_b.blocker_id = :%2$s AND vis_b.blocked_id = %1$s.member_id)

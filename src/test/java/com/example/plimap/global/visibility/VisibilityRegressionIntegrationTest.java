@@ -6,6 +6,10 @@ import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.notification.entity.Notification;
+import com.example.plimap.domain.notification.enums.NotificationType;
+import com.example.plimap.domain.notification.repository.query.NotificationQueryRepository;
+import com.example.plimap.domain.notification.repository.query.NotificationRow;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -16,6 +20,9 @@ import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryReposito
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.place.entity.Place;
+import com.example.plimap.domain.report.dto.request.ReportRequest;
+import com.example.plimap.domain.report.enums.ReportCategory;
+import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.track.dto.PlaceTrackQueryResult;
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
@@ -75,6 +82,12 @@ class VisibilityRegressionIntegrationTest {
     private MemberQueryRepository memberQueryRepository;
 
     @Autowired
+    private NotificationQueryRepository notificationQueryRepository;
+
+    @Autowired
+    private ReportCommandService reportCommandService;
+
+    @Autowired
     private EntityManager entityManager;
 
     private Member viewer;
@@ -99,6 +112,9 @@ class VisibilityRegressionIntegrationTest {
         blockedPin = savePin(blocked, blockedTrack);
         otherPin = savePin(other, savePlaceTrack("visibility-other"));
         entityManager.persist(MemberFollow.create(blocked, other));
+        // 차단 전에 B가 A를 팔로우해 A에게 쌓인 알림
+        entityManager.persist(Notification.create(viewer, blocked, null, NotificationType.FOLLOW));
+        entityManager.persist(Notification.create(viewer, other, null, NotificationType.FOLLOW));
         entityManager.flush();
 
         memberCommandService.block(viewer.getId(), blocked.getId());
@@ -146,6 +162,12 @@ class VisibilityRegressionIntegrationTest {
                 .extracting(MemberFollowRow::id)
                 .doesNotContain(blocked.getId());
 
+        // 알림 목록: 차단한 회원이 보낸 알림은 빠진다.
+        assertThat(notificationQueryRepository.findNotifications(viewerId, null, 10).data())
+                .extracting(row -> row.notification().getActor().getId())
+                .contains(other.getId())
+                .doesNotContain(blocked.getId());
+
         // 보이지 않는 핀에는 API를 직접 호출해도 좋아요를 누를 수 없다.
         assertThatThrownBy(() -> pinCommandService.createPinLike(viewer, blockedPin.getId()))
                 .isInstanceOfSatisfying(PinException.class, e ->
@@ -177,6 +199,32 @@ class VisibilityRegressionIntegrationTest {
         PlacePinInfo forBlocked = pinQueryRepository.findPinInfosByPlaceIds(List.of(place.getId()), blocked.getId()).get(place.getId());
         assertThat(forBlocked.pinCount()).isEqualTo(1L);
         assertThat(pinQueryRepository.getPinPreview(otherPin.getId(), blocked.getId())).isEmpty();
+    }
+
+    @Test
+    void 프로필_신고가_10회_누적돼도_본인_피드에서는_자기_핀이_보인다() {
+        Member hiddenAuthor = entityManager.find(Member.class, other.getId());
+        ReflectionTestUtils.setField(hiddenAuthor, "reportCount", 10);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(pinQueryRepository.findFeedListByMemberId(other.getId(), other.getId(), null, 10, USER_LOCATION).data())
+                .extracting(PinResponse.Feed::pinId)
+                .containsExactly(otherPin.getId());
+    }
+
+    @Test
+    void 신고_누적으로_숨겨진_핀은_신고_API에서도_404다() {
+        Pin hiddenPin = entityManager.find(Pin.class, otherPin.getId());
+        ReflectionTestUtils.setField(hiddenPin, "reportCount", 10);
+        entityManager.flush();
+        entityManager.clear();
+
+        Member reporter = entityManager.find(Member.class, blocked.getId()); // C와는 차단 관계가 없다
+        assertThatThrownBy(() -> reportCommandService.reportPin(reporter, otherPin.getId(),
+                new ReportRequest.Create(ReportCategory.ABUSE_OR_HATE_SPEECH, null)))
+                .isInstanceOfSatisfying(PinException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(PinErrorCode.PIN_NOT_FOUND));
     }
 
     private Point viewport(double lat, double lng) {

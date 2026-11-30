@@ -217,11 +217,6 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     }
 
     @Override
-    public boolean existsBlockBetween(Long memberId, Long otherMemberId) {
-        return memberBlockRepository.existsBetween(memberId, otherMemberId);
-    }
-
-    @Override
     public Pagination<MemberResponse.SearchItem> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize) {
         Pagination<MemberSearchRow> rows = memberQueryRepository.searchActiveMembers(viewerId, keyword, cursor, pageSize);
 
@@ -256,6 +251,11 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 rows.hasNext(),
                 pageSize
         );
+    }
+
+    @Override
+    public Member getVisibleMember(Long targetMemberId, Long viewerId) {
+        return getVisibleActiveMember(targetMemberId, viewerId);
     }
 
     private Member getVisibleActiveMember(Long targetMemberId, Long viewerId) {

@@ -2,13 +2,9 @@ package com.example.plimap.domain.report.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.BlockSource;
-import com.example.plimap.domain.member.exception.MemberErrorCode;
-import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.entity.Pin;
-import com.example.plimap.domain.pin.exception.PinErrorCode;
-import com.example.plimap.domain.pin.exception.PinException;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.dto.request.ReportRequest;
@@ -36,8 +32,8 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
     @Override
     public void reportMember(Member reporter, Long reportedMemberId, ReportRequest.Create request) {
-        Member reportedMember = memberQueryService.getActiveMember(reportedMemberId);
-        validateVisibleTo(reporter, reportedMemberId, new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        // 볼 수 없는 회원(차단·신고 누적 숨김)은 신고도 할 수 없다(정책 4-8). 프로필 조회와 같은 404를 준다.
+        Member reportedMember = memberQueryService.getVisibleMember(reportedMemberId, reporter.getId());
         Report report = Report.createMemberReport(
                 reporter,
                 reportedMember,
@@ -59,10 +55,9 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
     @Override
     public void reportPin(Member reporter, Long reportedPinId, ReportRequest.Create request) {
-        Pin reportedPin = pinQueryService.getActivePin(reportedPinId);
+        // 보이지 않는 핀(차단·신고 누적 숨김)은 존재 여부(비공개 여부 등)도 드러나지 않도록 다른 검사보다 먼저 404로 막는다.
+        Pin reportedPin = pinQueryService.getVisiblePin(reportedPinId, reporter.getId());
         Long pinOwnerId = reportedPin.getMember().getId();
-        // 보이지 않는 핀은 존재 여부(비공개 여부 등)도 드러나지 않도록 다른 검사보다 먼저 404로 막는다.
-        validateVisibleTo(reporter, pinOwnerId, new PinException(PinErrorCode.PIN_NOT_FOUND));
         validatePinReportTarget(reporter, reportedPin);
 
         Report report = Report.createPinReport(
@@ -80,13 +75,6 @@ public class ReportCommandServiceImpl implements ReportCommandService {
         pinCommandService.increaseReportCount(reportedPinId);
         // 핀 하나만 신고해도 작성자 전체를 자동 차단한다(직접 차단과 같은 처리: 팔로우·좋아요 삭제 + 차단 기록).
         memberCommandService.blockInternal(reporter.getId(), pinOwnerId, BlockSource.REPORT);
-    }
-
-    // 차단 관계(어느 방향이든)인 대상은 신고자에게 보이지 않으므로 신고도 할 수 없다. 존재하지 않는 대상과 같게 404로 응답한다.
-    private void validateVisibleTo(Member reporter, Long targetOwnerId, RuntimeException notFound) {
-        if (memberQueryService.existsBlockBetween(reporter.getId(), targetOwnerId)) {
-            throw notFound;
-        }
     }
 
     private void validatePinReportTarget(Member reporter, Pin reportedPin) {
