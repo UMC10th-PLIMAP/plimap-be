@@ -17,4 +17,6 @@ public interface ReportCommandService {
     void deleteReportsByReporter(Long memberId);
 
     void markPinReportsReviewed(Long pinId);
+
+    void markMemberReportsReviewed(Long memberId);
 }
