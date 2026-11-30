@@ -51,6 +51,15 @@ final class MemberSwaggerErrorExamples {
     static final String NOT_FOLLOWING =
             JSON_PREFIX + "MEMBER_NOT_FOLLOWING"
                     + JSON_MESSAGE_SEPARATOR + "팔로우 중이 아닌 사용자입니다." + JSON_SUFFIX;
+    static final String CANNOT_BLOCK_SELF =
+            JSON_PREFIX + "MEMBER_CANNOT_BLOCK_SELF"
+                    + JSON_MESSAGE_SEPARATOR + "자기 자신을 차단할 수 없습니다." + JSON_SUFFIX;
+    static final String ALREADY_BLOCKED =
+            JSON_PREFIX + "MEMBER_ALREADY_BLOCKED"
+                    + JSON_MESSAGE_SEPARATOR + "이미 차단한 사용자입니다." + JSON_SUFFIX;
+    static final String NOT_BLOCKED =
+            JSON_PREFIX + "MEMBER_NOT_BLOCKED"
+                    + JSON_MESSAGE_SEPARATOR + "차단하지 않은 사용자입니다." + JSON_SUFFIX;
 
     private MemberSwaggerErrorExamples() {
     }

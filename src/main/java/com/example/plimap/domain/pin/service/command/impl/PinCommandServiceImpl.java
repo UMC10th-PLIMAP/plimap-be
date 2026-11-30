@@ -216,6 +216,11 @@ public class PinCommandServiceImpl implements PinCommandService {
     }
 
     @Override
+    public void deleteMutualLikes(Long memberId, Long otherMemberId) {
+        pinLikeRepository.deleteMutualLikesAndDecreaseCount(memberId, otherMemberId);
+    }
+
+    @Override
     public PinResponse.PlaceAccessToken createPlaceAccessToken(Long memberId, Long placeId) {
         if (!pinQueryRepository.existsPinByMemberFollowAndPlace(memberId, placeId)) {
             throw new PinException(PinErrorCode.FRIEND_PIN_ACCESS_DENIED);

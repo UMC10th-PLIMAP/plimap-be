@@ -6,12 +6,13 @@
 
 ---
 
-## 테이블 목록 (18개)
+## 테이블 목록 (19개)
 
 | 도메인 | 테이블 | 설명 |
 |---|---|---|
 | **member** | member | 회원 프로필, 닉네임, 이름, 소개, 온보딩 상태, 가입 provider·권한·벌점/정지/탈퇴 사유·신고 카운트 |
 |  | member_follow | 회원 간 팔로우 관계 |
+|  | member_block | 회원 간 차단 관계(직접 차단·신고 시 자동 차단), 차단 시 양방향 숨김 |
 |  | social_account | 카카오, 구글, 애플 소셜 계정, 탈퇴 시 연결 끊기용 애플/구글 refresh token(암호화) |
 |  | terms | 이용약관 및 개인정보 처리방침 버전 |
 |  | member_terms_agreement | 회원별 약관 동의 이력 |
@@ -37,6 +38,8 @@
 member
    ├── 1:N ─ member_follow (팔로워, follower_id)
    ├── 1:N ─ member_follow (팔로잉 대상, following_id)
+   ├── 1:N ─ member_block (차단한 회원, blocker_id)
+   ├── 1:N ─ member_block (차단당한 회원, blocked_id)
    ├── 1:N ─ social_account (소셜 로그인: 카카오/구글/애플)
    ├── 1:N ─ member_terms_agreement ─── N:1 ─ terms (약관 버전별 동의)
    ├── 1:N ─ place_search_history (최근 선택 장소)
@@ -61,6 +64,7 @@ place
                           └─ 1:N ─ place_track_like ─── N:1 ─ member (하트)
 
 member ─── N:N ─ member (via member_follow, 자기참조 팔로우)
+member ─── N:N ─ member (via member_block, 자기참조 차단)
 member ─── N:N ─ terms (via member_terms_agreement)
 member ─── N:N ─ place (via place_bookmark)
 member ─── N:N ─ place_track (via place_track_like)
@@ -232,6 +236,23 @@ CREATE TABLE member_follow
 );
 
 CREATE INDEX idx_member_follow_following_id ON member_follow (following_id);
+
+CREATE TABLE member_block
+(
+    blocker_id BIGINT      NOT NULL,
+    blocked_id BIGINT      NOT NULL,
+    source     VARCHAR(10) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_member_block PRIMARY KEY (blocker_id, blocked_id),
+    CONSTRAINT fk_member_block_blocker
+        FOREIGN KEY (blocker_id) REFERENCES member (id) ON DELETE CASCADE,
+    CONSTRAINT fk_member_block_blocked
+        FOREIGN KEY (blocked_id) REFERENCES member (id) ON DELETE CASCADE,
+    CONSTRAINT chk_member_block_self CHECK (blocker_id <> blocked_id),
+    CONSTRAINT chk_member_block_source CHECK (source IN ('MANUAL', 'REPORT'))
+);
+
+CREATE INDEX idx_member_block_blocked_id ON member_block (blocked_id, blocker_id);
 
 CREATE TABLE social_account
 (
