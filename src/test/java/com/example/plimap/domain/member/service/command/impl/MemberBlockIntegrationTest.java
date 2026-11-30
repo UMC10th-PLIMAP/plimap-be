@@ -163,6 +163,10 @@ class MemberBlockIntegrationTest {
         for (String nickname : new String[]{"zebra", "123", "다람쥐", "Apple", "9번", "가나", "banana"}) {
             memberCommandService.block(me.getId(), saveMember(nickname).getId());
         }
+        // 온보딩 전 회원은 닉네임이 null이다. 정렬 중 NPE 없이 맨 뒤에 온다.
+        Member notOnboarded = Member.builder().build();
+        entityManager.persist(notOnboarded);
+        memberCommandService.block(me.getId(), notOnboarded.getId());
         Member blocksMe = saveMember("나를차단");
         memberCommandService.block(blocksMe.getId(), me.getId());
         entityManager.flush();
@@ -171,7 +175,7 @@ class MemberBlockIntegrationTest {
         // when & then
         assertThat(memberQueryService.findBlockedMembers(me.getId()))
                 .extracting(MemberResponse.BlockedItem::nickname)
-                .containsExactly("가나", "다람쥐", "Apple", "banana", "zebra", "123", "9번");
+                .containsExactly("가나", "다람쥐", "Apple", "banana", "zebra", "123", "9번", null);
     }
 
     @Test

@@ -658,6 +658,7 @@ class MemberCommandServiceImplTest {
 
         verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
         verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
+        verify(memberBlockRepository).deleteAllByMemberId(MEMBER_ID);
         verify(socialAccountCommandService).unlink(MEMBER_ID, null);
         verify(socialAccountCommandService).deleteByMemberId(MEMBER_ID);
         verify(profileImageStorage, never()).delete(any());
@@ -802,6 +803,7 @@ class MemberCommandServiceImplTest {
 
         verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
         verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
+        verify(memberBlockRepository).deleteAllByMemberId(MEMBER_ID);
         verify(memberRepository).saveAndFlush(member);
         verify(socialAccountCommandService).unlinkQuietly(MEMBER_ID);
         verify(socialAccountCommandService, never()).deleteByMemberId(any());
