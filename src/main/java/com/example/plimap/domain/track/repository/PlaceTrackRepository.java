@@ -38,7 +38,12 @@ public interface PlaceTrackRepository extends JpaRepository<PlaceTrack, Long> {
             @Param("placeTrackId") Long placeTrackId
     );
 
+    // 핀 등록 시 곡 행을 잠가, 마지막 핀 삭제의 곡 정리(deletePlaceTracksWithoutPins)와 직렬화한다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PlaceTrack> findByPlace_IdAndTrack_IdAndDeletedAtIsNull(Long placeId, Long trackId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<PlaceTrack> findAllByIdInAndDeletedAtIsNullOrderByIdAsc(Collection<Long> placeTrackIds);
 
     // 남은(삭제되지 않은) 핀이 하나도 없는 활성 곡
     @Query("""

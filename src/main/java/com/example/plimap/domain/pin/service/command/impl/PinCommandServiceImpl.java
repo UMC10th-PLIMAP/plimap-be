@@ -2,6 +2,7 @@ package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.pin.converter.PinConverter;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -10,6 +11,7 @@ import com.example.plimap.domain.pin.entity.PinTag;
 import com.example.plimap.domain.pin.entity.Tag;
 import com.example.plimap.domain.pin.event.PinCreatedEvent;
 import com.example.plimap.domain.pin.event.PinLikedEvent;
+import com.example.plimap.domain.pin.event.PinsDeletedEvent;
 import com.example.plimap.domain.pin.exception.*;
 import com.example.plimap.domain.pin.repository.PinLikeRepository;
 import com.example.plimap.domain.pin.repository.PinRepository;
@@ -35,8 +37,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import com.example.plimap.domain.pin.event.PinsDeletedEvent;
-import com.example.plimap.domain.pin.dto.PinLocationRow;
 
 @Service
 @Transactional
@@ -225,7 +225,7 @@ public class PinCommandServiceImpl implements PinCommandService {
     }
 
     // 핀 삭제 후 남은 핀이 0건인 곡을 장소에서 삭제한다(정책 2-5).
-    // 장소는 정책과 달리 남긴다: 북마크·검색 기록이 참조하고, 지도 마커는 보이는 핀 기준이라 이미 사라진다.
+    // 장소는 남긴다(정책 2-5): 북마크·검색 기록이 참조하고, 지도 마커는 보이는 핀 기준이라 이미 사라진다.
     private void deleteEmptyPlaceTracks(List<PinLocationRow> locations) {
         trackCommandService.deletePlaceTracksWithoutPins(
                 locations.stream().map(PinLocationRow::placeTrackId).collect(Collectors.toSet()));

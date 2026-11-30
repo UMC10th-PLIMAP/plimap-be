@@ -39,6 +39,9 @@ public class TrackCommandServiceImpl implements TrackCommandService {
         if (placeTrackIds.isEmpty()) {
             return;
         }
+        // 곡 행을 ID 순으로 먼저 잠근 뒤 남은 핀을 센다. 동시에 같은 곡에 핀을 등록하는 요청(곡 행 잠금)과 직렬화되어,
+        // 잠금을 얻은 뒤의 새 쿼리가 그 사이 커밋된 핀을 본다. 잠그지 않으면 새 핀이 있는데 곡이 삭제될 수 있다.
+        placeTrackRepository.findAllByIdInAndDeletedAtIsNullOrderByIdAsc(placeTrackIds);
         placeTrackRepository.findActiveWithoutActivePins(placeTrackIds).forEach(PlaceTrack::delete);
     }
 
