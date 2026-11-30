@@ -52,9 +52,11 @@ public class ReportCommandServiceImpl implements ReportCommandService {
             throw new ReportException(ReportErrorCode.REPORT_MEMBER_ALREADY_EXISTS);
         }
 
+        // 자동 차단(두 회원 행을 ID 오름차순으로 잠금)을 신고 쓰기보다 먼저 한다. 신고 누적 UPDATE가 대상 행을 먼저 잠그면
+        // 잠금 순서가 뒤집혀 동시에 실행되는 팔로우·차단과 교착될 수 있다.
+        memberCommandService.blockInternal(reporter.getId(), reportedMemberId, BlockSource.REPORT);
         saveReport(report, ReportErrorCode.REPORT_MEMBER_ALREADY_EXISTS);
         memberCommandService.increaseReportCount(reportedMemberId);
-        memberCommandService.blockInternal(reporter.getId(), reportedMemberId, BlockSource.REPORT);
     }
 
     @Override
@@ -76,10 +78,11 @@ public class ReportCommandServiceImpl implements ReportCommandService {
             throw new ReportException(ReportErrorCode.REPORT_PIN_ALREADY_EXISTS);
         }
 
+        // 핀 하나만 신고해도 작성자 전체를 자동 차단한다(직접 차단과 같은 처리: 팔로우·좋아요 삭제 + 차단 기록).
+        // 회원 행 잠금이 다른 쓰기보다 먼저 오도록 신고 저장 전에 수행한다(프로필 신고와 같은 이유).
+        memberCommandService.blockInternal(reporter.getId(), pinOwnerId, BlockSource.REPORT);
         saveReport(report, ReportErrorCode.REPORT_PIN_ALREADY_EXISTS);
         pinCommandService.increaseReportCount(reportedPinId);
-        // 핀 하나만 신고해도 작성자 전체를 자동 차단한다(직접 차단과 같은 처리: 팔로우·좋아요 삭제 + 차단 기록).
-        memberCommandService.blockInternal(reporter.getId(), pinOwnerId, BlockSource.REPORT);
     }
 
     // 차단 관계(어느 방향이든)인 대상은 신고자에게 보이지 않으므로 신고도 할 수 없다. 존재하지 않는 대상과 같게 404로 응답한다.
