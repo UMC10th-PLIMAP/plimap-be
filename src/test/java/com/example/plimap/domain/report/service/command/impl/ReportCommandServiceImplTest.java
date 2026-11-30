@@ -148,6 +148,21 @@ class ReportCommandServiceImplTest {
     }
 
     @Test
+    void 차단_관계인_작성자의_비공개_PIN도_비공개_여부를_드러내지_않고_404로_응답한다() {
+        // given
+        Member pinAuthor = member(TARGET_ID);
+        Pin reportedPin = pin(pinAuthor, false);
+        when(pinQueryService.getActivePin(TARGET_ID)).thenReturn(reportedPin);
+        when(memberQueryService.existsBlockBetween(REPORTER_ID, TARGET_ID)).thenReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> reportCommandService.reportPin(
+                reporter, TARGET_ID, request(ReportCategory.ABUSE_OR_HATE_SPEECH, null)))
+                .isInstanceOfSatisfying(PinException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(PinErrorCode.PIN_NOT_FOUND));
+    }
+
+    @Test
     void 회원_신고를_리뷰_완료로_표시한다() {
         // when
         reportCommandService.markMemberReportsReviewed(TARGET_ID);

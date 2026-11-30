@@ -5,8 +5,6 @@ import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
-import com.example.plimap.domain.member.entity.MemberBlock;
-import com.example.plimap.domain.member.entity.MemberBlockId;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.BlockSource;
@@ -299,26 +297,20 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.CANNOT_BLOCK_SELF);
         }
 
-        Member blocker = memberRepository.findByIdAndDeletedAtIsNull(blockerId)
+        memberRepository.findByIdAndDeletedAtIsNull(blockerId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        Member blocked = memberRepository.findByIdAndDeletedAtIsNull(blockedId)
+        memberRepository.findByIdAndDeletedAtIsNull(blockedId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-
-        // MemberBlock은 ID를 직접 지정하므로 save()가 merge로 동작해 중복을 덮어쓴다. 저장 전에 직접 확인한다.
-        if (memberBlockRepository.existsById(new MemberBlockId(blockerId, blockedId))) {
-            throw new MemberException(MemberErrorCode.ALREADY_BLOCKED);
-        }
 
         // 팔로우(양방향)와 서로 누른 좋아요를 지운 뒤 차단 기록을 저장한다. 한 트랜잭션이라 중간 실패 시 전부 롤백된다.
         memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockerId, blockedId);
         memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockedId, blockerId);
         pinCommandService.deleteMutualLikes(blockerId, blockedId);
 
-        try {
-            memberBlockRepository.saveAndFlush(MemberBlock.create(blocker, blocked, source));
-        } catch (DataIntegrityViolationException e) {
-            // 이미 차단했거나 동시에 같은 차단 요청이 들어온 경우 복합 PK(pk_member_block)에서 걸러진다.
-            throw new MemberException(MemberErrorCode.ALREADY_BLOCKED, e);
+        // MemberBlock은 ID를 직접 지정해 save()가 merge로 동작하므로(중복을 조용히 덮어씀) INSERT 전용 쿼리를 쓴다.
+        // 이미 차단했거나 동시에 같은 요청이 들어오면 0건이 삽입되고, 예외로 트랜잭션 전체(팔로우·좋아요 삭제 포함)가 롤백된다.
+        if (memberBlockRepository.insertIfAbsent(blockerId, blockedId, source.name()) == 0) {
+            throw new MemberException(MemberErrorCode.ALREADY_BLOCKED);
         }
     }
 
