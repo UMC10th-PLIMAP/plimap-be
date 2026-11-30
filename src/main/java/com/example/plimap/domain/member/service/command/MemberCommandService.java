@@ -10,6 +10,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 public interface MemberCommandService {
 
+    Member getActiveMemberForUpdate(Long memberId);
+
     Member completeOnboarding(Long memberId, MemberReqDTO.Onboarding request);
 
     MemberResponse.Profile updateProfile(Long memberId, MemberReqDTO.UpdateProfile request);

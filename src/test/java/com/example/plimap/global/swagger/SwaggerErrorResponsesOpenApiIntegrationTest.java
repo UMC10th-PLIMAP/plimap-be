@@ -39,6 +39,7 @@ class SwaggerErrorResponsesOpenApiIntegrationTest {
     );
     private static final String ERROR_SCHEMA_REFERENCE =
             "#/components/schemas/ErrorApiResponse";
+    private static final String TODAY_SONG_API_PATH = "/api/v2/today-songs";
 
     @Autowired
     private MockMvc mockMvc;
@@ -72,7 +73,10 @@ class SwaggerErrorResponsesOpenApiIntegrationTest {
         assertThat(errorSchema.path("properties").has("result")).isTrue();
 
         for (Map.Entry<String, JsonNode> pathEntry : openApi.path("paths").properties()) {
-            if (!pathEntry.getKey().startsWith("/api/v1/")) {
+            String path = pathEntry.getKey();
+            if (!path.startsWith("/api/v1/")
+                    && !path.equals(TODAY_SONG_API_PATH)
+                    && !path.startsWith(TODAY_SONG_API_PATH + "/")) {
                 continue;
             }
             for (Map.Entry<String, JsonNode> operationEntry : pathEntry.getValue().properties()) {

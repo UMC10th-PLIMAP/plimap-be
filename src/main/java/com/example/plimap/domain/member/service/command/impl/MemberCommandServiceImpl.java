@@ -33,6 +33,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -53,6 +54,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final ProfileImageStorage profileImageStorage;
     private final ProfileImageObjectKeyGenerator profileImageObjectKeyGenerator;
     private final SocialAccountCommandService socialAccountCommandService;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Member getActiveMemberForUpdate(Long memberId) {
+        return memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
+                .filter(member -> member.getStatus() == MemberStatus.ACTIVE)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
 
     @Override
     @Transactional
