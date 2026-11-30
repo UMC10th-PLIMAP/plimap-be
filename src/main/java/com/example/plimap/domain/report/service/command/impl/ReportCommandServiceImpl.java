@@ -60,9 +60,10 @@ public class ReportCommandServiceImpl implements ReportCommandService {
     @Override
     public void reportPin(Member reporter, Long reportedPinId, ReportRequest.Create request) {
         Pin reportedPin = pinQueryService.getActivePin(reportedPinId);
-        validatePinReportTarget(reporter, reportedPin);
         Long pinOwnerId = reportedPin.getMember().getId();
+        // 보이지 않는 핀은 존재 여부(비공개 여부 등)도 드러나지 않도록 다른 검사보다 먼저 404로 막는다.
         validateVisibleTo(reporter, pinOwnerId, new PinException(PinErrorCode.PIN_NOT_FOUND));
+        validatePinReportTarget(reporter, reportedPin);
 
         Report report = Report.createPinReport(
                 reporter,
