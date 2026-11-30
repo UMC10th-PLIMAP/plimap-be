@@ -6,6 +6,7 @@ import com.example.plimap.domain.pin.dto.Pagination;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
+import com.example.plimap.domain.pin.dto.RepresentativePinInfo;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
 import com.example.plimap.domain.track.dto.AlbumImage;
@@ -181,6 +182,16 @@ public class PinQueryServiceImpl implements PinQueryService {
             return Collections.emptyMap();
         }
         return pinQueryRepository.findRepresentativePlaceTracksByPlaceIds(placeIds, viewerId);
+    }
+
+    @Override
+    public Map<Long, RepresentativePinInfo> findRepresentativePinsByPlaceIds(
+            List<Long> placeIds, Long viewerId
+    ) {
+        if (placeIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return pinQueryRepository.findRepresentativePinsByPlaceIds(placeIds, viewerId);
     }
 
     @Override
