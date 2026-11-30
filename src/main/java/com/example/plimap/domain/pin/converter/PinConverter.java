@@ -102,7 +102,8 @@ public class PinConverter {
             Pin pin,
             Boolean userLike,
             Boolean pinByMe,
-            String writerProfileImage
+            String writerProfileImage,
+            boolean reportedByMe
     ) {
         return PinResponse.PinDetail.builder()
                 .memberId(pin.getMember().getId())
@@ -117,6 +118,7 @@ public class PinConverter {
                 .staticCreatedAt(parseCreatedAt(pin.getCreatedAt(), Instant.now()))
                 .createdAt(pin.getCreatedAt())
                 .pinByMe(pinByMe)
+                .reportedByMe(reportedByMe)
                 .build();
     }
 

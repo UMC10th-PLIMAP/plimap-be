@@ -16,9 +16,9 @@ import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.auth.entity.QSocialAccount;
-import com.example.plimap.domain.report.entity.QReport;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
+import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.*;
 import com.querydsl.jpa.JPAExpressions;
@@ -36,8 +36,6 @@ import java.util.*;
 @Repository
 @RequiredArgsConstructor
 public class MemberQueryRepositoryImpl implements MemberQueryRepository {
-
-    private static final int REPORT_HIDE_THRESHOLD = 10;
 
     private final JPAQueryFactory queryFactory;
 
@@ -66,8 +64,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.following.id.eq(memberId),
                         follower.status.eq(MemberStatus.ACTIVE),
                         follower.deletedAt.isNull(),
-                        follower.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, follower.id),
+                        Visibility.memberVisibleTo(follower, viewerId),
                         cursorCondition(memberFollow, follower.id, cursorInfo.createdAt(), cursorInfo.memberId())
                 )
                 .orderBy(memberFollow.createdAt.desc(), follower.id.desc())
@@ -116,8 +113,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.follower.id.eq(memberId),
                         following.status.eq(MemberStatus.ACTIVE),
                         following.deletedAt.isNull(),
-                        following.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, following.id),
+                        Visibility.memberVisibleTo(following, viewerId),
                         cursorCondition(memberFollow, following.id, cursorInfo.createdAt(), cursorInfo.memberId())
                 )
                 .orderBy(memberFollow.createdAt.desc(), following.id.desc())
@@ -151,8 +147,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         target.id.eq(targetMemberId),
                         target.status.eq(MemberStatus.ACTIVE),
                         target.deletedAt.isNull(),
-                        target.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, target.id)
+                        Visibility.memberVisibleTo(target, viewerId)
                 )
                 .fetchOne()
         );
@@ -212,8 +207,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                 .where(
                         target.status.eq(MemberStatus.ACTIVE),
                         target.deletedAt.isNull(),
-                        target.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, target.id),
+                        Visibility.memberVisibleTo(target, viewerId),
                         target.id.ne(viewerId),
                         hasKeyword ? nicknameScore.gt(0).or(nameScore.gt(0)) : null,
                         searchCursorCondition(followingGroupScore, nicknameScore, nameScore, target.createdAt, target.id, cursorInfo)
@@ -290,9 +284,8 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         target.id.ne(memberId),
                         target.status.eq(MemberStatus.ACTIVE),
                         target.deletedAt.isNull(),
-                        target.reportCount.lt(REPORT_HIDE_THRESHOLD),
+                        Visibility.memberVisibleTo(target, memberId),
                         notFollowingMember(memberId, target.id),
-                        notReportedByViewer(memberId, target.id),
                         recommendCursorCondition(
                                 matchedGenreCount,
                                 target.createdAt,
@@ -343,18 +336,6 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
         return target.nickname.containsIgnoreCase(query)
                 .or(target.name.containsIgnoreCase(query))
                 .or(emailMatches);
-    }
-
-    private BooleanExpression notReportedByViewer(Long viewerId, NumberPath<Long> targetId) {
-        if (viewerId == null) {
-            return null;
-        }
-        QReport report = QReport.report;
-        return JPAExpressions
-                .selectOne()
-                .from(report)
-                .where(report.reportedMember.id.eq(targetId), report.reporter.id.eq(viewerId))
-                .notExists();
     }
 
     private CursorInfo parseCursor(String cursor) {

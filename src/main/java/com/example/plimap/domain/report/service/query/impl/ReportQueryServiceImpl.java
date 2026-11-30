@@ -30,6 +30,11 @@ public class ReportQueryServiceImpl implements ReportQueryService {
     }
 
     @Override
+    public boolean existsMemberReport(Long reporterId, Long reportedMemberId) {
+        return reportRepository.existsByReporter_IdAndReportedMember_Id(reporterId, reportedMemberId);
+    }
+
+    @Override
     public ReportReason getReasonById(Long reportId) {
         return reportRepository.findReasonById(reportId)
                 .orElseThrow(() -> new ReportException(ReportErrorCode.REPORT_NOT_FOUND));

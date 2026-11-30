@@ -1,6 +1,8 @@
 package com.example.plimap.domain.place.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
@@ -67,7 +69,7 @@ class PlaceBookmarkIntegrationTest {
     void 최초와_중복_등록은_한_행만_유지하고_상세에_true를_반영한다() {
         Member member = saveMember("북마크회원");
         Place place = placeRepository.save(place("북마크장소"));
-        when(pinQueryService.findPinInfosByPlaceIds(java.util.List.of(place.getId())))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(java.util.List.of(place.getId())), any()))
                 .thenReturn(Map.of());
 
         PlaceResponse.BookmarkResult first = placeCommandService.bookmarkPlace(
@@ -97,7 +99,7 @@ class PlaceBookmarkIntegrationTest {
     void 삭제와_미등록_삭제는_성공하고_상세에_false를_반영한다() {
         Member member = saveMember("삭제회원");
         Place place = placeRepository.save(place("삭제장소"));
-        when(pinQueryService.findPinInfosByPlaceIds(java.util.List.of(place.getId())))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(java.util.List.of(place.getId())), any()))
                 .thenReturn(Map.of());
         placeCommandService.bookmarkPlace(member.getId(), place.getId());
 

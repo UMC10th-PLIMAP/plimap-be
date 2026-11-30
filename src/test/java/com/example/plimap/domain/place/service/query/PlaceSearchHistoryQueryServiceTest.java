@@ -1,6 +1,8 @@
 package com.example.plimap.domain.place.service.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -127,7 +129,7 @@ class PlaceSearchHistoryQueryServiceTest {
         when(placeSearchHistoryRepository
                 .findTop5ByMemberIdOrderBySelectedAtDescIdDesc(7L))
                 .thenReturn(List.of(latest, deleted, older));
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(11L, 12L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(11L, 12L)), any()))
                 .thenReturn(Map.of(11L, new PlacePinInfo(true, "홍길동", 2L)));
 
         PlaceResponse.SearchHistoryResult result =
@@ -167,7 +169,7 @@ class PlaceSearchHistoryQueryServiceTest {
         assertThat(result.items().get(1).distanceMeters()).isBetween(110, 112);
         assertThat(result.items().get(1).hasPin()).isFalse();
         assertThat(result.items().get(1).firstPinCreatorNickname()).isNull();
-        verify(pinQueryService).findPinInfosByPlaceIds(List.of(11L, 12L));
+        verify(pinQueryService).findPinInfosByPlaceIds(eq(List.of(11L, 12L)), any());
     }
 
     @Test
