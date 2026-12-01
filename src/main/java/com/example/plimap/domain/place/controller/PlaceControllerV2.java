@@ -28,7 +28,7 @@ public class PlaceControllerV2 implements PlaceControllerDocsV2 {
     @GetMapping("/popular")
     public ResponseEntity<ApiResponse<HotPlaceResponse.ListResult>> getHotPlaces(
             @AuthenticationPrincipal AuthMember currentMember,
-            @RequestParam(defaultValue = "popular") String sort,
+            @RequestParam(required = false) String sort,
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude
     ) {

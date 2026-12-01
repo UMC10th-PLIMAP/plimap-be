@@ -27,10 +27,10 @@ public final class HotPlaceResponse {
     public record Item(
             Long placeId,
             String placeName,
-            @Schema(nullable = true) String coverImageUrl,
+            @Schema(nullable = true) String albumImageUrl,
             @Schema(nullable = true) String representativeComment,
             long activePinCount,
-            @Schema(description = "표시용 거리", example = "1.2km") String distance,
+            @Schema(description = "현재 위치에서 장소까지의 거리(미터)", example = "1200") long distanceMeters,
             Instant latestPinAt
     ) {
     }

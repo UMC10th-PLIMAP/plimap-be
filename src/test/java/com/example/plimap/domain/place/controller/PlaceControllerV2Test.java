@@ -81,16 +81,16 @@ class PlaceControllerV2Test {
         when(service.getHotPlaces(1L, HotPlaceSort.POPULAR, 37.5283, 126.9326))
                 .thenReturn(new HotPlaceResponse.ListResult(PopularPlaceScopeLevel.REGION3,
                         "역삼1동", List.of(new HotPlaceResponse.Item(2L, "장소", "cover",
-                        "comment", 3L, "50m", Instant.parse("2026-01-01T00:00:00Z")))));
+                        "comment", 3L, 50L, Instant.parse("2026-01-01T00:00:00Z")))));
 
         mvc.perform(get(ENDPOINT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .param("latitude", "37.5283").param("longitude", "126.9326"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("PLACE_HOT_LIST_SUCCESS"))
                 .andExpect(jsonPath("$.result.scopeLevel").value("REGION3"))
-                .andExpect(jsonPath("$.result.places[0].coverImageUrl").value("cover"))
+                .andExpect(jsonPath("$.result.places[0].albumImageUrl").value("cover"))
                 .andExpect(jsonPath("$.result.places[0].representativeComment").value("comment"))
-                .andExpect(jsonPath("$.result.places[0].distance").value("50m"));
+                .andExpect(jsonPath("$.result.places[0].distanceMeters").value(50));
     }
 
     @Test
@@ -108,6 +108,10 @@ class PlaceControllerV2Test {
 
     @Test
     void 잘못된_sort와_좌표는_400이다() throws Exception {
+        mvc.perform(get(ENDPOINT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .param("sort", "").param("latitude", "37")
+                        .param("longitude", "127"))
+                .andExpect(status().isBadRequest());
         mvc.perform(get(ENDPOINT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .param("sort", "other").param("latitude", "37")
                         .param("longitude", "127"))

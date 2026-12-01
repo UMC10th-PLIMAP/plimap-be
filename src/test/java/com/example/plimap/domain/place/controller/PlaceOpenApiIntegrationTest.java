@@ -415,7 +415,10 @@ class PlaceOpenApiIntegrationTest {
         assertThat(findParameter(operation, "longitude").path("required").asBoolean()).isTrue();
         JsonNode itemProperties = openApi.path("components").path("schemas")
                 .path("HotPlaceItemV2").path("properties");
-        assertThat(itemProperties.has("coverImageUrl")).isTrue();
+        assertThat(itemProperties.has("albumImageUrl")).isTrue();
+        assertThat(itemProperties.has("distanceMeters")).isTrue();
+        assertThat(itemProperties.path("distanceMeters").path("type").asText()).isEqualTo("integer");
+        assertThat(itemProperties.has("distance")).isFalse();
         assertThat(itemProperties.has("representativeComment")).isTrue();
         assertThat(itemProperties.has("activePinCount")).isTrue();
         assertThat(itemProperties.has("latestPinAt")).isTrue();

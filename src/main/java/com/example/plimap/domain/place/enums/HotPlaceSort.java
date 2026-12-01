@@ -5,6 +5,9 @@ public enum HotPlaceSort {
     LATEST;
 
     public static HotPlaceSort fromQuery(String value) {
+        if (value == null) {
+            return POPULAR;
+        }
         return switch (value) {
             case "popular" -> POPULAR;
             case "latest" -> LATEST;

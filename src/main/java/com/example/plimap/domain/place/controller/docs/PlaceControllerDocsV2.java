@@ -28,6 +28,7 @@ public interface PlaceControllerDocsV2 {
                     + "누적하지 않고 상위 지역을 다시 조회하며 전국 결과는 12개 미만이어도 반환합니다. "
                     + "대표 PIN은 좋아요 수 DESC, 등록 시각 DESC 순으로 선정합니다. "
                     + "신고 누적 및 차단 정책은 집계와 대표 PIN에 동일하게 적용됩니다. "
+                    + "거리는 숫자 distanceMeters로 반환하며, 대표 앨범 이미지는 albumImageUrl입니다. "
                     + "(관련 화면: HM-04)"
     )
     @ApiResponses({
@@ -47,7 +48,7 @@ public interface PlaceControllerDocsV2 {
     ResponseEntity<ApiResponse<HotPlaceResponse.ListResult>> getHotPlaces(
             @AuthenticationPrincipal AuthMember currentMember,
             @Parameter(description = "정렬 방식", example = "popular",
-                    schema = @Schema(allowableValues = {"popular", "latest"}))
+                    schema = @Schema(allowableValues = {"popular", "latest"}, defaultValue = "popular"))
             @Pattern(regexp = "popular|latest", message = "정렬 방식이 올바르지 않습니다.")
             String sort,
             @Parameter(description = "사용자 현재 위도", required = true, example = "37.5283")
