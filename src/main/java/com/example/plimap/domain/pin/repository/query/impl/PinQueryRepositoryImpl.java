@@ -17,6 +17,7 @@ import com.example.plimap.domain.pin.exception.PinException;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
 import com.example.plimap.domain.place.entity.QPlace;
 import com.example.plimap.domain.report.entity.QReport;
+import com.example.plimap.global.visibility.Visibility;
 import com.example.plimap.domain.track.converter.PlaceTrackConverter;
 import com.example.plimap.domain.track.dto.AlbumImage;
 import com.example.plimap.domain.track.entity.PlaceTrack;
@@ -29,7 +30,6 @@ import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.core.types.dsl.NumberExpression;
-import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
@@ -85,18 +85,18 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                    p.id,
                    COALESCE(pc.pin_count, 0) AS pin_count
             FROM place pl
-            LEFT JOIN pin p 
-                    ON p.place_id = pl.id 
-                    AND p.deleted_at IS NULL
-            LEFT JOIN member m 
+            LEFT JOIN pin p
+                    ON p.place_id = pl.id
+            """ + Visibility.pinVisibleSql("p", "viewerId") + """
+            LEFT JOIN member m
                     ON p.member_id = m.id
             LEFT JOIN (
-                SELECT place_id,
+                SELECT pc_p.place_id,
                        COUNT(*) AS pin_count
-                FROM pin
-                WHERE deleted_at IS NULL
-                        AND place_id IN (:placeIds) 
-                GROUP BY place_id
+                FROM pin pc_p
+                WHERE pc_p.place_id IN (:placeIds)
+            """ + Visibility.pinVisibleSql("pc_p", "viewerId") + """
+                GROUP BY pc_p.place_id
             ) pc
                 ON pc.place_id = pl.id
             WHERE pl.id IN (:placeIds) 
@@ -104,19 +104,7 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
             ORDER BY pl.id, p.created_at ASC, p.id ASC;
             """;
 
-    private static final String VISIBLE_REPRESENTATIVE_PIN_CONDITION = """
-                           AND p.report_count < %d
-                           AND NOT EXISTS (
-                               SELECT 1 FROM report r
-                               WHERE r.reporter_member_id = :viewerId
-                                 AND r.reported_pin_id = p.id
-                           )
-                           AND NOT EXISTS (
-                               SELECT 1 FROM report r
-                               WHERE r.reporter_member_id = :viewerId
-                                 AND r.reported_member_id = p.member_id
-                           )
-            """.formatted(REPORT_HIDE_THRESHOLD);
+    private static final String VISIBLE_REPRESENTATIVE_PIN_CONDITION = Visibility.pinVisibleSql("p", "viewerId");
     private static final String REPRESENTATIVE_PLACE_TRACK = """
                 representative_place_track AS (
                     SELECT DISTINCT ON (pt.place_id)
@@ -179,8 +167,8 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                 FROM pin p2
                 JOIN place_track pt2 ON pt2.id = p2.place_track_id
                 WHERE pt2.place_id = pl.id
-                  AND p2.deleted_at IS NULL
                   AND pt2.deleted_at IS NULL
+            """ + Visibility.pinVisibleSql("p2", "viewerId") + """
             ) AS pin_count,
             p.created_at
         FROM pin p
@@ -230,10 +218,12 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
     }
 
     @Override
-    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds) {
+    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId) {
+        // 생성자 = 뷰어에게 보이는 핀 중 가장 먼저 등록한 사람(정책 2-5). 차단한 사람이 생성자로 보이지 않는다.
         List<Object[]> rows = entityManager
                 .createNativeQuery(SEARCH_FIRST_PIN_CREATOR_NICKNAME_QUERY)
                 .setParameter("placeIds", placeIds)
+                .setParameter("viewerId", viewerId)
                 .getResultList();
 
         Map<Long, PlacePinInfo> result = new HashMap<>();
@@ -261,10 +251,8 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                 .where(
                         pin.member.id.eq(memberId),
                         cursorCondition(cursorInfo, null),
-                        pin.deletedAt.isNull(),
                         pin.isFeedPublic.eq(true),
-                        pin.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId)
+                        Visibility.pinVisibleTo(pin, viewerId)
                 )
                 .orderBy(pin.createdAt.desc(), pin.id.desc())
                 .limit(pageSize + 1)
@@ -280,6 +268,7 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                 .setParameter("userLng", request.userLongitude())
                 .setParameter("userLat", request.userLatitude())
                 .setParameter("memberId", memberId)
+                .setParameter("viewerId", viewerId)
                 .setParameter("pinIds", pinIds)
                 .getResultList();
 
@@ -418,17 +407,10 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
         List<Long> pinIds = queryFactory
                 .select(pin.id)
                 .from(pin)
-                .leftJoin(report)
-                .on(
-                        report.reportedPin.eq(pin),
-                        report.reporter.id.eq(memberId)
-                )
                 .where(
                         cursorCondition(cursorInfo, pinSortType),
-                        pin.deletedAt.isNull(),
                         pin.placeTrack.id.eq(placeTrackId),
-                        report.id.isNull(),
-                        pin.reportCount.lt(REPORT_HIDE_THRESHOLD)
+                        Visibility.pinVisibleTo(pin, memberId)
                 )
                 .orderBy(getOrders(pinSortType))
                 .limit(pageSize + 1)
@@ -451,17 +433,10 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                 .join(pin.member, member).fetchJoin()
                 .leftJoin(pin.pinTagList, pinTag).fetchJoin()
                 .leftJoin(pinTag.tag, tag).fetchJoin()
-                .leftJoin(report)
-                .on(
-                        report.reportedPin.eq(pin),
-                        report.reporter.id.eq(memberId)
-                )
                 .where(
                         pin.id.in(pinIds),
                         placeTrack.deletedAt.isNull(),
-                        pin.deletedAt.isNull(),
-                        report.id.isNull(),
-                        pin.reportCount.lt(REPORT_HIDE_THRESHOLD)
+                        Visibility.pinVisibleTo(pin, memberId)
                 )
                 .orderBy(getOrders(pinSortType))
                 .fetch();
@@ -477,13 +452,24 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
 
         Set<Long> likedPinIdSet = new HashSet<>(likedPinIds);
 
+        // 차단 해제 후 다시 보이는 핀 중 이미 신고한 핀은 "신고 완료"로 표시한다.
+        Set<Long> reportedPinIdSet = new HashSet<>(queryFactory
+                .select(report.reportedPin.id)
+                .from(report)
+                .where(
+                        report.reporter.id.eq(memberId),
+                        report.reportedPin.id.in(pinIds)
+                )
+                .fetch());
+
         List<PinResponse.PinDetail> data = pins.stream()
                 .map(p ->
                         PinConverter.toPinDetail(
                                 p,
                                 likedPinIdSet.contains(p.getId()),
                                 p.getMember().getId().equals(memberId),
-                                profileImageStorage.getPublicUrlOrNull(p.getMember().getProfileImageObjectKey())
+                                profileImageStorage.getPublicUrlOrNull(p.getMember().getProfileImageObjectKey()),
+                                reportedPinIdSet.contains(p.getId())
                         )
                 )
                 .toList();
@@ -519,25 +505,12 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                 .join(placeTrack.track, track).fetchJoin()
                 .where(
                         pin.id.eq(pinId),
-                        pin.deletedAt.isNull(),
                         placeTrack.deletedAt.isNull(),
                         place.deletedAt.isNull(),
-                        pin.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId)
+                        Visibility.pinVisibleTo(pin, viewerId)
                 )
                 .fetchOne()
         );
-    }
-
-    private BooleanExpression notReportedByViewer(Long viewerId) {
-        if (viewerId == null) {
-            return null;
-        }
-        return JPAExpressions
-                .selectOne()
-                .from(report)
-                .where(report.reportedPin.eq(pin), report.reporter.id.eq(viewerId))
-                .notExists();
     }
 
     @Override
@@ -738,19 +711,10 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
         JOIN member m ON m.id = p.member_id
         JOIN place_track pt ON pt.id = p.place_track_id
         JOIN place pl ON pl.id = pt.place_id
-        LEFT JOIN report r
-            ON r.reporter_member_id = :memberId
-            AND (
-                r.reported_pin_id = p.id
-                OR r.reported_member_id = p.member_id
-            )
-        WHERE p.deleted_at IS NULL
-          AND p.is_feed_public = TRUE
+        WHERE p.is_feed_public = TRUE
           AND m.deleted_at IS NULL
           AND pl.deleted_at IS NULL
-          AND p.report_count < :reportHideThreshold
-          AND r.id IS NULL
-        """);
+        """ + Visibility.pinVisibleSql("p", "memberId"));
 
         boolean hasCursor = cursorInfo != null
                 && cursorInfo.createdAt() != null
@@ -787,7 +751,6 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
 
         Query query = entityManager.createNativeQuery(sql.toString())
                 .setParameter("memberId", memberId)
-                .setParameter("reportHideThreshold", REPORT_HIDE_THRESHOLD)
                 .setMaxResults(pageSize + 1);
 
         if (hasCursor) {
@@ -814,6 +777,7 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
         List<Object[]> rows = entityManager.createNativeQuery(FEED_QUERY.formatted(REPORT_HIDE_THRESHOLD))
                 .setParameter("userLng", request.userLongitude())
                 .setParameter("userLat", request.userLatitude())
+                .setParameter("viewerId", memberId)
                 .setParameter("pinIds", pinIds)
                 .getResultList();
 
@@ -946,20 +910,12 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                         memberFollow.follower.id.eq(memberId)
                                 .and(memberFollow.following.id.eq(pin.member.id))
                 )
-                .leftJoin(report)
-                .on(
-                        report.reporter.id.eq(memberId),
-                        report.reportedPin.eq(pin)
-                                .or(report.reportedMember.eq(pin.member))
-                )
                 .where(
-                        pin.deletedAt.isNull(),
                         pin.isFeedPublic.isTrue(),
                         member.deletedAt.isNull(),
                         placeTrack.deletedAt.isNull(),
                         place.deletedAt.isNull(),
-                        report.id.isNull(),
-                        pin.reportCount.lt(REPORT_HIDE_THRESHOLD)
+                        Visibility.pinVisibleTo(pin, memberId)
                 );
     }
 }

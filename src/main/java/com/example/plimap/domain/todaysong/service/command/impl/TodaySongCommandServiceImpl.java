@@ -1,0 +1,83 @@
+package com.example.plimap.domain.todaysong.service.command.impl;
+
+import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
+import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
+import com.example.plimap.domain.todaysong.entity.TodaySong;
+import com.example.plimap.domain.todaysong.enums.MoodEmoji;
+import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
+import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
+import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
+import com.example.plimap.domain.track.dto.request.TrackCommand;
+import com.example.plimap.domain.track.entity.Track;
+import com.example.plimap.domain.track.service.command.TrackCommandService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional
+public class TodaySongCommandServiceImpl implements TodaySongCommandService {
+
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final long CLIP_DURATION_MS = 30_000L;
+
+    private final TodaySongRepository todaySongRepository;
+    private final MemberCommandService memberCommandService;
+    private final TrackCommandService trackCommandService;
+    private final Clock clock;
+
+    @Override
+    public TodaySongResponse.Created createTodaySong(Long memberId, TodaySongRequest.Create request) {
+        MoodEmoji mood = MoodEmoji.findByEmojiId(request.emojiId())
+                .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_INVALID_MOOD));
+        Member member = memberCommandService.getActiveMemberForUpdate(memberId);
+        Instant now = clock.instant();
+        Instant dayStart = now.atZone(SEOUL).toLocalDate().atStartOfDay(SEOUL).toInstant();
+        if (todaySongRepository.existsByMember_IdAndStatusAndExpiresAtAfter(memberId, TodaySongStatus.ACTIVE, now)
+                || todaySongRepository.existsByMember_IdAndStatusAndArchivedAtGreaterThanEqual(
+                        memberId, TodaySongStatus.ARCHIVED, dayStart
+                )) {
+            throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_REGISTRATION_CONFLICT);
+        }
+
+        Track track = trackCommandService.getOrCreateTrack(new TrackCommand.Create(request.itunesTrackId()));
+        Integer duration = track.getDurationMs();
+        if (duration == null || request.clipStartMs() + CLIP_DURATION_MS > duration) {
+            throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_INVALID_CLIP);
+        }
+        TodaySong song = TodaySong.create(member, track, request.itunesTrackId(), request.clipStartMs(), mood);
+        return TodaySongResponse.Created.from(todaySongRepository.save(song));
+    }
+
+    @Override
+    public void archiveTodaySong(Long memberId, Long todaySongId) {
+        memberCommandService.getActiveMemberForUpdate(memberId);
+        Instant now = clock.instant();
+        getOwnedActiveSong(memberId, todaySongId, now).archive(now);
+    }
+
+    @Override
+    public void deleteTodaySong(Long memberId, Long todaySongId) {
+        memberCommandService.getActiveMemberForUpdate(memberId);
+        Instant now = clock.instant();
+        getOwnedActiveSong(memberId, todaySongId, now).delete(now);
+    }
+
+    private TodaySong getOwnedActiveSong(Long memberId, Long todaySongId, Instant now) {
+        TodaySong song = todaySongRepository.findById(todaySongId)
+                .filter(found -> found.isActiveAt(now))
+                .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
+        if (!memberId.equals(song.getMember().getId())) {
+            throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_FORBIDDEN);
+        }
+        return song;
+    }
+}

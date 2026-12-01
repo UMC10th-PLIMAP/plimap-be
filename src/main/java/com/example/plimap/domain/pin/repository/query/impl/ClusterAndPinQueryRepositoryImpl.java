@@ -13,6 +13,7 @@ import com.example.plimap.domain.place.entity.QPlaceBookmark;
 import com.example.plimap.domain.track.entity.QPlaceTrack;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -38,8 +39,8 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                      ST_MakeEnvelope(:minLng, :minLat, :maxLng, :maxLat, 4326),
                      pl.location::geometry
                  )
-                 AND p.deleted_at IS NULL
                  AND pl.deleted_at IS NULL
+                 %s
             """;
 
     private static final String REPRESENTATIVE_PIN = """
@@ -50,8 +51,8 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                                 ON p.place_track_id = rpt.place_track_id
                             JOIN place_track pt
                                 ON pt.id = p.place_track_id
-                            WHERE
-                                p.deleted_at IS NULL
+                            WHERE TRUE
+                                %s
                             ORDER BY
                                 pt.place_id,
                                 p.like_count DESC,
@@ -98,8 +99,8 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                          ST_MakeEnvelope(:minLng, :minLat, :maxLng, :maxLat, 4326),
                          pl.location::geometry
                      )
-                    AND p.deleted_at IS NULL
                     AND pl.deleted_at IS NULL
+                    %s
                 GROUP BY
                     pl.id,
                     pl.location,
@@ -127,7 +128,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                           SELECT 1
                           FROM pin p
                           WHERE p.place_id = pl.id
-                            AND p.deleted_at IS NULL
+                            %s
                       )
             ),
             geohash_group AS (
@@ -159,7 +160,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                         ON pl.id = pt.place_id
                     JOIN pin p
                             ON p.place_track_id = pt.id
-                           AND p.deleted_at IS NULL
+                           %s
                     LEFT JOIN pin_count pc
                         ON pc.place_track_id = pt.id
                     WHERE
@@ -182,7 +183,8 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                          p.place_track_id,
                          COUNT(*) AS active_pin_count
                      FROM pin p
-                     WHERE p.deleted_at IS NULL
+                     WHERE TRUE
+                     %s
                      GROUP BY p.place_track_id
                  )
     """;
@@ -217,14 +219,17 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
             );
         }
 
-        List<Long> pinIds = entityManager.createNativeQuery(
-                        PIN_COUNT
+        String visible = visiblePinSql(memberId);
+        Query pinIdQuery = entityManager.createNativeQuery(
+                        PIN_COUNT.formatted(visible)
                                 + ","
-                                + REPRESENTATIVE_PLACE_TRACK
-                                + REPRESENTATIVE_PIN
+                                + REPRESENTATIVE_PLACE_TRACK.formatted(visible)
+                                + REPRESENTATIVE_PIN.formatted(visible)
                 )
-                .setParameter("placeIds", placeIds)
-                .getResultList();
+                .setParameter("placeIds", placeIds);
+        bindViewer(pinIdQuery, memberId);
+        @SuppressWarnings("unchecked")
+        List<Long> pinIds = pinIdQuery.getResultList();
 
         List<Pin> pins = queryFactory
                 .selectFrom(pin)
@@ -251,12 +256,13 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
     @Override
     public List<PinResponse.PinPreview> findPinPreviewListByViewport(Point minPoint, Point maxPoint, Long memberId) {
         @SuppressWarnings("unchecked")
-        List<Long> placeIds = entityManager.createNativeQuery(PLACE_ID_IN_RANGE_QUERY)
+        Query placeIdQuery = entityManager.createNativeQuery(PLACE_ID_IN_RANGE_QUERY.formatted(visiblePinSql(memberId)))
                 .setParameter("minLng", minPoint.getX())
                 .setParameter("minLat", minPoint.getY())
                 .setParameter("maxLng", maxPoint.getX())
-                .setParameter("maxLat", maxPoint.getY())
-                .getResultList();
+                .setParameter("maxLat", maxPoint.getY());
+        bindViewer(placeIdQuery, memberId);
+        List<Long> placeIds = placeIdQuery.getResultList();
 
         if (placeIds.isEmpty()) {
             return List.of();
@@ -282,6 +288,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                 info.clusterLevelSql(),
                 info.regionNameSql(),
                 bookmarkedQuery,
+                visiblePinSql(memberId),
                 info.regionNameSql()
         );
 
@@ -294,6 +301,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
         if (memberId != null) {
             query.setParameter("memberId", memberId);
         }
+        bindViewer(query, memberId);
 
         List<Object[]> rows = query.getResultList();
 
@@ -310,7 +318,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                 ? BOOKMARKED_ANONYMOUS_QUERY
                 : BOOKMARKED_QUERY;
 
-        String sql = GEOHASH_CLUSTER_QUERY.formatted(bookmarkedQuery);
+        String sql = GEOHASH_CLUSTER_QUERY.formatted(bookmarkedQuery, visiblePinSql(memberId));
 
         Query query = entityManager.createNativeQuery(sql)
                 .setParameter("precision", precision)
@@ -322,6 +330,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
         if (memberId != null) {
             query.setParameter("memberId", memberId);
         }
+        bindViewer(query, memberId);
 
         List<Object[]> rows = query.getResultList();
 
@@ -346,6 +355,17 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                 : findPinPreviewListByPlaceIds(singlePlaceIds, memberId);
 
         return PinConverter.toClusterAndPin(clusters, pinPreviews, zoomLevel);
+    }
+
+    // 지도 마커·클러스터도 핀 노출 규칙을 따른다(정책 1-4). 비로그인이면 차단 조건 없이 신고 누적만 본다.
+    private static String visiblePinSql(Long viewerId) {
+        return Visibility.pinVisibleSql("p", viewerId == null ? null : "viewerId");
+    }
+
+    private static void bindViewer(Query query, Long viewerId) {
+        if (viewerId != null) {
+            query.setParameter("viewerId", viewerId);
+        }
     }
 
     private RegionInfo getRegionInfo(Integer zoomLevel) {

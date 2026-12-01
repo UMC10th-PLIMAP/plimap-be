@@ -81,7 +81,7 @@ public class MemberConverter {
         );
     }
 
-    public static MemberResponse.OtherProfile toOtherProfile(Member member, String profileImageUrl, long followerCount, long followingCount, boolean isFollowing, boolean isFollowingViewer, long pinCount) {
+    public static MemberResponse.OtherProfile toOtherProfile(Member member, String profileImageUrl, long followerCount, long followingCount, boolean isFollowing, boolean isFollowingViewer, long pinCount, boolean reportedByMe) {
         return new MemberResponse.OtherProfile(
                 member.getId(),
                 member.getNickname(),
@@ -92,7 +92,8 @@ public class MemberConverter {
                 followingCount,
                 isFollowing,
                 isFollowingViewer,
-                pinCount
+                pinCount,
+                reportedByMe
         );
     }
 

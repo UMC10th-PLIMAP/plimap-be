@@ -14,9 +14,11 @@ import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.domain.track.service.query.SelectedTrackCacheReader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.Objects;
 
 @Service
@@ -29,12 +31,31 @@ public class TrackCommandServiceImpl implements TrackCommandService {
     private final PlaceTrackRepository placeTrackRepository;
     private final ObjectProvider<SelectedTrackCacheReader> selectedTrackCacheReaderProvider;
     private final AlbumImageUrlResolver albumImageUrlResolver;
+    private final AuditingHandler auditingHandler;
+
+    @Override
+    @Transactional
+    public void deletePlaceTracksWithoutPins(Collection<Long> placeTrackIds) {
+        if (placeTrackIds.isEmpty()) {
+            return;
+        }
+        // 곡 행을 ID 순으로 먼저 잠근 뒤 남은 핀을 센다. 동시에 같은 곡에 핀을 등록하는 요청(곡 행 잠금)과 직렬화되어,
+        // 잠금을 얻은 뒤의 새 쿼리가 그 사이 커밋된 핀을 본다. 잠그지 않으면 새 핀이 있는데 곡이 삭제될 수 있다.
+        placeTrackRepository.findAllByIdInAndDeletedAtIsNullOrderByIdAsc(placeTrackIds);
+        placeTrackRepository.findActiveWithoutActivePins(placeTrackIds).forEach(PlaceTrack::delete);
+    }
 
     @Override
     @Transactional
     public PlaceTrack getOrCreatePlaceTrack(Place place, TrackCommand.Create command) {
         Objects.requireNonNull(place, "place must not be null");
         Objects.requireNonNull(place.getId(), "place must be persisted");
+        return getOrCreatePlaceTrack(place, getOrCreateTrack(command));
+    }
+
+    @Override
+    @Transactional
+    public Track getOrCreateTrack(TrackCommand.Create command) {
         Objects.requireNonNull(command, "command must not be null");
 
         SelectedTrackCache selectedTrack = getSelectedTrackCacheReader()
@@ -42,8 +63,8 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 .orElseThrow(() -> new TrackException(TrackErrorCode.SELECTED_TRACK_CACHE_NOT_FOUND));
         String youtubeVideoId = getYoutubeVideoId(selectedTrack);
 
-        Track track = getOrCreateTrack(selectedTrack, youtubeVideoId);
-        return getOrCreatePlaceTrack(place, track);
+        return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
+                .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
     }
 
     private SelectedTrackCacheReader getSelectedTrackCacheReader() {
@@ -54,15 +75,9 @@ public class TrackCommandServiceImpl implements TrackCommandService {
         return cacheReader;
     }
 
-    private Track getOrCreateTrack(SelectedTrackCache selectedTrack, String youtubeVideoId) {
-        return trackRepository
-                .findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
-                .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
-    }
-
     private Track createTrack(SelectedTrackCache selectedTrack, String youtubeVideoId) {
         String albumImageUrl = albumImageUrlResolver.resolve(selectedTrack.albumImageUrl());
-        return trackRepository.save(Track.create(
+        Track track = Track.create(
                 YOUTUBE_PROVIDER,
                 youtubeVideoId,
                 selectedTrack.title(),
@@ -71,7 +86,12 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 albumImageUrl,
                 selectedTrack.previewUrl(),
                 selectedTrack.durationMs()
-        ));
+        );
+        // Native INSERT는 JPA Auditing 리스너를 호출하지 않는다.
+        auditingHandler.markCreated(track);
+        trackRepository.insertIfAbsent(track);
+        return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
+                .orElseThrow();
     }
 
     private String getYoutubeVideoId(SelectedTrackCache selectedTrack) {

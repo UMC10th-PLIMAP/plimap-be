@@ -77,8 +77,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         Pin pin = pinQueryService.getActivePin(pinId);
         Long ownerId = pin.getMember().getId();
+        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
         pinCommandService.penalizePin(pinId);
-        reportCommandService.markPinReportsReviewed(pinId);
 
         if (memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail())) {
             cascadeAutoWithdrawal(ownerId);

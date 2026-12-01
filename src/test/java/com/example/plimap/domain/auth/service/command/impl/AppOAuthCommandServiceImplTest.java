@@ -19,6 +19,7 @@ import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.auth.exception.AuthException;
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberException;
@@ -126,6 +127,28 @@ class AppOAuthCommandServiceImplTest {
         assertThatThrownBy(() -> service.login(new AuthReqDTO.AppLogin(AuthProvider.KAKAO, "invalid-token", null)))
                 .isInstanceOf(AuthException.class);
         verifyNoInteractions(customOAuthService, jwtUtil, refreshTokenService);
+    }
+
+    @Test
+    void 재가입_제한_기간이면_토큰_없이_재가입_가능_시각만_응답한다() {
+        KakaoUserInfoResponse response = new KakaoUserInfoResponse(
+                1L,
+                new KakaoUserInfoResponse.KakaoAccount(
+                        "a@b.com", true, new KakaoUserInfoResponse.KakaoAccount.Profile("n"))
+        );
+        when(kakaoUserApiClient.getUserInfo(anyString())).thenReturn(response);
+
+        Instant rejoinAvailableAt = Instant.parse("2026-12-14T03:00:00Z");
+        when(customOAuthService.resolveMember(any(), any()))
+                .thenThrow(new WithdrawnMemberAuthenticationException(rejoinAvailableAt));
+
+        AuthResponse.AppLogin result = service.login(new AuthReqDTO.AppLogin(AuthProvider.KAKAO, "kakao-access-token", null));
+
+        assertThat(result.accessToken()).isNull();
+        assertThat(result.refreshToken()).isNull();
+        assertThat(result.status()).isEqualTo(MemberStatus.WITHDRAWN);
+        assertThat(result.rejoinAvailableAt()).isEqualTo(rejoinAvailableAt);
+        verifyNoInteractions(jwtUtil, refreshTokenService);
     }
 
     @Test

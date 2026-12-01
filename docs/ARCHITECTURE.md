@@ -56,6 +56,7 @@ com.example.plimap/
 │   ├── home/                       # 홈 화면 복합 조회
 │   ├── place/                      # 장소·위치·검색 기록·북마크
 │   ├── track/                      # 음악·장소별 곡·좋아요
+│   ├── todaysong/                  # 오늘의 곡 등록·상세·보관·삭제
 │   ├── notification/               # 알림·SSE
 │   ├── report/                     # 회원·PIN 신고 접수
 │   ├── admin/                      # 관리자 전용 API
@@ -140,6 +141,10 @@ PLIMAP의 PIN 핵심 도메인을 담당합니다.
 ### 10. Home
 
 홈 화면에 필요한 읽기 모델을 조합합니다.
+
+### 11. Today Song
+
+회원이 곡과 기분을 공유하는 오늘의 곡을 담당합니다.
 
 ## Domain Event and Notification
 

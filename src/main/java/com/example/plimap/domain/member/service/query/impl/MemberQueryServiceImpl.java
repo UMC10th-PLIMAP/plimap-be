@@ -22,6 +22,7 @@ import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
+import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.querydsl.core.Tuple;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -63,6 +64,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     private final MemberQueryRepository memberQueryRepository;
     private final ProfileImageStorage profileImageStorage;
     private final PinQueryService pinQueryService;
+    private final ReportQueryService reportQueryService;
     private final BadWordFiltering badWordFiltering = new BadWordFiltering();
     private final MemberConverter memberConverter;
     private final JPAQueryFactory queryFactory;
@@ -173,7 +175,8 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         boolean isFollowingViewer = memberFollowRepository.existsById(new MemberFollowId(targetMemberId, viewerId));
         long pinCount = pinQueryService.countPinsByMemberId(targetMemberId);
         String profileImageUrl = profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey());
-        return MemberConverter.toOtherProfile(member, profileImageUrl, followerCount, followingCount, isFollowing, isFollowingViewer, pinCount);
+        boolean reportedByMe = reportQueryService.existsMemberReport(viewerId, targetMemberId);
+        return MemberConverter.toOtherProfile(member, profileImageUrl, followerCount, followingCount, isFollowing, isFollowingViewer, pinCount, reportedByMe);
     }
 
     @Override
@@ -214,11 +217,6 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     }
 
     @Override
-    public boolean existsBlockBetween(Long memberId, Long otherMemberId) {
-        return memberBlockRepository.existsBetween(memberId, otherMemberId);
-    }
-
-    @Override
     public Pagination<MemberResponse.SearchItem> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize) {
         Pagination<MemberSearchRow> rows = memberQueryRepository.searchActiveMembers(viewerId, keyword, cursor, pageSize);
 
@@ -255,9 +253,15 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         );
     }
 
+    @Override
+    public Member getVisibleMember(Long targetMemberId, Long viewerId) {
+        return getVisibleActiveMember(targetMemberId, viewerId);
+    }
+
     private Member getVisibleActiveMember(Long targetMemberId, Long viewerId) {
+        // 차단·신고 누적 숨김·탈퇴·없음을 구분하지 않고 같은 안내를 준다(정책 1-3 "볼 수 없는 프로필 안내").
         return memberQueryRepository.findVisibleActiveMember(targetMemberId, viewerId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+                .orElseThrow(() -> new MemberException(MemberErrorCode.PROFILE_NOT_VISIBLE));
     }
 
     private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {

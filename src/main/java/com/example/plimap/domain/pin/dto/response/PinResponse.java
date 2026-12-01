@@ -91,7 +91,9 @@ public class PinResponse {
             Boolean userLike,
             String staticCreatedAt,
             Instant createdAt,
-            boolean pinByMe
+            boolean pinByMe,
+            // 내가 이미 신고한 핀이면 true(프론트 "신고 완료" 버튼 상태). 최종 방어선은 DB 유니크 제약이다.
+            boolean reportedByMe
     ) {}
 
     @Builder

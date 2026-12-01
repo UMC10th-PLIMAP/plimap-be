@@ -101,7 +101,7 @@ class PlacePinInfoContractIntegrationTest {
         );
 
         Map<Long, PlacePinInfo> result =
-                pinQueryRepository.findPinInfosByPlaceIds(List.of(place.getId()));
+                pinQueryRepository.findPinInfosByPlaceIds(List.of(place.getId()), null);
 
         assertThat(firstPin.getId()).isLessThan(secondPin.getId());
         assertThat(result.get(place.getId()).firstPinCreatorNickname()).isEqualTo("첫작성자");
@@ -115,7 +115,7 @@ class PlacePinInfoContractIntegrationTest {
         entityManager.clear();
 
         Map<Long, PlacePinInfo> result =
-                pinQueryRepository.findPinInfosByPlaceIds(List.of(place.getId()));
+                pinQueryRepository.findPinInfosByPlaceIds(List.of(place.getId()), null);
 
         assertThat(result.get(place.getId()).firstPinCreatorNickname())
                 .isEqualTo("플리맵사용자");

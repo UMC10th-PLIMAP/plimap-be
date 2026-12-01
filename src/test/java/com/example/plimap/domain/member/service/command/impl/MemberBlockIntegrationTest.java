@@ -128,7 +128,7 @@ class MemberBlockIntegrationTest {
         // 차단당한 쪽도 차단한 쪽을 팔로우할 수 없다(양방향).
         assertThatThrownBy(() -> memberCommandService.follow(b.getId(), a.getId()))
                 .isInstanceOfSatisfying(MemberException.class, e ->
-                        assertThat(e.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+                        assertThat(e.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_NOT_VISIBLE));
         assertThatThrownBy(() -> memberCommandService.block(a.getId(), a.getId()))
                 .isInstanceOfSatisfying(MemberException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(MemberErrorCode.CANNOT_BLOCK_SELF));

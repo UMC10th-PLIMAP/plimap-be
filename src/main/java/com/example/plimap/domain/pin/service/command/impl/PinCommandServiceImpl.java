@@ -2,6 +2,7 @@ package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.pin.converter.PinConverter;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -10,6 +11,7 @@ import com.example.plimap.domain.pin.entity.PinTag;
 import com.example.plimap.domain.pin.entity.Tag;
 import com.example.plimap.domain.pin.event.PinCreatedEvent;
 import com.example.plimap.domain.pin.event.PinLikedEvent;
+import com.example.plimap.domain.pin.event.PinsDeletedEvent;
 import com.example.plimap.domain.pin.exception.*;
 import com.example.plimap.domain.pin.repository.PinLikeRepository;
 import com.example.plimap.domain.pin.repository.PinRepository;
@@ -34,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -133,12 +136,16 @@ public class PinCommandServiceImpl implements PinCommandService {
     public void deletePin(Member currentMember, Long pinId) {
         Pin pin = getPin(pinId);
         validateMemberAuthorization(currentMember.getId(), pin.getMember().getId());
+        eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.delete();
+        deleteEmptyPlaceTracks(List.of(locationOf(pin)));
     }
 
     @Override
     public PinResponse.LikeCount createPinLike(Member currentMember, Long pinId) {
-        Pin pin = getPin(pinId);
+        // 뷰어에게 보이지 않는 핀(차단·신고 누적 숨김)은 좋아요도 누를 수 없다(정책 1-4).
+        Pin pin = pinQueryRepository.getPinPreview(pinId, currentMember.getId())
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
         int inserted = pinLikeRepository.insertIfAbsent(
                 pinId,
                 currentMember.getId()
@@ -196,7 +203,10 @@ public class PinCommandServiceImpl implements PinCommandService {
     @Override
     public void penalizePin(Long pinId) {
         Pin pin = getPin(pinId);
+        // 벌점 삭제도 직접 삭제와 같은 흐름이다(정책 1-6): 신고·알림 정리 → 핀 삭제 → 곡 0건 정리
+        eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.penalize();
+        deleteEmptyPlaceTracks(List.of(locationOf(pin)));
     }
 
     @Override
@@ -207,7 +217,22 @@ public class PinCommandServiceImpl implements PinCommandService {
 
     @Override
     public void hardDeleteAllByMember(Long memberId) {
+        List<PinLocationRow> locations = pinRepository.findLocationsByMemberId(memberId);
+        // 신고·알림은 pin을 ON DELETE RESTRICT로 참조하므로 하드 삭제 전에 정리한다.
+        eventPublisher.publishEvent(new PinsDeletedEvent(locations.stream().map(PinLocationRow::pinId).toList()));
         pinRepository.deleteByMemberId(memberId);
+        deleteEmptyPlaceTracks(locations);
+    }
+
+    // 핀 삭제 후 남은 핀이 0건인 곡을 장소에서 삭제한다(정책 2-5).
+    // 장소는 남긴다(정책 2-5): 북마크·검색 기록이 참조하고, 지도 마커는 보이는 핀 기준이라 이미 사라진다.
+    private void deleteEmptyPlaceTracks(List<PinLocationRow> locations) {
+        trackCommandService.deletePlaceTracksWithoutPins(
+                locations.stream().map(PinLocationRow::placeTrackId).collect(Collectors.toSet()));
+    }
+
+    private static PinLocationRow locationOf(Pin pin) {
+        return new PinLocationRow(pin.getId(), pin.getPlaceTrack().getId());
     }
 
     @Override

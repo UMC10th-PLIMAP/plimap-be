@@ -152,14 +152,14 @@ public interface MemberControllerDocs {
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "404",
-                    description = "조회할 수 있는 활성 회원을 찾을 수 없는 경우",
+                    description = "존재하지 않거나 탈퇴·차단·신고 누적으로 볼 수 없는 회원인 경우",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ErrorApiResponse.class),
                             examples = @ExampleObject(
-                                    name = "MEMBER_NOT_FOUND",
-                                    summary = "회원 없음",
-                                    value = MemberSwaggerErrorExamples.MEMBER_NOT_FOUND
+                                    name = "MEMBER_PROFILE_NOT_VISIBLE",
+                                    summary = "볼 수 없는 프로필",
+                                    value = MemberSwaggerErrorExamples.PROFILE_NOT_VISIBLE
                             )
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -525,14 +525,14 @@ public interface MemberControllerDocs {
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "404",
-                    description = "목록 대상 회원을 찾을 수 없는 경우",
+                    description = "존재하지 않거나 탈퇴·차단·신고 누적으로 볼 수 없는 회원인 경우",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ErrorApiResponse.class),
                             examples = @ExampleObject(
-                                    name = "MEMBER_NOT_FOUND",
-                                    summary = "회원 없음",
-                                    value = MemberSwaggerErrorExamples.MEMBER_NOT_FOUND
+                                    name = "MEMBER_PROFILE_NOT_VISIBLE",
+                                    summary = "볼 수 없는 프로필",
+                                    value = MemberSwaggerErrorExamples.PROFILE_NOT_VISIBLE
                             )
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -599,14 +599,14 @@ public interface MemberControllerDocs {
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "404",
-                    description = "목록 대상 회원을 찾을 수 없는 경우",
+                    description = "존재하지 않거나 탈퇴·차단·신고 누적으로 볼 수 없는 회원인 경우",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ErrorApiResponse.class),
                             examples = @ExampleObject(
-                                    name = "MEMBER_NOT_FOUND",
-                                    summary = "회원 없음",
-                                    value = MemberSwaggerErrorExamples.MEMBER_NOT_FOUND
+                                    name = "MEMBER_PROFILE_NOT_VISIBLE",
+                                    summary = "볼 수 없는 프로필",
+                                    value = MemberSwaggerErrorExamples.PROFILE_NOT_VISIBLE
                             )
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
