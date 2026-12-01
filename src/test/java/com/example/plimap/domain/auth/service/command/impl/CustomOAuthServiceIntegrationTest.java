@@ -13,6 +13,7 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.global.security.SocialSubjectHasher;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
 import java.time.Duration;
@@ -48,6 +49,9 @@ class CustomOAuthServiceIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private SocialSubjectHasher socialSubjectHasher;
 
     @Test
     void 기존_회원의_LAZY_프록시는_트랜잭션_종료_후에도_isOnboarded_조회가_가능하다() {
@@ -100,7 +104,10 @@ class CustomOAuthServiceIntegrationTest {
                 SocialAccount.create(member, AuthProvider.KAKAO, "expired-ban-subject", "expired@example.com"));
         withdrawnBanCommandService.banMember(member.getId(), WithdrawnBanReason.PENALTY);
         jdbcTemplate.update("DELETE FROM social_account WHERE member_id = ?", member.getId());
-        jdbcTemplate.update("UPDATE withdrawn_ban SET expires_at = now() - interval '1 second'");
+        // 테스트끼리 DB를 공유하므로 이 테스트의 기록만 만료시킨다.
+        assertThat(jdbcTemplate.update(
+                "UPDATE withdrawn_ban SET expires_at = now() - interval '1 second' WHERE provider = ? AND subject_hash = ?",
+                AuthProvider.KAKAO.name(), socialSubjectHasher.hash(AuthProvider.KAKAO, "expired-ban-subject"))).isEqualTo(1);
         // 만료 처리 뒤에 만든 활성 기록: 정리 후에도 남아 계속 가입을 막아야 한다.
         Member active = memberRepository.saveAndFlush(Member.builder().build());
         socialAccountRepository.saveAndFlush(
