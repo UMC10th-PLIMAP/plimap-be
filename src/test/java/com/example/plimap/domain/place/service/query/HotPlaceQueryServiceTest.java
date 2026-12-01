@@ -23,6 +23,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 
 @ExtendWith(MockitoExtension.class)
 class HotPlaceQueryServiceTest {
@@ -36,6 +38,19 @@ class HotPlaceQueryServiceTest {
     @Mock private PlaceLocationMetadataService metadataService;
     @Mock private PinQueryService pinQueryService;
     @InjectMocks private HotPlaceQueryService service;
+
+    @Test
+    void 후보와_대표_PIN_조회는_같은_스냅샷을_사용하도록_설정한다() throws Exception {
+        var method = HotPlaceQueryService.class.getMethod("getHotPlaces", Long.class,
+                HotPlaceSort.class, double.class, double.class);
+        var attribute = new AnnotationTransactionAttributeSource()
+                .getTransactionAttribute(method, HotPlaceQueryService.class);
+
+        assertThat(attribute).isNotNull();
+        assertThat(attribute.getIsolationLevel())
+                .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        assertThat(attribute.isReadOnly()).isTrue();
+    }
 
     @Test
     void 정확히_12개이면_해당_지역에서_중단하고_대표_PIN을_한번만_조회한다() {

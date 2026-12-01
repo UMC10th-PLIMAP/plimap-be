@@ -14,11 +14,13 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+// 지역 후보 집계와 대표 PIN 조회가 같은 DB 스냅샷을 보도록 한다.
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class HotPlaceQueryService {
 
     private static final int THRESHOLD = 12;

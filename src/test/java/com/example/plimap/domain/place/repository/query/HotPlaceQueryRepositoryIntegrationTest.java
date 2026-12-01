@@ -59,13 +59,31 @@ class HotPlaceQueryRepositoryIntegrationTest {
             ids.add(id);
             pin(id, member(), 0, "2026-01-01T00:00:00Z", "comment");
         }
+        Long outsideRegion = place("다른 지역의 인기 장소", 5);
+        jdbc.update("""
+                UPDATE place SET administrative_region_code = '2635051000',
+                    sido = '부산광역시', sigungu = '해운대구', eup_myeon_dong = '우1동'
+                WHERE id = ?
+                """, outsideRegion);
+        pin(outsideRegion, member(), 0, "2026-01-03T00:00:00Z", "outside 1");
+        pin(outsideRegion, member(), 0, "2026-01-03T00:00:00Z", "outside 2");
 
-        var result = repository.findRegion3(viewer, "1168010100", LATITUDE, LONGITUDE,
+        var region3 = repository.findRegion3(viewer, "1168010100", LATITUDE, LONGITUDE,
                 HotPlaceSort.POPULAR);
+        var region2 = repository.findRegion2(viewer, "서울특별시", "강남구", LATITUDE,
+                LONGITUDE, HotPlaceSort.POPULAR);
+        var region1 = repository.findRegion1(viewer, "서울특별시", LATITUDE, LONGITUDE,
+                HotPlaceSort.POPULAR);
+        var latest = repository.findRegion3(viewer, "1168010100", LATITUDE, LONGITUDE,
+                HotPlaceSort.LATEST);
 
-        assertThat(result).hasSize(12);
-        assertThat(result).extracting(candidate -> candidate.placeId())
-                .containsExactlyElementsOf(ids.subList(0, 12));
+        for (var result : List.of(region3, region2, region1, latest)) {
+            assertThat(result).hasSize(12);
+            assertThat(result).extracting(candidate -> candidate.placeId())
+                    .containsExactlyElementsOf(ids.subList(0, 12));
+            assertThat(result).extracting(candidate -> candidate.placeId())
+                    .doesNotContain(outsideRegion);
+        }
     }
 
     @Test
