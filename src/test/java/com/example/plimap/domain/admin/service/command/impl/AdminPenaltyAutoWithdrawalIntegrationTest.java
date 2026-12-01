@@ -79,7 +79,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         Member owner = saveMember("작성자");
         ReflectionTestUtils.setField(owner, "penaltyPoint", 3);
         ReflectionTestUtils.setField(owner, "status", MemberStatus.SUSPENDED);
-        entityManager.persist(SocialAccount.create(owner, AuthProvider.KAKAO, "kakao-subject", "owner@test.com"));
+        entityManager.persist(SocialAccount.create(owner, AuthProvider.KAKAO, "admin-penalty-kakao-subject", "owner@test.com"));
 
         Member reporter = saveMember("신고자");
         Member thirdParty = saveMember("제3자");
@@ -120,7 +120,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         assertThat(withdrawn.isDeleted()).isTrue();
 
         // SocialAccount는 재가입 영구 차단의 근거라 유지되어야 한다.
-        assertThat(socialAccountRepository.findByProviderAndProviderSubject(AuthProvider.KAKAO, "kakao-subject"))
+        assertThat(socialAccountRepository.findByProviderAndProviderSubject(AuthProvider.KAKAO, "admin-penalty-kakao-subject"))
                 .isPresent();
     }
 
