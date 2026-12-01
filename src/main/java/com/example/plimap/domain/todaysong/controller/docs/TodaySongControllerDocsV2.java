@@ -23,6 +23,46 @@ import org.springframework.web.bind.annotation.RequestBody;
 public interface TodaySongControllerDocsV2 {
 
     @Operation(
+            summary = "오늘의 곡 홈 슬롯 조회",
+            description = """
+                    내 활성 곡, 등록 가능 여부, 타인 슬롯 최대 9개를 조회합니다.
+                    활성 곡이 있거나 KST 기준 오늘 보관한 곡이 있으면 canRegister는 false입니다.
+                    slots는 화면 노출 및 상세 스와이프 순서입니다. 팔로잉 최신순(FOLLOWING)을 먼저 채우고,
+                    공통 선호 장르 개수 내림차순(GENRE_RECOMMENDATION), 최근 등록순(RECENT)으로 이어집니다.
+                    추천 점수 동점은 무작위이며, 추천 부족 또는 조회 실패 시 최근 등록순으로 채웁니다.
+                    isFollowing은 FOLLOWING 슬롯에서만 true입니다. 타인 후보가 없으면 빈 배열을 반환합니다.
+                    """
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "홈 슬롯 조회 성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401",
+                    description = "인증 정보가 없거나 유효하지 않음",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(
+                                    name = "COMMON_401_UNAUTHORIZED",
+                                    value = CommonSwaggerErrorExamples.UNAUTHORIZED
+                            )
+                    )
+            ),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403",
+                    description = "정지 또는 탈퇴한 계정",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = {
+                                    @ExampleObject(name = "MEMBER_SUSPENDED", value = TodaySongSwaggerErrorExamples.MEMBER_SUSPENDED),
+                                    @ExampleObject(name = "MEMBER_WITHDRAWN", value = TodaySongSwaggerErrorExamples.MEMBER_WITHDRAWN)
+                            }
+                    )
+            )
+    })
+    ApiResponse<TodaySongResponse.HomeSlots> getHomeSlots(@Parameter(hidden = true) AuthMember authMember);
+
+    @Operation(
             summary = "오늘의 곡 등록",
             description = "곡의 시작 위치부터 30초 구간과 기분 이모지를 오늘의 곡으로 등록합니다."
     )

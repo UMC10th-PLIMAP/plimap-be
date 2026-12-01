@@ -42,6 +42,13 @@ public class TodaySongControllerV2 implements TodaySongControllerDocsV2 {
     }
 
     @Override
+    @GetMapping
+    public ApiResponse<TodaySongResponse.HomeSlots> getHomeSlots(@AuthenticationPrincipal AuthMember authMember) {
+        TodaySongResponse.HomeSlots response = todaySongQueryService.getHomeSlots(authMember.getMember().getId());
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_SLOTS_RETRIEVED, response);
+    }
+
+    @Override
     @GetMapping("/{todaySongId}")
     public ApiResponse<TodaySongResponse.Detail> getTodaySong(
             @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") @PathVariable("todaySongId") Long todaySongId

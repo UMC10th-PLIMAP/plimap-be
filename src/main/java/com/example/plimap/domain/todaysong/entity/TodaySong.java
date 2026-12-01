@@ -19,6 +19,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -29,6 +30,8 @@ import lombok.NoArgsConstructor;
 @Table(name = "today_song")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TodaySong extends BaseEntity {
+
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -92,6 +95,10 @@ public class TodaySong extends BaseEntity {
 
     public boolean isActiveAt(Instant now) {
         return status == TodaySongStatus.ACTIVE && expiresAt.isAfter(now);
+    }
+
+    public static Instant registrationDayStart(Instant now) {
+        return now.atZone(SEOUL).toLocalDate().atStartOfDay(SEOUL).toInstant();
     }
 
     public void archive(Instant now) {
