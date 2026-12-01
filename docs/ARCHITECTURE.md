@@ -146,10 +146,6 @@ PLIMAP의 PIN 핵심 도메인을 담당합니다.
 
 회원이 곡과 기분을 공유하는 오늘의 곡을 담당합니다.
 
-`GET /api/v2/today-songs`는 `myTodaySong`, `canRegister`, `slots`를 반환합니다. 내 활성 곡이 없으면 `myTodaySong`은 `null`입니다. 활성 곡이 있거나 KST 기준 오늘 보관한 곡이 있으면 `canRegister`는 `false`입니다.
-
-`slots`는 홈 노출 및 상세 화면 스와이프 순서이며 회원당 하나씩 최대 9개입니다. `source`는 팔로잉 최신순 `FOLLOWING`, 공통 선호 장르 개수순 `GENRE_RECOMMENDATION`, 최근 등록순 `RECENT` 중 하나입니다. 장르 추천 동점은 무작위이며 추천 결과가 부족하거나 조회에 실패하면 최근 등록순으로 남은 자리를 채웁니다. `isFollowing`은 `FOLLOWING`에서만 `true`입니다.
-
 ## Domain Event and Notification
 
 `member`와 `pin` 도메인의 Command Service는 알림 도메인에 직접 의존하지 않고 Spring의 애플리케이션 이벤트를 발행합니다.

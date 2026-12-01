@@ -26,11 +26,6 @@ public interface TodaySongControllerDocsV2 {
             summary = "오늘의 곡 홈 슬롯 조회",
             description = """
                     내 활성 곡, 등록 가능 여부, 타인 슬롯 최대 9개를 조회합니다.
-                    활성 곡이 있거나 KST 기준 오늘 보관한 곡이 있으면 canRegister는 false입니다.
-                    slots는 화면 노출 및 상세 스와이프 순서입니다. 팔로잉 최신순(FOLLOWING)을 먼저 채우고,
-                    공통 선호 장르 개수 내림차순(GENRE_RECOMMENDATION), 최근 등록순(RECENT)으로 이어집니다.
-                    추천 점수 동점은 무작위이며, 추천 부족 또는 조회 실패 시 최근 등록순으로 채웁니다.
-                    isFollowing은 FOLLOWING 슬롯에서만 true입니다. 타인 후보가 없으면 빈 배열을 반환합니다.
                     """
     )
     @ApiResponses({
