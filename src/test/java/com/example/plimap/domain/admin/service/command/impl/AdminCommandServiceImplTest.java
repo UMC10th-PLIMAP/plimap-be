@@ -6,8 +6,8 @@ import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
-import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
@@ -16,9 +16,7 @@ import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.exception.ReportException;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
-import com.example.plimap.domain.track.service.command.PlaceTrackCommandService;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,16 +58,13 @@ class AdminCommandServiceImplTest {
     private MemberCommandService memberCommandService;
 
     @Mock
-    private NotificationCommandService notificationCommandService;
+    private MemberWithdrawalCommandService memberWithdrawalCommandService;
 
     @Mock
     private ReportCommandService reportCommandService;
 
     @Mock
     private ReportQueryService reportQueryService;
-
-    @Mock
-    private PlaceTrackCommandService placeTrackCommandService;
 
     @Mock
     private AuthQueryService authQueryService;
@@ -126,7 +121,7 @@ class AdminCommandServiceImplTest {
         verify(pinCommandService).penalizePin(PIN_ID);
         verify(reportCommandService, never()).markPinReportsReviewed(PIN_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.THREE_DAYS, ReportCategory.ABUSE_OR_HATE_SPEECH, null);
-        verifyNoInteractions(notificationCommandService, placeTrackCommandService);
+        verifyNoInteractions(memberWithdrawalCommandService);
     }
 
     @Test
@@ -142,8 +137,7 @@ class AdminCommandServiceImplTest {
     }
 
     @Test
-    void 핀_최종_제재로_4점에_도달하면_자동탈퇴_캐스케이드가_실행된다() {
-        Long likedPinId = 99L;
+    void 핀_최종_제재로_4점에_도달하면_자동_탈퇴한다() {
         Member owner = Member.builder().nickname("작성자").build();
         ReflectionTestUtils.setField(owner, "id", MEMBER_ID);
         Pin pin = Pin.builder().member(owner).build();
@@ -153,20 +147,13 @@ class AdminCommandServiceImplTest {
         when(pinQueryService.getActivePin(PIN_ID)).thenReturn(pin);
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null))
                 .thenReturn(true);
-        when(pinQueryService.findAllPinIdsByMemberId(MEMBER_ID)).thenReturn(List.of(PIN_ID));
-        when(pinQueryService.findPinIdsLikedByMember(MEMBER_ID)).thenReturn(List.of(likedPinId));
 
         adminCommandService.grantPinSanction(PIN_ID, REPORT_ID, SuspensionPeriod.FIVE_DAYS);
 
-        InOrder order = inOrder(notificationCommandService, reportCommandService, pinCommandService, placeTrackCommandService);
-        order.verify(notificationCommandService).deleteByMemberId(MEMBER_ID);
-        order.verify(reportCommandService).deleteReportsByPinIds(List.of(PIN_ID));
-        order.verify(reportCommandService).deleteReportsAgainstMember(MEMBER_ID);
-        order.verify(reportCommandService).deleteReportsByReporter(MEMBER_ID);
-        order.verify(pinCommandService).decreaseLikeCount(likedPinId);
-        order.verify(pinCommandService).hardDeleteLikesByMember(MEMBER_ID);
-        order.verify(pinCommandService).hardDeleteAllByMember(MEMBER_ID);
-        order.verify(placeTrackCommandService).hardDeleteLikesByMember(MEMBER_ID);
+        InOrder order = inOrder(pinCommandService, memberCommandService, memberWithdrawalCommandService);
+        order.verify(pinCommandService).penalizePin(PIN_ID);
+        order.verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null);
+        order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
     }
 
     @Test
@@ -180,30 +167,21 @@ class AdminCommandServiceImplTest {
         verify(memberCommandService).replacePenalizedNickname(MEMBER_ID, "참새");
         verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
-        verifyNoInteractions(notificationCommandService, placeTrackCommandService, pinCommandService);
+        verifyNoInteractions(memberWithdrawalCommandService, pinCommandService);
     }
 
     // 사유(category/detail) 정합성 검증은 AdminReqDTO.MemberSanctionDecision의 @AssertTrue로 이동됨
     // (ReportRequest.Create.isDetailValid()와 동일 패턴) — AdminControllerTest에서 검증한다.
 
     @Test
-    void 프로필_최종_제재를_영구로_선택하면_4점_미만이어도_즉시_탈퇴_캐스케이드가_실행된다() {
-        Long likedPinId = 99L;
+    void 프로필_최종_제재를_영구로_선택하면_4점_미만이어도_즉시_자동_탈퇴한다() {
         when(memberQueryService.pickAvailablePenaltyNickname()).thenReturn("참새");
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반"))
                 .thenReturn(true);
-        when(pinQueryService.findAllPinIdsByMemberId(MEMBER_ID)).thenReturn(List.of());
-        when(pinQueryService.findPinIdsLikedByMember(MEMBER_ID)).thenReturn(List.of(likedPinId));
 
         adminCommandService.grantMemberSanction(MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
 
-        verify(notificationCommandService).deleteByMemberId(MEMBER_ID);
-        verify(pinCommandService).decreaseLikeCount(likedPinId);
-        verify(pinCommandService).hardDeleteLikesByMember(MEMBER_ID);
-        verify(pinCommandService).hardDeleteAllByMember(MEMBER_ID);
-        verify(placeTrackCommandService).hardDeleteLikesByMember(MEMBER_ID);
-        verify(reportCommandService).deleteReportsAgainstMember(MEMBER_ID);
-        verify(reportCommandService).deleteReportsByReporter(MEMBER_ID);
+        verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
     }
 
     @Test
@@ -220,6 +198,6 @@ class AdminCommandServiceImplTest {
         verify(memberCommandService, never()).applySanction(any(), any(), any(), any());
         assertThat(result.nickname()).isEqualTo("참새");
         assertThat(result.email()).isEqualTo("a@example.com");
-        verifyNoInteractions(notificationCommandService, reportCommandService, placeTrackCommandService, pinCommandService);
+        verifyNoInteractions(memberWithdrawalCommandService, reportCommandService, pinCommandService);
     }
 }

@@ -106,6 +106,18 @@ public interface PinControllerDocs {
                             )
                     )),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "429",
+                    description = "오늘(KST) 이미 핀을 등록한 경우. 삭제한 핀도 횟수에 포함되며 매일 00:00(KST)에 초기화된다",
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(
+                                    name = "PIN_DAILY_LIMIT_EXCEEDED",
+                                    summary = "하루 1회 등록 제한",
+                                    value = PinSwaggerErrorExamples.PIN_DAILY_LIMIT_EXCEEDED
+                            )
+                    )),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "500",
                     description = "선택 곡 캐시 조회 기능을 사용할 수 없는 경우",
                     content = @Content(

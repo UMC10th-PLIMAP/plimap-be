@@ -583,6 +583,7 @@ CREATE TABLE pin
     is_feed_public BOOLEAN      NOT NULL DEFAULT TRUE,
     like_count     INTEGER      NOT NULL DEFAULT 0,
     report_count   INTEGER      NOT NULL DEFAULT 0,
+    registered_on  DATE,         -- 등록일(KST), 하루 1회 등록 제한 기준. 제한 도입 전 핀은 NULL
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at     TIMESTAMPTZ,
@@ -605,6 +606,10 @@ CREATE TABLE pin
 CREATE UNIQUE INDEX uk_pin_member_place_active
     ON pin (member_id, place_id)
     WHERE deleted_at IS NULL;
+
+-- 하루 1회 등록 제한. 삭제된 핀도 그날 등록으로 세므로 deleted_at 조건이 없다.
+CREATE UNIQUE INDEX uk_pin_member_registered_on
+    ON pin (member_id, registered_on);
 
 CREATE INDEX idx_pin_place_created
     ON pin (place_id, created_at DESC)
@@ -844,7 +849,7 @@ CREATE TABLE today_song
     archived_at     TIMESTAMPTZ,
     deleted_at      TIMESTAMPTZ,
     CONSTRAINT pk_today_song PRIMARY KEY (id),
-    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE,
     CONSTRAINT fk_today_song_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE RESTRICT,
     CONSTRAINT chk_today_song_itunes_track_id CHECK (itunes_track_id > 0),
     CONSTRAINT chk_today_song_clip_start CHECK (clip_start_ms >= 0),

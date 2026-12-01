@@ -160,18 +160,19 @@ public class Member extends SoftDeleteEntity {
         return status == MemberStatus.WITHDRAWN ? WITHDRAWN_NICKNAME_PREFIX : nickname;
     }
 
-    public void applySanction(SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
+    // 자동 탈퇴 대상이면 true를 반환한다. 탈퇴는 하드 삭제라 호출 측(MemberWithdrawalCommandService)이 처리한다.
+    public boolean applySanction(SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
         this.penaltyPoint += 1;
         this.lastPenaltyCategory = reasonCategory;
         this.lastPenaltyDetail = reasonDetail;
         this.lastPenaltyPeriod = period;
 
         if (period.isPermanent() || penaltyPoint >= AUTO_WITHDRAWAL_THRESHOLD) {
-            withdrawByPenalty();
-        } else {
-            this.status = MemberStatus.SUSPENDED;
-            this.suspendedUntil = Instant.now().plus(period.getDuration());
+            return true;
         }
+        this.status = MemberStatus.SUSPENDED;
+        this.suspendedUntil = Instant.now().plus(period.getDuration());
+        return false;
     }
 
     public void withdrawByPenalty() {
