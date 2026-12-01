@@ -146,30 +146,6 @@ PLIMAP의 PIN 핵심 도메인을 담당합니다.
 
 회원이 곡과 기분을 공유하는 오늘의 곡을 담당합니다.
 
-#### 기분 이모지 목록
-
-`GET /api/v2/today-songs/emojis`는 로그인 회원에게 `emojis`와 `recentEmojiIds`를 반환합니다.
-`emojis`는 `displayOrder` 오름차순이며 각 항목은 `emojiId`, `label`, `imageUrl`, `displayOrder`, `keywords`를 포함합니다. 앱은 `label`과 `keywords`로 검색하고 등록 요청의 `emojiId`에 선택한 ID를 사용합니다.
-`recentEmojiIds`는 해당 회원의 보관·만료 스토리를 포함한 등록 기록에서 삭제된 스토리를 제외한 뒤, 이모지별 가장 최근 등록 시각 순으로 최대 4개를 반환합니다. 기록이 없으면 빈 배열입니다. 별도 캐시 없이 조회합니다.
-
-기분 이모지 메타데이터와 등록 검증은 같은 `MoodEmoji` enum을 사용합니다. API ID, DB에 저장하는 enum 이름, 아래 표시 순서는 클라이언트와 기존 스토리의 호환성을 위해 유지합니다.
-`imageUrl`은 `https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.2/assets/72x72/`에 아래 파일명을 붙인 HTTPS URL입니다. [Twemoji 이미지](https://github.com/jdecked/twemoji)는 Twitter와 기여자가 제작했으며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 라이선스를 따릅니다.
-
-| 표시 순서 | ID | 라벨 | 이미지 파일명 | 검색 키워드 |
-| --- | --- | --- | --- | --- |
-| 1 | `sun` | 행복 | `2600.png` | 기쁨, 즐거움, 뿌듯 |
-| 2 | `butterfly` | 설렘 | `1f98b.png` | 두근두근, 기대, 사랑 |
-| 3 | `lightning` | 신남 | `26a1.png` | 흥겨움, 들뜸, 에너지 |
-| 4 | `fire` | 과몰입 | `1f525.png` | 몰입, 열정, 집중 |
-| 5 | `cloud` | 무난 | `2601.png` | 평범, 덤덤, 보통 |
-| 6 | `leaf` | 여유 | `1f343.png` | 편안, 평온, 힐링 |
-| 7 | `bubbles` | 몽글 | `1fae7.png` | 포근, 따뜻, 감동 |
-| 8 | `sleepy` | 나른 | `1f634.png` | 졸림, 피곤, 느긋 |
-| 9 | `rain` | 센치 | `1f327.png` | 감성, 울적, 쓸쓸 |
-| 10 | `moon` | 외로움 | `1f319.png` | 고독, 혼자, 쓸쓸 |
-| 11 | `sunset` | 그리움 | `1f307.png` | 추억, 보고 싶음, 아련 |
-| 12 | `storm` | 답답 | `1f329.png` | 스트레스, 짜증, 막막 |
-
 ## Domain Event and Notification
 
 `member`와 `pin` 도메인의 Command Service는 알림 도메인에 직접 의존하지 않고 Spring의 애플리케이션 이벤트를 발행합니다.
