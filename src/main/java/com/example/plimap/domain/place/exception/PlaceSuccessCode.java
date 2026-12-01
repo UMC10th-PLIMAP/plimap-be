@@ -58,6 +58,11 @@ public enum PlaceSuccessCode implements BaseSuccessCode {
             HttpStatus.OK,
             "PLACE_POPULAR_LIST_SUCCESS",
             "인기 장소 목록 조회에 성공했습니다."
+    ),
+    PLACE_HOT_LIST_SUCCESS(
+            HttpStatus.OK,
+            "PLACE_HOT_LIST_SUCCESS",
+            "내 주변 HOT한 장소 목록 조회에 성공했습니다."
     );
 
     private final HttpStatus status;
