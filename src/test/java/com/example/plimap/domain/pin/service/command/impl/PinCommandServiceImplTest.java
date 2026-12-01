@@ -27,6 +27,8 @@ import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.service.command.impl.TrackCommandServiceImpl;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import com.example.plimap.domain.pin.event.PinsDeletedEvent;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +37,7 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -46,6 +49,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatCode;
@@ -326,9 +330,15 @@ class PinCommandServiceImplTest {
         when(pinRepository.findByIdAndDeletedAtIsNull(1L))
                 .thenReturn(Optional.of(pin));
 
+        ReflectionTestUtils.setField(placeTrack, "id", 10L);
+
         pinCommandService.deletePin(member, 1L);
 
         assertThat(pin.getDeletedAt()).isNotNull();
+        // 신고·알림 정리 이벤트 → 곡 0건 정리. 장소는 남긴다.
+        InOrder order = inOrder(eventPublisher, trackCommandService);
+        order.verify(eventPublisher).publishEvent(new PinsDeletedEvent(List.of(1L)));
+        order.verify(trackCommandService).deletePlaceTracksWithoutPins(Set.of(10L));
     }
 
     @Test
@@ -355,10 +365,15 @@ class PinCommandServiceImplTest {
         when(pinRepository.findByIdAndDeletedAtIsNull(1L))
                 .thenReturn(Optional.of(pin));
 
+        ReflectionTestUtils.setField(placeTrack, "id", 10L);
+
         pinCommandService.penalizePin(1L);
 
         assertThat(pin.getDeletedAt()).isNotNull();
         assertThat(pin.getReportCount()).isEqualTo(0);
+        // 벌점 삭제도 직접 삭제와 같은 정리 흐름을 탄다.
+        verify(eventPublisher).publishEvent(new PinsDeletedEvent(List.of(1L)));
+        verify(trackCommandService).deletePlaceTracksWithoutPins(Set.of(10L));
     }
 
     @Test
@@ -377,9 +392,17 @@ class PinCommandServiceImplTest {
 
     @Test
     void 회원의_핀을_전부_하드삭제한다() {
+        when(pinRepository.findLocationsByMemberId(1L)).thenReturn(List.of(
+                new PinLocationRow(100L, 10L),
+                new PinLocationRow(101L, 11L)));
+
         pinCommandService.hardDeleteAllByMember(1L);
 
-        verify(pinRepository).deleteByMemberId(1L);
+        // 신고·알림(RESTRICT)을 먼저 정리한 뒤 핀을 하드 삭제하고, 곡 0건 정리를 한다. 장소는 남긴다.
+        InOrder order = inOrder(eventPublisher, pinRepository, trackCommandService);
+        order.verify(eventPublisher).publishEvent(new PinsDeletedEvent(List.of(100L, 101L)));
+        order.verify(pinRepository).deleteByMemberId(1L);
+        order.verify(trackCommandService).deletePlaceTracksWithoutPins(Set.of(10L, 11L));
     }
 
     @Test
