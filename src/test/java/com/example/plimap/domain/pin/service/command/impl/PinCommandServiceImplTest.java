@@ -36,6 +36,11 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import org.hibernate.exception.ConstraintViolationException;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
@@ -62,6 +67,10 @@ class PinCommandServiceImplTest {
 
     @InjectMocks
     private PinCommandServiceImpl pinCommandService;
+
+    // 2026-12-01 15:30 UTC = 2026-12-02 00:30 KST. 등록일은 KST 기준이어야 한다.
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-01T15:30:00Z"), ZoneOffset.UTC);
 
     @Mock
     TagQueryService tagQueryService;
@@ -212,12 +221,61 @@ class PinCommandServiceImplTest {
 
         assertThat(result.writerNickname())
                 .isEqualTo(member.getNickname());
-        verify(pinRepository).save(any(Pin.class));
+        ArgumentCaptor<Pin> pinCaptor = ArgumentCaptor.forClass(Pin.class);
+        verify(pinRepository).saveAndFlush(pinCaptor.capture());
+        assertThat(pinCaptor.getValue().getRegisteredOn()).isEqualTo(LocalDate.of(2026, 12, 2));
         verify(pinTagRepository).saveAll(anyList());
 
         ArgumentCaptor<PinCreatedEvent> eventCaptor = ArgumentCaptor.forClass(PinCreatedEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
         assertThat(eventCaptor.getValue().authorId()).isEqualTo(1L);
+    }
+
+    @Test
+    void 오늘_KST_기준으로_이미_등록한_핀이_있으면_등록할_수_없다() {
+        ReflectionTestUtils.setField(member, "id", 1L);
+        PinRequest.Create request = new PinRequest.Create(
+                37.5267894104045, 127.021265055462, 1L, 1L, 70000, "소개", List.of(), true);
+        // 삭제된 핀도 포함해 조회한다(삭제해도 그날 횟수는 돌아오지 않음).
+        when(pinRepository.existsByMember_IdAndRegisteredOn(1L, LocalDate.of(2026, 12, 2))).thenReturn(true);
+
+        assertThatThrownBy(() -> pinCommandService.createPin(member, request))
+                .isInstanceOf(PinException.class)
+                .hasMessage("핀은 하루에 1번만 등록할 수 있습니다.");
+
+        verify(placeQueryService, never()).getActivePlace(any());
+        verify(pinRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 동시_요청이_하루_제한_유니크에_걸리면_하루_제한_예외로_변환한다() {
+        stubCreatePinUntilSave();
+        when(pinRepository.saveAndFlush(any(Pin.class))).thenThrow(new DataIntegrityViolationException("dup",
+                new ConstraintViolationException("dup", null, "uk_pin_member_registered_on")));
+
+        assertThatThrownBy(() -> pinCommandService.createPin(member, createRequest()))
+                .isInstanceOf(PinException.class)
+                .hasMessage("핀은 하루에 1번만 등록할 수 있습니다.");
+    }
+
+    @Test
+    void 다른_제약_위반은_그대로_던진다() {
+        stubCreatePinUntilSave();
+        DataIntegrityViolationException other = new DataIntegrityViolationException("dup",
+                new ConstraintViolationException("dup", null, "uk_pin_member_place_active"));
+        when(pinRepository.saveAndFlush(any(Pin.class))).thenThrow(other);
+
+        assertThatThrownBy(() -> pinCommandService.createPin(member, createRequest())).isSameAs(other);
+    }
+
+    private void stubCreatePinUntilSave() {
+        ReflectionTestUtils.setField(member, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+    }
+
+    private PinRequest.Create createRequest() {
+        return new PinRequest.Create(37.5267894104045, 127.021265055462, 1L, 1L, 70000, "소개", List.of(), true);
     }
 
     @Test

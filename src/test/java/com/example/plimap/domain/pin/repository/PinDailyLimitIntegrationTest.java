@@ -1,0 +1,107 @@
+package com.example.plimap.domain.pin.repository;
+
+import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.pin.entity.Pin;
+import com.example.plimap.domain.place.entity.Place;
+import com.example.plimap.domain.track.entity.PlaceTrack;
+import com.example.plimap.domain.track.entity.Track;
+import com.example.plimap.support.PostgisContainerConfiguration;
+import com.example.plimap.support.RedisContainerConfiguration;
+import jakarta.persistence.EntityManager;
+import java.time.LocalDate;
+import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.Test;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.PrecisionModel;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * 하루 1회 핀 등록 제한(정책 2-4)의 DB 기준을 검증한다: 삭제된 핀도 등록 기록으로 세고,
+ * 같은 날 두 번째 등록은 uk_pin_member_registered_on에 걸린다(PinCommandServiceImpl이 이 이름으로 예외를 변환한다).
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import({PostgisContainerConfiguration.class, RedisContainerConfiguration.class})
+@Transactional
+class PinDailyLimitIntegrationTest {
+
+    private static final GeometryFactory GEOMETRY = new GeometryFactory(new PrecisionModel(), 4326);
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 2);
+
+    @Autowired
+    private PinRepository pinRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    private int seq = 0;
+
+    @Test
+    void 삭제된_핀도_그날_등록_기록으로_센다() {
+        Member member = saveMember();
+        Pin pin = savePin(member, TODAY);
+        pin.delete();
+        entityManager.flush();
+
+        assertThat(pinRepository.existsByMember_IdAndRegisteredOn(member.getId(), TODAY)).isTrue();
+        assertThat(pinRepository.existsByMember_IdAndRegisteredOn(member.getId(), TODAY.plusDays(1))).isFalse();
+    }
+
+    @Test
+    void 같은_날_두_번째_핀은_유니크_제약에_걸린다() {
+        Member member = saveMember();
+        savePin(member, TODAY);
+
+        assertThatThrownBy(() -> savePin(member, TODAY))
+                .isInstanceOfSatisfying(DataIntegrityViolationException.class, e ->
+                        assertThat(e.getCause()).isInstanceOfSatisfying(ConstraintViolationException.class, cause ->
+                                assertThat(cause.getConstraintName()).isEqualTo("uk_pin_member_registered_on")));
+    }
+
+    @Test
+    void 제한_도입_전_핀은_등록일이_없어_하루_여러_건이어도_충돌하지_않는다() {
+        Member member = saveMember();
+        savePin(member, null);
+        savePin(member, null);
+
+        assertThat(pinRepository.existsByMember_IdAndRegisteredOn(member.getId(), TODAY)).isFalse();
+    }
+
+    private Member saveMember() {
+        Member member = Member.builder().nickname("하루한번" + (seq++)).name("이름").build();
+        entityManager.persist(member);
+        return member;
+    }
+
+    // 회원·장소당 활성 핀 1개 제약(uk_pin_member_place_active)을 피하려고 핀마다 장소를 새로 만든다.
+    private Pin savePin(Member author, LocalDate registeredOn) {
+        Place place = Place.createMapSelection("테스트 장소", "서울특별시 테스트구", null,
+                GEOMETRY.createPoint(new Coordinate(127.0, 37.0)));
+        Track track = Track.create("YOUTUBE", "pin-daily-limit-" + (seq++), "테스트 곡", "테스트 가수",
+                null, null, null, null);
+        PlaceTrack placeTrack = PlaceTrack.create(place, track);
+        Pin pin = Pin.builder()
+                .member(author)
+                .place(place)
+                .placeTrack(placeTrack)
+                .clipStartMs(0)
+                .introduction("테스트 PIN")
+                .isFeedPublic(true)
+                .build();
+        ReflectionTestUtils.setField(pin, "registeredOn", registeredOn);
+        entityManager.persist(place);
+        entityManager.persist(track);
+        entityManager.persist(placeTrack);
+        return pinRepository.saveAndFlush(pin);
+    }
+}

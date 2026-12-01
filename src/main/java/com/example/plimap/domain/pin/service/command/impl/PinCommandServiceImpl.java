@@ -28,10 +28,15 @@ import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -42,6 +47,9 @@ import java.util.stream.Collectors;
 @Transactional
 @RequiredArgsConstructor
 public class PinCommandServiceImpl implements PinCommandService {
+
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final String DAILY_LIMIT_CONSTRAINT = "uk_pin_member_registered_on";
 
     private final PlaceQueryService placeQueryService;
     private final TrackCommandService trackCommandService;
@@ -54,9 +62,16 @@ public class PinCommandServiceImpl implements PinCommandService {
     private final ProfileImageStorage profileImageStorage;
     private final PlaceAccessTokenRepository placeAccessTokenRepository;
     private final PinQueryRepository pinQueryRepository;
+    private final Clock clock;
 
     @Override
     public PinResponse.Summary createPin(Member currentMember, PinRequest.Create request) {
+
+        // 하루 1회 등록 제한(정책 2-4). 동시 요청은 uk_pin_member_registered_on이 최종으로 막는다.
+        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
+        if (pinRepository.existsByMember_IdAndRegisteredOn(currentMember.getId(), today)) {
+            throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED);
+        }
 
         // 장소 조회
         Place place = placeQueryService.getActivePlace(request.placeId());
@@ -68,9 +83,16 @@ public class PinCommandServiceImpl implements PinCommandService {
         PlaceTrack placeTrack = trackCommandService.getOrCreatePlaceTrack(place, TrackCommand.Create.builder().itunesTrackId(request.itunesTrackId()).build());
 
         // 핀 등록
-        Pin pin = Pin.create(currentMember, place, placeTrack, request);
+        Pin pin = Pin.create(currentMember, place, placeTrack, request, today);
         validatePinExistsByMemberAndPlace(currentMember, place);
-        pinRepository.save(pin);
+        try {
+            pinRepository.saveAndFlush(pin);
+        } catch (DataIntegrityViolationException e) {
+            if (isDailyLimitViolation(e)) {
+                throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED, e);
+            }
+            throw e;
+        }
 
         // 핀 태그 등록
         List<PinTag> pinTags = toPinTags(request.tags(), pin);
@@ -98,6 +120,11 @@ public class PinCommandServiceImpl implements PinCommandService {
             pinTags.add(pinTag);
         }
         return pinTags;
+    }
+
+    private static boolean isDailyLimitViolation(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+                && DAILY_LIMIT_CONSTRAINT.equals(violation.getConstraintName());
     }
 
     private void validatePinExistsByMemberAndPlace(Member member, Place place) {
