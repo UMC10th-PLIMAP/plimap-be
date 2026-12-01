@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.repository;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.track.entity.PlaceTrack;
@@ -8,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,8 +17,17 @@ public interface PinRepository extends JpaRepository<Pin, Long> {
     Boolean existsByMemberAndPlaceAndDeletedAtIsNull(Member member, Place place);
     Optional<Pin> findByIdAndDeletedAtIsNull(Long id);
 
+    // 삭제된 핀도 등록 기록으로 센다(정책 2-4: 삭제해도 그날 등록 횟수는 돌아오지 않음).
+    boolean existsByMember_IdAndRegisteredOn(Long memberId, LocalDate registeredOn);
+
     @Query("select p.id from Pin p where p.member.id = :memberId")
     List<Long> findIdsByMemberId(Long memberId);
+
+    @Query("""
+            select new com.example.plimap.domain.pin.dto.PinLocationRow(p.id, p.placeTrack.id)
+            from Pin p where p.member.id = :memberId
+            """)
+    List<PinLocationRow> findLocationsByMemberId(Long memberId);
 
     @Modifying
     @Query("delete from Pin p where p.member.id = :memberId")

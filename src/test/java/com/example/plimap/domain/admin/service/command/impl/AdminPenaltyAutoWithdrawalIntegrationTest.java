@@ -6,6 +6,12 @@ import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
+import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.member.entity.MemberFollow;
+import com.example.plimap.domain.member.entity.MemberFollowId;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
+import com.example.plimap.domain.member.repository.MemberFollowRepository;
+import com.example.plimap.domain.track.entity.PlaceTrackLike;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
@@ -39,9 +45,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * report.reported_pin_id / notification.pin_id는 ON DELETE RESTRICT라, 벌점 4점 도달로
- * 핀을 하드삭제할 때 그 핀을 참조하는 row를 먼저 지우지 않으면 DB 제약 위반이 난다.
- * 이 순서를 실제 DB로 검증한다(mock 기반 단위 테스트로는 잡히지 않는 지점).
+ * 벌점 자동 탈퇴의 하드 삭제(정책 2-2)를 실제 DB로 검증한다. 신고·알림·핀은 member/pin을 ON DELETE RESTRICT로
+ * 참조하므로 삭제 순서가 틀리면 제약 위반이 난다(mock 기반 단위 테스트로는 잡히지 않는 지점).
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -71,7 +76,18 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
     private SocialAccountRepository socialAccountRepository;
 
     @Autowired
+    private MemberFollowRepository memberFollowRepository;
+
+    @Autowired
+    private MemberBlockRepository memberBlockRepository;
+
+    @Autowired
+    private AuthQueryService authQueryService;
+
+    @Autowired
     private EntityManager entityManager;
+
+    private int trackSeq = 0;
 
     @Test
     void 벌점_4점_도달시_연관_신고_알림을_먼저_지우고_핀을_하드삭제한다() {
@@ -79,7 +95,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         Member owner = saveMember("작성자");
         ReflectionTestUtils.setField(owner, "penaltyPoint", 3);
         ReflectionTestUtils.setField(owner, "status", MemberStatus.SUSPENDED);
-        entityManager.persist(SocialAccount.create(owner, AuthProvider.KAKAO, "kakao-subject", "owner@test.com"));
+        entityManager.persist(SocialAccount.create(owner, AuthProvider.KAKAO, "admin-penalty-kakao-subject", "owner@test.com"));
 
         Member reporter = saveMember("신고자");
         Member thirdParty = saveMember("제3자");
@@ -114,14 +130,11 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         assertThat(reportRepository.existsByReporter_IdAndReportedMember_Id(ownerId, thirdPartyId)).isFalse();
         assertThat(notificationRepository.findById(followNotificationId)).isEmpty();
 
-        Member withdrawn = memberRepository.findById(ownerId).orElseThrow();
-        assertThat(withdrawn.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(withdrawn.getPenaltyPoint()).isEqualTo(4);
-        assertThat(withdrawn.isDeleted()).isTrue();
-
-        // SocialAccount는 재가입 영구 차단의 근거라 유지되어야 한다.
-        assertThat(socialAccountRepository.findByProviderAndProviderSubject(AuthProvider.KAKAO, "kakao-subject"))
-                .isPresent();
+        // 회원 행과 소셜 계정은 하드 삭제되고, 재가입 제한 기록만 남는다(정책 2-2, 2-3).
+        assertThat(memberRepository.findById(ownerId)).isEmpty();
+        assertThat(socialAccountRepository.findByProviderAndProviderSubject(AuthProvider.KAKAO, "admin-penalty-kakao-subject"))
+                .isEmpty();
+        assertThat(authQueryService.findRejoinAvailableAt(AuthProvider.KAKAO, "admin-penalty-kakao-subject")).isPresent();
     }
 
     @Test
@@ -183,6 +196,44 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         assertThat(reloadedPin.getLikeCount()).isEqualTo(4);
     }
 
+    @Test
+    void 탈퇴하면_팔로우_차단_곡_좋아요를_지우고_다른_회원의_곡_좋아요수를_보정하며_빈_곡을_정리한다() {
+        // given
+        Member withdrawing = saveMember("탈퇴예정");
+        ReflectionTestUtils.setField(withdrawing, "penaltyPoint", 3);
+        ReflectionTestUtils.setField(withdrawing, "status", MemberStatus.SUSPENDED);
+        Member other = saveMember("다른회원");
+        Pin myPin = savePin(withdrawing);
+        Pin otherPin = savePin(other);
+        ReflectionTestUtils.setField(otherPin.getPlaceTrack(), "likeCount", 3);
+        entityManager.persist(PlaceTrackLike.create(otherPin.getPlaceTrack(), withdrawing.getId()));
+        entityManager.persist(MemberFollow.create(withdrawing, other));
+        entityManager.persist(MemberFollow.create(other, withdrawing));
+        entityManager.flush();
+        memberBlockRepository.insertIfAbsent(other.getId(), withdrawing.getId(), "MANUAL");
+        entityManager.clear();
+
+        Long withdrawingId = withdrawing.getId();
+        Long otherId = other.getId();
+
+        // when
+        adminCommandService.grantMemberSanction(withdrawingId, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
+        entityManager.flush();
+        entityManager.clear();
+
+        // then
+        assertThat(memberRepository.findById(withdrawingId)).isEmpty();
+        assertThat(memberFollowRepository.existsById(new MemberFollowId(withdrawingId, otherId))).isFalse();
+        assertThat(memberFollowRepository.existsById(new MemberFollowId(otherId, withdrawingId))).isFalse();
+        assertThat(memberBlockRepository.existsBetween(otherId, withdrawingId)).isFalse();
+        // 다른 회원의 곡에 누른 좋아요 수는 3에서 2로 보정된다.
+        assertThat(entityManager.find(PlaceTrack.class, otherPin.getPlaceTrack().getId()).getLikeCount()).isEqualTo(2);
+        // 내 핀만 있던 곡은 행까지 지워져 재등록 시 복원되지 않고, 다른 회원의 핀은 그대로 남는다.
+        assertThat(pinRepository.findById(myPin.getId())).isEmpty();
+        assertThat(entityManager.find(PlaceTrack.class, myPin.getPlaceTrack().getId())).isNull();
+        assertThat(pinRepository.findById(otherPin.getId())).isPresent();
+    }
+
     private Member saveMember(String nickname) {
         Member member = Member.builder()
                 .nickname(nickname)
@@ -203,7 +254,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         );
         Track track = Track.create(
                 "YOUTUBE",
-                "admin-penalty-test-track",
+                "admin-penalty-test-track-" + (trackSeq++),
                 "테스트 곡",
                 "테스트 가수",
                 null,

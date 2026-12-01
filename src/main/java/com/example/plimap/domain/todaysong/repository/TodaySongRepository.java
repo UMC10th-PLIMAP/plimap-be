@@ -18,6 +18,11 @@ public interface TodaySongRepository extends JpaRepository<TodaySong, Long> {
             Long memberId, TodaySongStatus status, Instant dayStart
     );
 
+    @EntityGraph(attributePaths = "track")
+    Optional<TodaySong> findFirstByMember_IdAndStatusAndExpiresAtAfterOrderByCreatedAtDescIdDesc(
+            Long memberId, TodaySongStatus status, Instant now
+    );
+
     @EntityGraph(attributePaths = {"member", "track"})
     @Query("""
             select song from TodaySong song

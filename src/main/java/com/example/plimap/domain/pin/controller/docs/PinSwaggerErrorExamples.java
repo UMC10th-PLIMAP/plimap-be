@@ -17,6 +17,9 @@ final class PinSwaggerErrorExamples {
                     + JSON_MESSAGE_SEPARATOR
                     + "사용자가 장소 반경이 500m 이상에 있어 PIN을 등록할 수 없습니다."
                     + JSON_SUFFIX;
+    static final String PIN_DAILY_LIMIT_EXCEEDED =
+            JSON_PREFIX + "PIN_DAILY_LIMIT_EXCEEDED"
+                    + JSON_MESSAGE_SEPARATOR + "핀은 하루에 1번만 등록할 수 있습니다." + JSON_SUFFIX;
     static final String MEMBER_PIN_ALREADY_EXISTS =
             JSON_PREFIX + "PIN_MEMBER_PIN_ALREADY_EXISTS"
                     + JSON_MESSAGE_SEPARATOR + "이미 해당 장소에 등록한 핀이 있습니다." + JSON_SUFFIX;

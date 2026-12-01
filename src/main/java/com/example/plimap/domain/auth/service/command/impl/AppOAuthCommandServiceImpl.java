@@ -11,6 +11,7 @@ import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.exception.AuthErrorCode;
 import com.example.plimap.domain.auth.exception.AuthException;
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.auth.service.command.AppOAuthCommandService;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.member.entity.Member;
@@ -87,6 +88,8 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
             member = customOAuthService.resolveMember(request.provider(), dto);
         } catch (SanctionedMemberAuthenticationException exception) {
             return AuthResponse.AppLogin.sanctioned(exception);
+        } catch (WithdrawnMemberAuthenticationException exception) {
+            return AuthResponse.AppLogin.rejoinBanned(exception);
         }
 
         // 탈퇴 시 애플/구글 연결을 끊을 수 있도록 refresh token을 받아 둔다(카카오는 어드민 키로 끊어 불필요).

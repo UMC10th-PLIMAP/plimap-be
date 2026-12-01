@@ -2,6 +2,7 @@ package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.pin.converter.PinConverter;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -10,6 +11,7 @@ import com.example.plimap.domain.pin.entity.PinTag;
 import com.example.plimap.domain.pin.entity.Tag;
 import com.example.plimap.domain.pin.event.PinCreatedEvent;
 import com.example.plimap.domain.pin.event.PinLikedEvent;
+import com.example.plimap.domain.pin.event.PinsDeletedEvent;
 import com.example.plimap.domain.pin.exception.*;
 import com.example.plimap.domain.pin.repository.PinLikeRepository;
 import com.example.plimap.domain.pin.repository.PinRepository;
@@ -17,6 +19,7 @@ import com.example.plimap.domain.pin.repository.PinTagRepository;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
+import com.example.plimap.domain.pin.util.PinRegistrationDay;
 import com.example.plimap.domain.pin.service.query.TagQueryService;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
@@ -26,19 +29,26 @@ import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
 @RequiredArgsConstructor
 public class PinCommandServiceImpl implements PinCommandService {
+
+    private static final String DAILY_LIMIT_CONSTRAINT = "uk_pin_member_registered_on";
 
     private final PlaceQueryService placeQueryService;
     private final TrackCommandService trackCommandService;
@@ -51,9 +61,16 @@ public class PinCommandServiceImpl implements PinCommandService {
     private final ProfileImageStorage profileImageStorage;
     private final PlaceAccessTokenRepository placeAccessTokenRepository;
     private final PinQueryRepository pinQueryRepository;
+    private final Clock clock;
 
     @Override
     public PinResponse.Summary createPin(Member currentMember, PinRequest.Create request) {
+
+        // 하루 1회 등록 제한(정책 2-4). 동시 요청은 uk_pin_member_registered_on이 최종으로 막는다.
+        LocalDate today = PinRegistrationDay.today(clock);
+        if (pinRepository.existsByMember_IdAndRegisteredOn(currentMember.getId(), today)) {
+            throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED);
+        }
 
         // 장소 조회
         Place place = placeQueryService.getActivePlace(request.placeId());
@@ -65,9 +82,16 @@ public class PinCommandServiceImpl implements PinCommandService {
         PlaceTrack placeTrack = trackCommandService.getOrCreatePlaceTrack(place, TrackCommand.Create.builder().itunesTrackId(request.itunesTrackId()).build());
 
         // 핀 등록
-        Pin pin = Pin.create(currentMember, place, placeTrack, request);
+        Pin pin = Pin.create(currentMember, place, placeTrack, request, today);
         validatePinExistsByMemberAndPlace(currentMember, place);
-        pinRepository.save(pin);
+        try {
+            pinRepository.saveAndFlush(pin);
+        } catch (DataIntegrityViolationException e) {
+            if (isDailyLimitViolation(e)) {
+                throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED, e);
+            }
+            throw e;
+        }
 
         // 핀 태그 등록
         List<PinTag> pinTags = toPinTags(request.tags(), pin);
@@ -95,6 +119,11 @@ public class PinCommandServiceImpl implements PinCommandService {
             pinTags.add(pinTag);
         }
         return pinTags;
+    }
+
+    private static boolean isDailyLimitViolation(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+                && DAILY_LIMIT_CONSTRAINT.equals(violation.getConstraintName());
     }
 
     private void validatePinExistsByMemberAndPlace(Member member, Place place) {
@@ -133,7 +162,9 @@ public class PinCommandServiceImpl implements PinCommandService {
     public void deletePin(Member currentMember, Long pinId) {
         Pin pin = getPin(pinId);
         validateMemberAuthorization(currentMember.getId(), pin.getMember().getId());
+        eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.delete();
+        deleteEmptyPlaceTracks(List.of(locationOf(pin)));
     }
 
     @Override
@@ -198,7 +229,10 @@ public class PinCommandServiceImpl implements PinCommandService {
     @Override
     public void penalizePin(Long pinId) {
         Pin pin = getPin(pinId);
+        // 벌점 삭제도 직접 삭제와 같은 흐름이다(정책 1-6): 신고·알림 정리 → 핀 삭제 → 곡 0건 정리
+        eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.penalize();
+        deleteEmptyPlaceTracks(List.of(locationOf(pin)));
     }
 
     @Override
@@ -209,7 +243,22 @@ public class PinCommandServiceImpl implements PinCommandService {
 
     @Override
     public void hardDeleteAllByMember(Long memberId) {
+        List<PinLocationRow> locations = pinRepository.findLocationsByMemberId(memberId);
+        // 신고·알림은 pin을 ON DELETE RESTRICT로 참조하므로 하드 삭제 전에 정리한다.
+        eventPublisher.publishEvent(new PinsDeletedEvent(locations.stream().map(PinLocationRow::pinId).toList()));
         pinRepository.deleteByMemberId(memberId);
+        deleteEmptyPlaceTracks(locations);
+    }
+
+    // 핀 삭제 후 남은 핀이 0건인 곡을 장소에서 삭제한다(정책 2-5).
+    // 장소는 남긴다(정책 2-5): 북마크·검색 기록이 참조하고, 지도 마커는 보이는 핀 기준이라 이미 사라진다.
+    private void deleteEmptyPlaceTracks(List<PinLocationRow> locations) {
+        trackCommandService.deletePlaceTracksWithoutPins(
+                locations.stream().map(PinLocationRow::placeTrackId).collect(Collectors.toSet()));
+    }
+
+    private static PinLocationRow locationOf(Pin pin) {
+        return new PinLocationRow(pin.getId(), pin.getPlaceTrack().getId());
     }
 
     @Override

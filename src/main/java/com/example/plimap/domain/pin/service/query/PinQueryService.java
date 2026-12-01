@@ -64,6 +64,9 @@ public interface PinQueryService {
 
     long countPinsByMemberId(Long memberId);
 
+    // 오늘(KST) 핀을 등록했는지. 삭제된 핀도 포함한다(정책 2-4).
+    boolean hasRegisteredPinToday(Long memberId);
+
     Page<ReportedPinInfo> findReportedPins(PinReportFilter filter, Pageable pageable);
 
     boolean hasValidFeedToken(String token, Long memberId, Long placeId);

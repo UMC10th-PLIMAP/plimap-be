@@ -1,6 +1,5 @@
 package com.example.plimap.domain.member.service.command.impl;
 
-import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
@@ -11,7 +10,6 @@ import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
-import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
@@ -53,7 +51,6 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     private final ApplicationEventPublisher eventPublisher;
     private final ProfileImageStorage profileImageStorage;
     private final ProfileImageObjectKeyGenerator profileImageObjectKeyGenerator;
-    private final SocialAccountCommandService socialAccountCommandService;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -358,69 +355,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     @Transactional
-    public void withdraw(Long memberId, String reauthCode) {
-        Member member = memberQueryService.getActiveMember(memberId);
-        String oldProfileImageKey = member.getProfileImageObjectKey();
-
-        member.withdrawVoluntarily();
-        memberFollowRepository.deleteByIdFollowerId(memberId);
-        memberFollowRepository.deleteByIdFollowingId(memberId);
-        memberBlockRepository.deleteAllByMemberId(memberId);
-
-        try {
-            memberRepository.saveAndFlush(member);
-        } catch (DataIntegrityViolationException e) {
-            // 마스킹 닉네임("플리맵사용자{id}")이 다른 활성 회원이 실제로 사용 중인 닉네임과
-            // 우연히 겹치는 경우 DB의 대소문자 무시 유니크 인덱스(uk_member_nickname_ci)에서 걸러진다.
-            throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
-        }
-
-        // DB 검증(닉네임 충돌)을 통과한 뒤 같은 트랜잭션 안에서 소셜 연결을 끊는다. 애플/구글을 끊지 못하면
-        // 재로그인 요청 예외로 탈퇴 전체가 롤백되고, revoke 이후 닉네임 충돌로 롤백되는 경우는 생기지 않는다.
-        socialAccountCommandService.unlink(memberId, reauthCode);
-        socialAccountCommandService.deleteByMemberId(memberId);
-
-        // 탈퇴 트랜잭션 커밋 전에 스토리지 객체를 지우면, 커밋 실패(롤백) 시 DB는 여전히
-        // oldProfileImageKey를 가리키는데 실제 객체는 이미 삭제된 상태가 된다. 실제 삭제는
-        // MemberEventListener가 이 트랜잭션이 커밋된 뒤에만 수행한다.
-        eventPublisher.publishEvent(new MemberWithdrawnEvent(memberId, oldProfileImageKey));
-    }
-
-    @Override
-    @Transactional
     public boolean applySanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
         // PESSIMISTIC_WRITE로 조회해 동시에 들어온 벌점 부여 요청이 서로의 증가분을
         // 덮어쓰지 않도록 직렬화한다(같은 회원에 대한 두 번째 요청은 첫 번째가 커밋될 때까지 대기).
         Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        String oldProfileImageKey = member.getProfileImageObjectKey();
-
-        member.applySanction(period, reasonCategory, reasonDetail);
-
-        if (member.getStatus() != MemberStatus.WITHDRAWN) {
-            memberRepository.save(member);
-            return false;
-        }
-
-        memberFollowRepository.deleteByIdFollowerId(memberId);
-        memberFollowRepository.deleteByIdFollowingId(memberId);
-        memberBlockRepository.deleteAllByMemberId(memberId);
-        // 재가입 차단용 SocialAccount는 남기되 provider 연결은 끊는다. 실패해도 자동 탈퇴는 진행한다.
-        socialAccountCommandService.unlinkQuietly(memberId);
-
-        try {
-            memberRepository.saveAndFlush(member);
-        } catch (DataIntegrityViolationException e) {
-            // 마스킹 닉네임("플리맵사용자{id}")이 다른 활성 회원이 실제로 사용 중인 닉네임과
-            // 우연히 겹치는 경우 DB의 대소문자 무시 유니크 인덱스(uk_member_nickname_ci)에서 걸러진다.
-            throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
-        }
-
-        // 탈퇴 트랜잭션 커밋 전에 스토리지 객체를 지우면, 커밋 실패(롤백) 시 DB는 여전히
-        // oldProfileImageKey를 가리키는데 실제 객체는 이미 삭제된 상태가 된다. 실제 삭제는
-        // MemberEventListener가 이 트랜잭션이 커밋된 뒤에만 수행한다.
-        eventPublisher.publishEvent(new MemberWithdrawnEvent(memberId, oldProfileImageKey));
-        return true;
+        boolean withdrawalRequired = member.applySanction(period, reasonCategory, reasonDetail);
+        memberRepository.save(member);
+        return withdrawalRequired;
     }
 
     @Override

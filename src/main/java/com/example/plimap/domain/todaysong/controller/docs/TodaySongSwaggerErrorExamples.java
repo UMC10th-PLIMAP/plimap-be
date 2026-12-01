@@ -58,6 +58,14 @@ final class TodaySongSwaggerErrorExamples {
             JSON_PREFIX + "MEMBER_NOT_FOUND"
                     + JSON_MESSAGE_SEPARATOR + "존재하지 않는 사용자입니다." + JSON_SUFFIX;
 
+    static final String MEMBER_SUSPENDED =
+            JSON_PREFIX + "MEMBER_SUSPENDED"
+                    + JSON_MESSAGE_SEPARATOR + "관리자에 의해 2026-12-01 18:00까지 정지된 계정입니다." + JSON_SUFFIX;
+
+    static final String MEMBER_WITHDRAWN =
+            JSON_PREFIX + "MEMBER_WITHDRAWN"
+                    + JSON_MESSAGE_SEPARATOR + "탈퇴한 계정입니다." + JSON_SUFFIX;
+
     private TodaySongSwaggerErrorExamples() {
     }
 }

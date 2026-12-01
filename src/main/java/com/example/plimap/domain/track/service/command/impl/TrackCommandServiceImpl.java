@@ -18,7 +18,10 @@ import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +34,31 @@ public class TrackCommandServiceImpl implements TrackCommandService {
     private final ObjectProvider<SelectedTrackCacheReader> selectedTrackCacheReaderProvider;
     private final AlbumImageUrlResolver albumImageUrlResolver;
     private final AuditingHandler auditingHandler;
+
+    @Override
+    @Transactional
+    public void deletePlaceTracksWithoutPins(Collection<Long> placeTrackIds) {
+        if (placeTrackIds.isEmpty()) {
+            return;
+        }
+        // 곡 행을 ID 순으로 먼저 잠근 뒤 남은 핀을 센다. 동시에 같은 곡에 핀을 등록하는 요청(곡 행 잠금)과 직렬화되어,
+        // 잠금을 얻은 뒤의 새 쿼리가 그 사이 커밋된 핀을 본다. 잠그지 않으면 새 핀이 있는데 곡이 삭제될 수 있다.
+        placeTrackRepository.findAllByIdInAndDeletedAtIsNullOrderByIdAsc(placeTrackIds);
+        List<PlaceTrack> emptyPlaceTracks = placeTrackRepository.findActiveWithoutActivePins(placeTrackIds);
+        if (emptyPlaceTracks.isEmpty()) {
+            return;
+        }
+        // 탈퇴로 핀까지 하드 삭제된 곡은 행도 지운다(정책 2-2). 소프트 삭제로 남기면 같은 곡 재등록 시 옛 좋아요와 함께 복원된다.
+        // 삭제된 핀이 남은 곡은 pin FK가 CASCADE라 하드 삭제하면 그 핀까지 지워지므로 소프트 삭제한다.
+        Set<Long> unreferencedIds = Set.copyOf(placeTrackRepository.findIdsWithoutAnyPin(placeTrackIds));
+        emptyPlaceTracks.forEach(placeTrack -> {
+            if (unreferencedIds.contains(placeTrack.getId())) {
+                placeTrackRepository.delete(placeTrack);
+            } else {
+                placeTrack.delete();
+            }
+        });
+    }
 
     @Override
     @Transactional

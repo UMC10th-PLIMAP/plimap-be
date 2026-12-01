@@ -6,7 +6,7 @@
 
 ---
 
-## 테이블 목록 (19개)
+## 테이블 목록 (20개)
 
 | 도메인 | 테이블 | 설명 |
 |---|---|---|
@@ -14,6 +14,7 @@
 |  | member_follow | 회원 간 팔로우 관계 |
 |  | member_block | 회원 간 차단 관계(직접 차단·신고 시 자동 차단), 차단 시 양방향 숨김 |
 |  | social_account | 카카오, 구글, 애플 소셜 계정, 탈퇴 시 연결 끊기용 애플/구글 refresh token(암호화) |
+|  | withdrawn_ban | 탈퇴 후 14일 재가입 제한 기록(HMAC 처리한 소셜 식별값만 저장, 회원과 연결 없음) |
 |  | terms | 이용약관 및 개인정보 처리방침 버전 |
 |  | member_terms_agreement | 회원별 약관 동의 이력 |
 | **place** | place | 장소 검색·주소 검색 또는 지도에서 선택한 장소와 PostGIS 위치 |
@@ -282,6 +283,20 @@ CREATE TABLE social_account
 
 CREATE INDEX idx_social_account_member
     ON social_account (member_id);
+
+CREATE TABLE withdrawn_ban
+(
+    provider     VARCHAR(20) NOT NULL,
+    subject_hash VARCHAR(64) NOT NULL,  -- HMAC-SHA256(provider:providerSubject)
+    reason       VARCHAR(20) NOT NULL,  -- VOLUNTARY / PENALTY (운영 통계용)
+    banned_at    TIMESTAMPTZ NOT NULL,
+    expires_at   TIMESTAMPTZ NOT NULL,  -- banned_at + 14일
+    CONSTRAINT pk_withdrawn_ban PRIMARY KEY (provider, subject_hash),
+    CONSTRAINT chk_withdrawn_ban_provider CHECK (provider IN ('KAKAO', 'GOOGLE', 'APPLE')),
+    CONSTRAINT chk_withdrawn_ban_reason CHECK (reason IN ('VOLUNTARY', 'PENALTY'))
+);
+
+CREATE INDEX idx_withdrawn_ban_expires_at ON withdrawn_ban (expires_at);
 
 CREATE TABLE terms
 (
@@ -568,6 +583,7 @@ CREATE TABLE pin
     is_feed_public BOOLEAN      NOT NULL DEFAULT TRUE,
     like_count     INTEGER      NOT NULL DEFAULT 0,
     report_count   INTEGER      NOT NULL DEFAULT 0,
+    registered_on  DATE,         -- 등록일(KST), 하루 1회 등록 제한 기준. 제한 도입 전 핀은 NULL
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at     TIMESTAMPTZ,
@@ -590,6 +606,10 @@ CREATE TABLE pin
 CREATE UNIQUE INDEX uk_pin_member_place_active
     ON pin (member_id, place_id)
     WHERE deleted_at IS NULL;
+
+-- 하루 1회 등록 제한. 삭제된 핀도 그날 등록으로 세므로 deleted_at 조건이 없다.
+CREATE UNIQUE INDEX uk_pin_member_registered_on
+    ON pin (member_id, registered_on);
 
 CREATE INDEX idx_pin_place_created
     ON pin (place_id, created_at DESC)
@@ -829,7 +849,7 @@ CREATE TABLE today_song
     archived_at     TIMESTAMPTZ,
     deleted_at      TIMESTAMPTZ,
     CONSTRAINT pk_today_song PRIMARY KEY (id),
-    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE,
     CONSTRAINT fk_today_song_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE RESTRICT,
     CONSTRAINT chk_today_song_itunes_track_id CHECK (itunes_track_id > 0),
     CONSTRAINT chk_today_song_clip_start CHECK (clip_start_ms >= 0),
