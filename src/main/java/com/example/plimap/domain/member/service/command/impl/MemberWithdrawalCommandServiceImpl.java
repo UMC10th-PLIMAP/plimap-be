@@ -15,6 +15,7 @@ import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.track.service.command.PlaceTrackCommandService;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -54,6 +55,21 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         withdrawnBanCommandService.banMember(memberId, WithdrawnBanReason.PENALTY);
         // 회원이 앱에 없어도 처리해야 하므로, 연결 끊기에 실패해도 자동 탈퇴는 진행한다.
+        socialAccountCommandService.unlinkQuietly(memberId);
+        hardDelete(member);
+    }
+
+    @Override
+    public void purgeLegacyWithdrawn(Long memberId) {
+        Member member = memberRepository.findLegacyWithdrawnByIdForUpdate(memberId).orElse(null);
+        if (member == null) {
+            return;
+        }
+        // 소셜 계정이 남은 건 이전 자동 탈퇴자뿐이다(이전 자발적 탈퇴는 재가입 제한을 남기고 소셜 계정을 지웠다).
+        // 만료일은 원래 탈퇴일 + 14일이고, 14일이 지난 회원은 기록을 남기지 않는다.
+        // 이전 탈퇴는 항상 deleted_at을 채웠지만, 비어 있으면 지금을 탈퇴 시각으로 본다(정리가 매 기동 실패하지 않도록).
+        Instant withdrawnAt = member.getDeletedAt() != null ? member.getDeletedAt() : Instant.now();
+        withdrawnBanCommandService.banMember(memberId, WithdrawnBanReason.PENALTY, withdrawnAt);
         socialAccountCommandService.unlinkQuietly(memberId);
         hardDelete(member);
     }

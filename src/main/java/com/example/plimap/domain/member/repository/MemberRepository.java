@@ -3,6 +3,7 @@ package com.example.plimap.domain.member.repository;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -24,6 +25,14 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Member m where m.id = :memberId and m.deletedAt is null")
     Optional<Member> findByIdAndDeletedAtIsNullForUpdate(@Param("memberId") Long memberId);
+
+    // 현재 탈퇴는 회원을 하드 삭제하므로 WITHDRAWN 회원은 이전 정책(소프트 삭제)으로 탈퇴한 회원뿐이다.
+    @Query("select m.id from Member m where m.status = com.example.plimap.domain.member.enums.MemberStatus.WITHDRAWN")
+    List<Long> findLegacyWithdrawnIds();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.id = :memberId and m.status = com.example.plimap.domain.member.enums.MemberStatus.WITHDRAWN")
+    Optional<Member> findLegacyWithdrawnByIdForUpdate(@Param("memberId") Long memberId);
 
     @Modifying
     @Query("""

@@ -8,4 +8,7 @@ public interface MemberWithdrawalCommandService {
     void withdrawVoluntarily(Long memberId, String reauthCode);
 
     void withdrawByPenalty(Long memberId);
+
+    // 이전 정책(소프트 삭제)으로 탈퇴한 회원을 하드 삭제한다(정책 2-7). 이미 정리됐으면 아무것도 하지 않는다.
+    void purgeLegacyWithdrawn(Long memberId);
 }
