@@ -59,6 +59,9 @@ public class PlaceTrackCommandServiceImpl implements PlaceTrackCommandService {
 
     @Override
     public void hardDeleteLikesByMember(Long memberId) {
+        // 엔티티로 줄여야 같은 트랜잭션에 이미 로드된 곡과 값이 어긋나지 않는다(벌크 UPDATE는 영속 컨텍스트를 우회).
+        placeTrackLikeRepository.findAllByIdMemberId(memberId)
+                .forEach(like -> like.getPlaceTrack().decreaseLikeCount());
         placeTrackLikeRepository.deleteByIdMemberId(memberId);
     }
 
