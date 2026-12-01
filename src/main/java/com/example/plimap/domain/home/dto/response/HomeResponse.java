@@ -2,8 +2,42 @@ package com.example.plimap.domain.home.dto.response;
 
 import com.example.plimap.domain.place.dto.PlaceAdministrativeRegion;
 import io.swagger.v3.oas.annotations.media.Schema;
+import com.example.plimap.domain.home.entity.WeeklyTrackRankingItem;
+import java.time.LocalDate;
+import java.util.List;
 
 public final class HomeResponse {
+
+    @Schema(name = "HomeWeeklyTopTracksResponse")
+    public record WeeklyTopTracks(
+            @Schema(description = "가장 최근 성공한 집계의 기준일. 스냅샷이 없으면 null", example = "2026-11-28", nullable = true)
+            LocalDate baseDate,
+            @Schema(description = "순위 오름차순 곡 목록. 스냅샷이 없거나 집계가 0건이면 빈 배열")
+            List<WeeklyTopTrack> tracks
+    ) {
+        public WeeklyTopTracks { tracks = List.copyOf(tracks); }
+    }
+
+    @Schema(name = "HomeWeeklyTopTrackResponse")
+    public record WeeklyTopTrack(
+            @Schema(description = "순위 (1~9)") Integer rank,
+            @Schema(description = "YouTube 영상 ID") String youtubeVideoId,
+            @Schema(description = "재생 시작 시각 (밀리초)") Integer clipStartMs,
+            @Schema(description = "곡 제목") String title,
+            @Schema(description = "가수") String artist,
+            @Schema(description = "앨범 이미지 URL", nullable = true) String albumImageUrl,
+            @Schema(description = "최근 7일 활성 핀 수") Long pinCount,
+            @Schema(description = "대표 읍/면/동", nullable = true) String representativeRegion,
+            @Schema(description = "대표 지역 외 고유 장소 수") Long otherPlaceCount
+    ) {
+        public static WeeklyTopTrack from(WeeklyTrackRankingItem item) {
+            var track = item.getTrack();
+            return new WeeklyTopTrack((int) item.getRank(), track.getProviderTrackId(),
+                    item.getClipStartMs(), track.getTitle(), track.getArtistName(),
+                    track.getAlbumImageUrl(), item.getPinCount(), item.getRepresentativeRegion(),
+                    item.getOtherPlaceCount());
+        }
+    }
 
     private HomeResponse() {
     }
