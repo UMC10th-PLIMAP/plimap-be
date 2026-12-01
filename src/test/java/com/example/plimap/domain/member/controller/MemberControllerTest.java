@@ -13,6 +13,7 @@ import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import java.time.Instant;
@@ -105,6 +106,9 @@ class MemberControllerTest {
     private MemberCommandService memberCommandService;
 
     @MockitoBean
+    private MemberWithdrawalCommandService memberWithdrawalCommandService;
+
+    @MockitoBean
     private MemberQueryService memberQueryService;
 
     @MockitoBean
@@ -127,7 +131,7 @@ class MemberControllerTest {
     @Test
     void 내_프로필_조회에_성공하면_200과_MY_PROFILE_FETCHED_응답을_반환한다() throws Exception {
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
-                AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L,
+                AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L, true,
                 MemberStatus.ACTIVE, null, null, null, null, 0, null);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 
@@ -140,6 +144,7 @@ class MemberControllerTest {
                 .andExpect(jsonPath("$.result.followerCount").value(3))
                 .andExpect(jsonPath("$.result.followingCount").value(5))
                 .andExpect(jsonPath("$.result.pinCount").value(7))
+                .andExpect(jsonPath("$.result.pinRegisteredToday").value(true))
                 .andExpect(jsonPath("$.result.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.result.penaltyPoint").value(0))
                 .andExpect(jsonPath("$.result.lastPenaltyPeriod").value(nullValue()));
@@ -157,7 +162,7 @@ class MemberControllerTest {
         when(memberRepository.findById(AUTH_MEMBER_ID)).thenReturn(Optional.of(suspendedMember));
 
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
-                AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L,
+                AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L, false,
                 MemberStatus.SUSPENDED, Instant.parse("2026-08-20T00:00:00Z"), null,
                 ReportCategory.ABUSE_OR_HATE_SPEECH, "욕설 반복 신고 누적", 2, SuspensionPeriod.THREE_DAYS);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
@@ -183,7 +188,7 @@ class MemberControllerTest {
         when(memberRepository.findById(AUTH_MEMBER_ID)).thenReturn(Optional.of(withdrawnMember));
 
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
-                AUTH_MEMBER_ID, "플리맵사용자", null, null, null, 0L, 0L, Instant.parse("2026-01-01T00:00:00Z"), 0L,
+                AUTH_MEMBER_ID, "플리맵사용자", null, null, null, 0L, 0L, Instant.parse("2026-01-01T00:00:00Z"), 0L, false,
                 MemberStatus.WITHDRAWN, null, WithdrawalReason.PENALTY,
                 ReportCategory.OBSCENE_OR_HARMFUL, "음란물 반복 게시", 4, SuspensionPeriod.PERMANENT);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
@@ -271,7 +276,7 @@ class MemberControllerTest {
 
     @Test
     void 회원_탈퇴에_성공하면_200과_WITHDRAWN_응답을_반환하고_세션을_무효화한다() throws Exception {
-        doNothing().when(memberCommandService).withdraw(AUTH_MEMBER_ID, null);
+        doNothing().when(memberWithdrawalCommandService).withdrawVoluntarily(AUTH_MEMBER_ID, null);
 
         mockMvc.perform(delete("/api/v1/members/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
@@ -280,13 +285,13 @@ class MemberControllerTest {
                 .andExpect(jsonPath("$.code").value("MEMBER_WITHDRAWN_SUCCESS"))
                 .andExpect(jsonPath("$.result").doesNotExist());
 
-        verify(memberCommandService).withdraw(AUTH_MEMBER_ID, null);
+        verify(memberWithdrawalCommandService).withdrawVoluntarily(AUTH_MEMBER_ID, null);
         verify(sessionInvalidationService).invalidate(any(), any());
     }
 
     @Test
     void 재로그인_후_탈퇴_요청_본문의_authorizationCode를_서비스로_전달한다() throws Exception {
-        doNothing().when(memberCommandService).withdraw(AUTH_MEMBER_ID, "reauth-code");
+        doNothing().when(memberWithdrawalCommandService).withdrawVoluntarily(AUTH_MEMBER_ID, "reauth-code");
 
         mockMvc.perform(delete("/api/v1/members/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
@@ -294,7 +299,7 @@ class MemberControllerTest {
                         .content("{\"authorizationCode\":\"reauth-code\"}"))
                 .andExpect(status().isOk());
 
-        verify(memberCommandService).withdraw(AUTH_MEMBER_ID, "reauth-code");
+        verify(memberWithdrawalCommandService).withdrawVoluntarily(AUTH_MEMBER_ID, "reauth-code");
     }
 
     @Test
@@ -307,7 +312,7 @@ class MemberControllerTest {
         when(jwtUtil.getMemberId(otherDeviceToken)).thenReturn(AUTH_MEMBER_ID);
         when(tokenBlacklistService.isBlacklisted(otherDeviceJti)).thenReturn(false);
 
-        doNothing().when(memberCommandService).withdraw(AUTH_MEMBER_ID, null);
+        doNothing().when(memberWithdrawalCommandService).withdrawVoluntarily(AUTH_MEMBER_ID, null);
 
         mockMvc.perform(delete("/api/v1/members/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
@@ -325,7 +330,7 @@ class MemberControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + otherDeviceToken))
                 .andExpect(status().isUnauthorized());
 
-        verify(memberCommandService).withdraw(AUTH_MEMBER_ID, null);
+        verify(memberWithdrawalCommandService).withdrawVoluntarily(AUTH_MEMBER_ID, null);
     }
 
     @Test

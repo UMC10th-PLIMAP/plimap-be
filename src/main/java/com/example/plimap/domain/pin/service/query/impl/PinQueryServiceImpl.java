@@ -20,6 +20,7 @@ import com.example.plimap.domain.pin.exception.PinException;
 import com.example.plimap.domain.pin.repository.PinLikeRepository;
 import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinRegistrationDay;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
@@ -37,6 +38,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +57,7 @@ public class PinQueryServiceImpl implements PinQueryService {
     private final PlaceTrackFinder placeTrackFinder;
     private final PlaceAccessTokenRepository placeAccessTokenRepository;
     private final PlaceTrackLikeQueryService placeTrackLikeQueryService;
+    private final Clock clock;
     private final ClusterAndPinQueryRepository clusterAndPinRepository;
     GeometryFactory geometryFactory = new GeometryFactory(new PrecisionModel(), 4326);
 
@@ -196,6 +199,11 @@ public class PinQueryServiceImpl implements PinQueryService {
     @Override
     public long countPinsByMemberId(Long memberId) {
         return pinQueryRepository.countPinsByMemberId(memberId);
+    }
+
+    @Override
+    public boolean hasRegisteredPinToday(Long memberId) {
+        return pinRepository.existsByMember_IdAndRegisteredOn(memberId, PinRegistrationDay.today(clock));
     }
 
     @Override

@@ -35,8 +35,7 @@ public interface MemberCommandService {
 
     void decreaseReportCount(Long memberId);
 
-    void withdraw(Long memberId, String reauthCode);
-
+    // 반환값이 true면 자동 탈퇴 대상이다. 탈퇴(하드 삭제)는 MemberWithdrawalCommandService가 처리한다.
     boolean applySanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail);
 
     void liftSuspension(Long memberId);

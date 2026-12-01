@@ -34,6 +34,10 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -54,6 +58,10 @@ class PinQueryServiceImplTest {
 
     @InjectMocks
     private PinQueryServiceImpl pinQueryService;
+
+    // 2026-12-01 15:30 UTC = 2026-12-02 00:30 KST
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-01T15:30:00Z"), ZoneOffset.UTC);
 
     @Mock
     private PinQueryRepository pinQueryRepository;
@@ -585,5 +593,14 @@ class PinQueryServiceImplTest {
                         member, null, 10, PinSortType.LATEST, 1L, request, "token"))
                 .isInstanceOf(PinException.class)
                 .hasMessage(PinErrorCode.PIN_ACCESS_DENIED.getMessage());
+    }
+
+    @Test
+    void 오늘_등록_여부는_KST_날짜로_조회한다() {
+        // given: 고정 시각 2026-12-01T15:30Z = KST 12-02 00:30
+        when(pinRepository.existsByMember_IdAndRegisteredOn(1L, LocalDate.of(2026, 12, 2))).thenReturn(true);
+
+        // when & then
+        assertThat(pinQueryService.hasRegisteredPinToday(1L)).isTrue();
     }
 }

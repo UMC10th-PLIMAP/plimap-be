@@ -41,4 +41,9 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
         where m.id = :memberId and m.reportCount > 0
     """)
     void decreaseReportCount(Long memberId);
+
+    // 탈퇴 하드 삭제(정책 2-2). 팔로우·차단·소셜 계정 등은 DB의 ON DELETE CASCADE로 함께 지워진다.
+    @Modifying
+    @Query("delete from Member m where m.id = :memberId")
+    void hardDeleteById(Long memberId);
 }

@@ -158,8 +158,9 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         long followerCount = memberFollowRepository.countByIdFollowingId(memberId);
         long followingCount = memberFollowRepository.countByIdFollowerId(memberId);
         long pinCount = pinQueryService.countPinsByMemberId(memberId);
+        boolean pinRegisteredToday = pinQueryService.hasRegisteredPinToday(memberId);
         String profileImageUrl = profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey());
-        return MemberConverter.toMyProfile(member, profileImageUrl, followerCount, followingCount, pinCount);
+        return MemberConverter.toMyProfile(member, profileImageUrl, followerCount, followingCount, pinCount, pinRegisteredToday);
     }
 
     @Override
