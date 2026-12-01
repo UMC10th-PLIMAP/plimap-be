@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.repository;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.track.entity.PlaceTrack;
@@ -17,6 +18,12 @@ public interface PinRepository extends JpaRepository<Pin, Long> {
 
     @Query("select p.id from Pin p where p.member.id = :memberId")
     List<Long> findIdsByMemberId(Long memberId);
+
+    @Query("""
+            select new com.example.plimap.domain.pin.dto.PinLocationRow(p.id, p.placeTrack.id)
+            from Pin p where p.member.id = :memberId
+            """)
+    List<PinLocationRow> findLocationsByMemberId(Long memberId);
 
     @Modifying
     @Query("delete from Pin p where p.member.id = :memberId")

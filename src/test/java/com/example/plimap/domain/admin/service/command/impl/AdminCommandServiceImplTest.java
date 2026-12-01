@@ -124,7 +124,7 @@ class AdminCommandServiceImplTest {
         adminCommandService.grantPinSanction(PIN_ID, REPORT_ID, SuspensionPeriod.THREE_DAYS);
 
         verify(pinCommandService).penalizePin(PIN_ID);
-        verify(reportCommandService).markPinReportsReviewed(PIN_ID);
+        verify(reportCommandService, never()).markPinReportsReviewed(PIN_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.THREE_DAYS, ReportCategory.ABUSE_OR_HATE_SPEECH, null);
         verifyNoInteractions(notificationCommandService, placeTrackCommandService);
     }
