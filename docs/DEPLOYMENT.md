@@ -402,3 +402,7 @@ dev 배포 스크립트는 Cloud Run 원본에서 health endpoint의 `200`과 Sw
 - Prod DB 역할과 PostGIS bootstrap: [PROD_DATABASE.md](../scripts/gcp/PROD_DATABASE.md)
 - GCP 배포 스크립트 사용법: [scripts/gcp/README.md](../scripts/gcp/README.md)
 - 로컬 DB와 Migration: [DATABASE.md](DATABASE.md)
+
+## HM-03 주간 랭킹 배치
+
+Cloud Run Job 실행 계약, 기준일/재시도 제약과 전환 순서는 [배치 운영 안내](WEEKLY_RANKING_BATCH.md)를 참고합니다.

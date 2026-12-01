@@ -1,6 +1,8 @@
 package com.example.plimap.domain.home.service.command.impl;
 
 import com.example.plimap.domain.home.dto.WeeklyTrackRankingPeriod;
+import com.example.plimap.domain.home.dto.WeeklyRankingPolicy;
+import com.example.plimap.domain.home.dto.WeeklyRankingResult;
 import com.example.plimap.domain.home.entity.WeeklyTrackRankingItem;
 import com.example.plimap.domain.home.entity.WeeklyTrackRankingSnapshot;
 import com.example.plimap.domain.home.exception.HomeErrorCode;
@@ -33,9 +35,26 @@ public class WeeklyTrackRankingCommandServiceImpl implements WeeklyTrackRankingC
     @Override
     @Transactional(isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public int aggregateAndSave(LocalDate baseDate) {
+        return execute(baseDate, WeeklyRankingPolicy.REBUILD).itemCount();
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public WeeklyRankingResult aggregateAndSave(LocalDate baseDate, WeeklyRankingPolicy policy) {
+        return execute(baseDate, java.util.Objects.requireNonNull(policy));
+    }
+
+    private WeeklyRankingResult execute(LocalDate baseDate, WeeklyRankingPolicy policy) {
         var period = WeeklyTrackRankingPeriod.from(baseDate);
         if (!lockRepository.tryAcquire(baseDate)) {
             throw new HomeException(HomeErrorCode.WEEKLY_RANKING_ALREADY_RUNNING);
+        }
+        if (policy == WeeklyRankingPolicy.IF_ABSENT) {
+            var completed = snapshotRepository.findByBaseDate(baseDate);
+            if (completed.isPresent()) {
+                return new WeeklyRankingResult(true,
+                        itemRepository.findAllBySnapshotIdOrderByRankAsc(completed.get().getId()).size());
+            }
         }
         var aggregates = queryRepository.aggregate(period);
         var snapshot = snapshotRepository.findByBaseDate(baseDate)
@@ -43,7 +62,7 @@ public class WeeklyTrackRankingCommandServiceImpl implements WeeklyTrackRankingC
         snapshotRepository.updateAggregationTimestamp(snapshot.getId(), Instant.now());
         itemRepository.deleteAllBySnapshotId(snapshot.getId());
 
-        // 벌크 삭제가 영속성 컨텍스트를 clear하므로 참조를 다시 얻는다. Track 조회 N+1은 없다.
+        // 벌크 삭제가 영속성 컨텍스트를 clear하므로 참조를 다시 얻는다.
         var snapshotReference = snapshotRepository.getReferenceById(snapshot.getId());
         short rank = 1;
         for (var aggregate : aggregates) {
@@ -53,6 +72,6 @@ public class WeeklyTrackRankingCommandServiceImpl implements WeeklyTrackRankingC
                     aggregate.representativeRegion(), aggregate.otherPlaceCount(), aggregate.clipStartMs()));
         }
         itemRepository.flush();
-        return aggregates.size();
+        return new WeeklyRankingResult(false, aggregates.size());
     }
 }

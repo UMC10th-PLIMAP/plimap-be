@@ -43,6 +43,7 @@ class WeeklyTrackRankingCommandServiceIntegrationTest {
 
     private static final LocalDate DATE = LocalDate.of(2026, 11, 28);
     private static final Instant TIME = Instant.parse("2026-11-27T00:00:00Z");
+    @Autowired private org.springframework.context.ApplicationContext context;
     @Autowired private WeeklyTrackRankingCommandService service;
     @Autowired private WeeklyTrackRankingSnapshotRepository snapshots;
     @Autowired private WeeklyTrackRankingItemRepository items;
@@ -68,6 +69,13 @@ class WeeklyTrackRankingCommandServiceIntegrationTest {
         jdbc.update("DELETE FROM track");
         jdbc.update("DELETE FROM place");
         jdbc.update("DELETE FROM member");
+    }
+
+    @Test
+    void API_컨텍스트에_배치_구성이_등록되지_않는다() {
+        // given & when & then
+        assertThat(context.getBeansOfType(com.example.plimap.global.batch.WeeklyRankingBatchConfiguration.class)).isEmpty();
+        assertThat(context.getBeansOfType(com.example.plimap.domain.notification.sse.NotificationHeartbeatScheduler.class)).hasSize(1);
     }
 
     @Test
@@ -204,6 +212,25 @@ class WeeklyTrackRankingCommandServiceIntegrationTest {
         // then
         assertThat(service.aggregateAndSave(DATE)).isZero();
         assertThat(snapshots.count()).isEqualTo(2);
+    }
+
+    @Test
+    void 자동실행은_빈_성공도_건너뛰고_명시적_재집계만_교체한다() {
+        // given
+        var policy = com.example.plimap.domain.home.dto.WeeklyRankingPolicy.IF_ABSENT;
+        assertThat(service.aggregateAndSave(DATE, policy).skipped()).isFalse();
+        long track = fixture.track();
+        long place = fixture.place("01", "동");
+        fixture.pin(track, place, TIME, 1, 100);
+        // when & then
+        assertThat(service.aggregateAndSave(DATE, policy).skipped()).isTrue();
+        assertThat(items.count()).isZero();
+        assertThat(service.aggregateAndSave(DATE,
+                com.example.plimap.domain.home.dto.WeeklyRankingPolicy.REBUILD).itemCount()).isEqualTo(1);
+        newTransaction().executeWithoutResult(status -> {
+            assertThat(locks.tryAcquire(DATE)).isTrue();
+            assertThatThrownBy(() -> service.aggregateAndSave(DATE, policy)).isInstanceOf(HomeException.class);
+        });
     }
 
     private TransactionTemplate newTransaction() {
