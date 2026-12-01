@@ -56,7 +56,7 @@ com.example.plimap/
 │   ├── home/                       # 홈 화면 복합 조회
 │   ├── place/                      # 장소·위치·검색 기록·북마크
 │   ├── track/                      # 음악·장소별 곡·좋아요
-│   ├── todaysong/                  # 오늘의 곡 등록·상세·보관·삭제
+│   ├── todaysong/                  # 오늘의 곡 등록·상세·홈 슬롯·보관·삭제
 │   ├── notification/               # 알림·SSE
 │   ├── report/                     # 회원·PIN 신고 접수
 │   ├── admin/                      # 관리자 전용 API
