@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,6 +39,10 @@ public class Pin extends SoftDeleteEntity {
 
     @Column(name = "is_feed_public", nullable = false)
     private boolean isFeedPublic;
+
+    // 등록일(KST). 하루 1회 등록 제한의 유니크 기준이다(정책 2-4). 제한 도입 전 핀은 null이다.
+    @Column(name = "registered_on")
+    private LocalDate registeredOn;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id")
@@ -72,9 +77,10 @@ public class Pin extends SoftDeleteEntity {
             Member member,
             Place place,
             PlaceTrack placeTrack,
-            PinRequest.Create request
+            PinRequest.Create request,
+            LocalDate registeredOn
     ) {
-        return Pin.builder()
+        Pin pin = Pin.builder()
                 .member(member)
                 .place(place)
                 .placeTrack(placeTrack)
@@ -82,6 +88,8 @@ public class Pin extends SoftDeleteEntity {
                 .clipStartMs(request.clipStartMs())
                 .isFeedPublic(request.feedOpen())
                 .build();
+        pin.registeredOn = registeredOn;
+        return pin;
     }
 
     public void updateIntroduction(String introduction) {

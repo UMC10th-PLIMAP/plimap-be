@@ -243,6 +243,7 @@ class MemberQueryServiceImplTest {
         when(memberFollowRepository.countByIdFollowingId(1L)).thenReturn(3L);
         when(memberFollowRepository.countByIdFollowerId(1L)).thenReturn(5L);
         when(pinQueryService.countPinsByMemberId(1L)).thenReturn(9L);
+        when(pinQueryService.hasRegisteredPinToday(1L)).thenReturn(true);
         when(profileImageStorage.getPublicUrlOrNull("key")).thenReturn("https://example.com/key");
 
         // when
@@ -255,6 +256,7 @@ class MemberQueryServiceImplTest {
         assertThat(result.followingCount()).isEqualTo(5L);
         assertThat(result.profileImageUrl()).isEqualTo("https://example.com/key");
         assertThat(result.pinCount()).isEqualTo(9L);
+        assertThat(result.pinRegisteredToday()).isTrue();
         assertThat(result.status()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(result.suspendedUntil()).isNull();
         assertThat(result.withdrawalReason()).isNull();
