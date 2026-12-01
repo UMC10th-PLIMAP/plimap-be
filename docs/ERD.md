@@ -844,7 +844,7 @@ CREATE TABLE today_song
     archived_at     TIMESTAMPTZ,
     deleted_at      TIMESTAMPTZ,
     CONSTRAINT pk_today_song PRIMARY KEY (id),
-    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE,
     CONSTRAINT fk_today_song_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE RESTRICT,
     CONSTRAINT chk_today_song_itunes_track_id CHECK (itunes_track_id > 0),
     CONSTRAINT chk_today_song_clip_start CHECK (clip_start_ms >= 0),
