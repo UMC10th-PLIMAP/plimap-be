@@ -597,8 +597,10 @@ class PinQueryServiceImplTest {
 
     @Test
     void 오늘_등록_여부는_KST_날짜로_조회한다() {
+        // given: 고정 시각 2026-12-01T15:30Z = KST 12-02 00:30
         when(pinRepository.existsByMember_IdAndRegisteredOn(1L, LocalDate.of(2026, 12, 2))).thenReturn(true);
 
+        // when & then
         assertThat(pinQueryService.hasRegisteredPinToday(1L)).isTrue();
     }
 }
