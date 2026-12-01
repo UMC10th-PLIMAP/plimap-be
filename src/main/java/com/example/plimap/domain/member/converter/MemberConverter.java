@@ -60,7 +60,7 @@ public class MemberConverter {
         );
     }
 
-    public static MemberResponse.MyProfile toMyProfile(Member member, String profileImageUrl, long followerCount, long followingCount, long pinCount) {
+    public static MemberResponse.MyProfile toMyProfile(Member member, String profileImageUrl, long followerCount, long followingCount, long pinCount, boolean pinRegisteredToday) {
         return new MemberResponse.MyProfile(
                 member.getId(),
                 member.getNickname(),
@@ -71,6 +71,7 @@ public class MemberConverter {
                 followingCount,
                 member.getOnboardingCompletedAt(),
                 pinCount,
+                pinRegisteredToday,
                 member.getStatus(),
                 member.getSuspendedUntil(),
                 member.getWithdrawalReason(),
