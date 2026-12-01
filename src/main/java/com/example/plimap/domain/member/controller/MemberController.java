@@ -9,6 +9,7 @@ import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.exception.MemberSuccessCode;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import com.example.plimap.global.security.SessionInvalidationService;
@@ -37,6 +38,7 @@ public class MemberController implements MemberControllerDocs {
 
     private final MemberQueryService memberQueryService;
     private final MemberCommandService memberCommandService;
+    private final MemberWithdrawalCommandService memberWithdrawalCommandService;
     private final SessionInvalidationService sessionInvalidationService;
 
     @Override
@@ -159,7 +161,7 @@ public class MemberController implements MemberControllerDocs {
             HttpServletResponse response
     ) {
         String reauthCode = withdrawRequest == null ? null : withdrawRequest.authorizationCode();
-        memberCommandService.withdraw(authMember.getMember().getId(), reauthCode);
+        memberWithdrawalCommandService.withdrawVoluntarily(authMember.getMember().getId(), reauthCode);
 
         sessionInvalidationService.invalidate(request, response);
 

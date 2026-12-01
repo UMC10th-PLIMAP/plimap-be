@@ -53,6 +53,14 @@ public interface PlaceTrackRepository extends JpaRepository<PlaceTrack, Long> {
             """)
     List<PlaceTrack> findActiveWithoutActivePins(@Param("placeTrackIds") Collection<Long> placeTrackIds);
 
+    // 삭제된 핀까지 포함해 핀이 한 건도 참조하지 않는 곡. 탈퇴로 핀이 하드 삭제된 곡만 해당한다.
+    @Query("""
+            select pt.id from PlaceTrack pt
+            where pt.id in :placeTrackIds
+              and not exists (select 1 from Pin p where p.placeTrack = pt)
+            """)
+    List<Long> findIdsWithoutAnyPin(@Param("placeTrackIds") Collection<Long> placeTrackIds);
+
     Optional<PlaceTrack> findFirstByPlace_IdAndTrack_IdAndDeletedAtIsNotNullOrderByIdDesc(
             Long placeId,
             Long trackId

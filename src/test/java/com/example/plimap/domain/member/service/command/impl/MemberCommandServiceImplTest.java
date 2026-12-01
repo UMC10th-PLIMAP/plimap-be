@@ -1,10 +1,5 @@
 package com.example.plimap.domain.member.service.command.impl;
 
-import com.example.plimap.domain.auth.exception.AuthErrorCode;
-import com.example.plimap.domain.auth.exception.AuthException;
-import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
-import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
-import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
@@ -12,8 +7,6 @@ import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
-import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
@@ -66,10 +59,6 @@ class MemberCommandServiceImplTest {
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
     private final ProfileImageObjectKeyGenerator profileImageObjectKeyGenerator =
             mock(ProfileImageObjectKeyGenerator.class);
-    private final SocialAccountCommandService socialAccountCommandService =
-            mock(SocialAccountCommandService.class);
-    private final WithdrawnBanCommandService withdrawnBanCommandService =
-            mock(WithdrawnBanCommandService.class);
 
     private MemberCommandServiceImpl memberCommandService;
 
@@ -83,9 +72,7 @@ class MemberCommandServiceImplTest {
                 memberQueryService,
                 eventPublisher,
                 profileImageStorage,
-                profileImageObjectKeyGenerator,
-                socialAccountCommandService,
-                withdrawnBanCommandService
+                profileImageObjectKeyGenerator
         );
     }
 
@@ -661,92 +648,6 @@ class MemberCommandServiceImplTest {
     }
 
     @Test
-    void 회원_탈퇴에_성공하면_닉네임을_마스킹하고_연관_데이터를_정리한다() {
-        Member member = Member.builder()
-                .nickname("예림")
-                .introduction("소개")
-                .profileImageObjectKey("old-key")
-                .build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-
-        memberCommandService.withdraw(MEMBER_ID, null);
-
-        assertThat(member.getNickname()).isEqualTo("플리맵사용자" + MEMBER_ID);
-        assertThat(member.getWithdrawnNickname()).isEqualTo("예림");
-        assertThat(member.getIntroduction()).isNull();
-        assertThat(member.getProfileImageObjectKey()).isNull();
-        assertThat(member.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(member.getWithdrawalReason()).isEqualTo(WithdrawalReason.VOLUNTARY);
-        assertThat(member.isDeleted()).isTrue();
-
-        verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
-        verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
-        verify(memberBlockRepository).deleteAllByMemberId(MEMBER_ID);
-        // 소셜 식별값이 남아 있을 때(SocialAccount 삭제 전) 재가입 제한 기록을 남겨야 한다.
-        InOrder banOrder = inOrder(withdrawnBanCommandService, socialAccountCommandService);
-        banOrder.verify(socialAccountCommandService).unlink(MEMBER_ID, null);
-        banOrder.verify(withdrawnBanCommandService).banMember(MEMBER_ID, WithdrawnBanReason.VOLUNTARY);
-        banOrder.verify(socialAccountCommandService).deleteByMemberId(MEMBER_ID);
-        verify(profileImageStorage, never()).delete(any());
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
-    }
-
-    @Test
-    void 소셜_연결을_끊지_못하면_탈퇴하지_않고_재로그인_예외를_던진다() {
-        Member member = Member.builder().nickname("예림").build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-        doThrow(new AuthException(AuthErrorCode.APPLE_REAUTH_REQUIRED))
-                .when(socialAccountCommandService).unlink(MEMBER_ID, null);
-
-        assertThatThrownBy(() -> memberCommandService.withdraw(MEMBER_ID, null))
-                .isInstanceOfSatisfying(AuthException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.APPLE_REAUTH_REQUIRED));
-
-        verify(socialAccountCommandService, never()).deleteByMemberId(any());
-        verify(eventPublisher, never()).publishEvent(any());
-    }
-
-    @Test
-    void 탈퇴_시_프로필_이미지가_없으면_objectKey가_null인_이벤트를_발행한다() {
-        Member member = Member.builder().nickname("예림").build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-
-        memberCommandService.withdraw(MEMBER_ID, null);
-
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, null));
-    }
-
-    @Test
-    void 존재하지_않는_회원을_탈퇴시키면_예외가_발생한다() {
-        when(memberQueryService.getActiveMember(MEMBER_ID))
-                .thenThrow(new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-
-        assertThatThrownBy(() -> memberCommandService.withdraw(MEMBER_ID, null))
-                .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
-    }
-
-    @Test
-    void 마스킹_닉네임이_다른_활성_회원의_닉네임과_겹치면_닉네임_중복_예외로_변환한다() {
-        Member member = Member.builder().nickname("예림").build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-        doThrow(new DataIntegrityViolationException("duplicate"))
-                .when(memberRepository).saveAndFlush(any(Member.class));
-
-        assertThatThrownBy(() -> memberCommandService.withdraw(MEMBER_ID, null))
-                .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.NICKNAME_DUPLICATE));
-
-        // 닉네임 충돌은 소셜 연결을 끊기 전에 걸러져, provider 쪽 연결만 끊긴 채 남지 않는다.
-        verify(socialAccountCommandService, never()).unlink(any(), any());
-        verify(eventPublisher, never()).publishEvent(any());
-    }
-
-    @Test
     void 관리자가_1일_제재를_선택하면_1일_정지되고_사유가_스냅샷된다() {
         Member member = Member.builder().nickname("예림").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
@@ -806,53 +707,40 @@ class MemberCommandServiceImplTest {
     }
 
     @Test
-    void 누적_4점째_제재를_받으면_기간을_불문하고_자동_탈퇴로_전환되고_캐스케이드가_실행된다() {
+    void 누적_4점째_제재를_받으면_기간을_불문하고_자동_탈퇴_대상이_된다() {
         Member member = Member.builder().nickname("예림").profileImageObjectKey("old-key").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         ReflectionTestUtils.setField(member, "penaltyPoint", 3);
         ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
         when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        boolean withdrawn = memberCommandService.applySanction(
+        boolean withdrawalRequired = memberCommandService.applySanction(
                 MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "반복 위반");
 
-        assertThat(withdrawn).isTrue();
+        // 탈퇴(하드 삭제)는 MemberWithdrawalCommandService가 하므로 여기서는 벌점만 기록한다.
+        assertThat(withdrawalRequired).isTrue();
         assertThat(member.getPenaltyPoint()).isEqualTo(4);
-        assertThat(member.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(member.getWithdrawalReason()).isEqualTo(WithdrawalReason.PENALTY);
-        assertThat(member.getSuspendedUntil()).isNull();
-        assertThat(member.getNickname()).isEqualTo("플리맵사용자" + MEMBER_ID);
-        assertThat(member.getWithdrawnNickname()).isEqualTo("예림");
-        assertThat(member.isDeleted()).isTrue();
         assertThat(member.getLastPenaltyCategory()).isEqualTo(ReportCategory.OTHER);
         assertThat(member.getLastPenaltyDetail()).isEqualTo("반복 위반");
         assertThat(member.getLastPenaltyPeriod()).isEqualTo(SuspensionPeriod.ONE_DAY);
-
-        verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
-        verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
-        verify(memberBlockRepository).deleteAllByMemberId(MEMBER_ID);
-        verify(memberRepository).saveAndFlush(member);
-        verify(socialAccountCommandService).unlinkQuietly(MEMBER_ID);
-        verify(socialAccountCommandService, never()).deleteByMemberId(any());
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
+        verify(memberRepository).save(member);
+        verify(memberFollowRepository, never()).deleteByIdFollowerId(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
-    void 관리자가_영구_제재를_선택하면_누적_점수가_4점_미만이어도_즉시_자동_탈퇴로_전환된다() {
+    void 관리자가_영구_제재를_선택하면_누적_점수가_4점_미만이어도_자동_탈퇴_대상이_된다() {
         Member member = Member.builder().nickname("예림").profileImageObjectKey("old-key").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        boolean withdrawn = memberCommandService.applySanction(
+        boolean withdrawalRequired = memberCommandService.applySanction(
                 MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.PERSONAL_INFORMATION_EXPOSURE, null);
 
-        assertThat(withdrawn).isTrue();
+        assertThat(withdrawalRequired).isTrue();
         assertThat(member.getPenaltyPoint()).isEqualTo(1);
-        assertThat(member.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(member.getWithdrawalReason()).isEqualTo(WithdrawalReason.PENALTY);
         assertThat(member.getLastPenaltyPeriod()).isEqualTo(SuspensionPeriod.PERMANENT);
-        verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test

@@ -132,7 +132,8 @@ class PinDeletionCleanupIntegrationTest {
 
         // then
         assertThat(count("select count(p) from Pin p where p.member.id = " + withdrawing.getId())).isZero();
-        assertThat(entityManager.find(PlaceTrack.class, onlyMine.getId()).isDeleted()).isTrue();
+        // 핀이 모두 하드 삭제된 곡은 행까지 지운다(재등록 시 옛 좋아요와 함께 복원되지 않도록).
+        assertThat(entityManager.find(PlaceTrack.class, onlyMine.getId())).isNull();
         assertThat(entityManager.find(Place.class, onlyMinePlace.getId()).isDeleted()).isFalse();
         assertThat(entityManager.find(PlaceTrack.class, shared.getId()).isDeleted()).isFalse();
         assertThat(entityManager.find(Place.class, sharedPlace.getId()).isDeleted()).isFalse();
