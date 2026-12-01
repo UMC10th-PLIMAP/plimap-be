@@ -1,10 +1,8 @@
 package com.example.plimap.domain.member.entity;
 
-import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.entity.SoftDeleteEntity;
@@ -22,7 +20,6 @@ import java.time.Instant;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Member extends SoftDeleteEntity {
 
-    private static final String WITHDRAWN_NICKNAME_PREFIX = "플리맵사용자";
     private static final int AUTO_WITHDRAWAL_THRESHOLD = 4;
 
     @Id
@@ -48,10 +45,6 @@ public class Member extends SoftDeleteEntity {
     @Column(name = "onboarding_completed_at")
     private Instant onboardingCompletedAt;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "join_provider", length = 20)
-    private AuthProvider joinProvider;
-
     @Column(name = "penalty_point", nullable = false)
     private Integer penaltyPoint = 0;
 
@@ -59,18 +52,11 @@ public class Member extends SoftDeleteEntity {
     private Instant suspendedUntil;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "withdrawal_reason", length = 20)
-    private WithdrawalReason withdrawalReason;
-
-    @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
     private MemberRole role;
 
     @Column(name = "report_count", nullable = false)
     private Integer reportCount = 0;
-
-    @Column(name = "withdrawn_nickname", length = 10)
-    private String withdrawnNickname;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "last_penalty_category")
@@ -93,19 +79,17 @@ public class Member extends SoftDeleteEntity {
     @Builder
     private Member(String nickname, String name, String introduction,
                     String profileImageObjectKey, MemberStatus status,
-                    AuthProvider joinProvider, MemberRole role) {
+                    MemberRole role) {
         this.nickname = nickname;
         this.name = name;
         this.introduction = introduction;
         this.profileImageObjectKey = profileImageObjectKey;
         this.status = status != null ? status : MemberStatus.ACTIVE;
-        this.joinProvider = joinProvider;
         this.role = role != null ? role : MemberRole.USER;
     }
 
-    public static Member create(AuthProvider joinProvider, MemberRole role) {
+    public static Member create(MemberRole role) {
         return Member.builder()
-                .joinProvider(joinProvider)
                 .role(role)
                 .build();
     }
@@ -146,20 +130,6 @@ public class Member extends SoftDeleteEntity {
         this.profileImageObjectKey = null;
     }
 
-    public void withdrawVoluntarily() {
-        this.withdrawnNickname = this.nickname;
-        this.nickname = WITHDRAWN_NICKNAME_PREFIX + this.id;
-        this.introduction = null;
-        this.profileImageObjectKey = null;
-        this.status = MemberStatus.WITHDRAWN;
-        this.withdrawalReason = WithdrawalReason.VOLUNTARY;
-        delete();
-    }
-
-    public String getDisplayNickname() {
-        return status == MemberStatus.WITHDRAWN ? WITHDRAWN_NICKNAME_PREFIX : nickname;
-    }
-
     // 자동 탈퇴 대상이면 true를 반환한다. 탈퇴는 하드 삭제라 호출 측(MemberWithdrawalCommandService)이 처리한다.
     public boolean applySanction(SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
         this.penaltyPoint += 1;
@@ -173,17 +143,6 @@ public class Member extends SoftDeleteEntity {
         this.status = MemberStatus.SUSPENDED;
         this.suspendedUntil = Instant.now().plus(period.getDuration());
         return false;
-    }
-
-    public void withdrawByPenalty() {
-        this.withdrawnNickname = this.nickname;
-        this.nickname = WITHDRAWN_NICKNAME_PREFIX + this.id;
-        this.introduction = null;
-        this.profileImageObjectKey = null;
-        this.status = MemberStatus.WITHDRAWN;
-        this.withdrawalReason = WithdrawalReason.PENALTY;
-        this.suspendedUntil = null;
-        delete();
     }
 
     public void liftSuspension() {

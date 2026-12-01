@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
-import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -181,7 +180,7 @@ class TodaySongIntegrationTest {
     }
 
     private Long createMember() {
-        return memberRepository.save(Member.create(AuthProvider.GOOGLE, MemberRole.USER)).getId();
+        return memberRepository.save(Member.create(MemberRole.USER)).getId();
     }
 
     private TodaySongRequest.Create prepareTrack(Long itunesTrackId, String videoId) {

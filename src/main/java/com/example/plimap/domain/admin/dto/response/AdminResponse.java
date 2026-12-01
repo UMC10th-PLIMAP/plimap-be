@@ -1,12 +1,10 @@
 package com.example.plimap.domain.admin.dto.response;
 
-import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import java.time.Instant;
 import java.util.List;
@@ -59,7 +57,6 @@ public class AdminResponse {
             String nickname,
             String name,
             MemberStatus status,
-            AuthProvider joinProvider,
             int penaltyPoint,
             Instant suspendedUntil,
             Instant createdAt
@@ -70,7 +67,6 @@ public class AdminResponse {
                     member.getNickname(),
                     member.getName(),
                     member.getStatus(),
-                    member.getJoinProvider(),
                     member.getPenaltyPoint(),
                     member.getSuspendedUntil(),
                     member.getCreatedAt()
@@ -93,10 +89,8 @@ public class AdminResponse {
             String email,
             MemberStatus status,
             MemberRole role,
-            AuthProvider joinProvider,
             int penaltyPoint,
             Instant suspendedUntil,
-            WithdrawalReason withdrawalReason,
             Instant createdAt
     ) {
         public static MemberDetail from(Member member, String email) {
@@ -107,10 +101,8 @@ public class AdminResponse {
                     email,
                     member.getStatus(),
                     member.getRole(),
-                    member.getJoinProvider(),
                     member.getPenaltyPoint(),
                     member.getSuspendedUntil(),
-                    member.getWithdrawalReason(),
                     member.getCreatedAt()
             );
         }

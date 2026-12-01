@@ -24,7 +24,7 @@ public class MemberConverter {
 
     public static Member toMember(OAuthDTO dto) {
         MemberRole role = AdminEmailPolicy.isAdminEmail(dto.getEmail()) ? MemberRole.ADMIN : null;
-        return Member.create(dto.getProvider(), role);
+        return Member.create(role);
     }
 
     public static MemberResponse.Login toLogin(String accessToken) {
@@ -74,7 +74,6 @@ public class MemberConverter {
                 pinRegisteredToday,
                 member.getStatus(),
                 member.getSuspendedUntil(),
-                member.getWithdrawalReason(),
                 member.getLastPenaltyCategory(),
                 member.getLastPenaltyDetail(),
                 member.getPenaltyPoint(),

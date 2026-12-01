@@ -2,7 +2,6 @@ package com.example.plimap.domain.member.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.enums.MemberRole;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +13,6 @@ class MemberTest {
         Member member = Member.builder()
                 .nickname("닉네임")
                 .name("이예림")
-                .joinProvider(AuthProvider.KAKAO)
                 .role(MemberRole.USER)
                 .build();
 
@@ -31,7 +29,6 @@ class MemberTest {
         Member member = Member.builder()
                 .nickname("닉네임")
                 .name("이예림")
-                .joinProvider(AuthProvider.KAKAO)
                 .role(MemberRole.USER)
                 .build();
 
@@ -48,7 +45,6 @@ class MemberTest {
         Member member = Member.builder()
                 .nickname("닉네임")
                 .name("이예림")
-                .joinProvider(AuthProvider.KAKAO)
                 .role(MemberRole.USER)
                 .build();
 
