@@ -228,9 +228,9 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         assertThat(memberBlockRepository.existsBetween(otherId, withdrawingId)).isFalse();
         // 다른 회원의 곡에 누른 좋아요 수는 3에서 2로 보정된다.
         assertThat(entityManager.find(PlaceTrack.class, otherPin.getPlaceTrack().getId()).getLikeCount()).isEqualTo(2);
-        // 내 핀만 있던 곡은 정리되고, 다른 회원의 핀은 그대로 남는다.
+        // 내 핀만 있던 곡은 행까지 지워져 재등록 시 복원되지 않고, 다른 회원의 핀은 그대로 남는다.
         assertThat(pinRepository.findById(myPin.getId())).isEmpty();
-        assertThat(entityManager.find(PlaceTrack.class, myPin.getPlaceTrack().getId()).isDeleted()).isTrue();
+        assertThat(entityManager.find(PlaceTrack.class, myPin.getPlaceTrack().getId())).isNull();
         assertThat(pinRepository.findById(otherPin.getId())).isPresent();
     }
 

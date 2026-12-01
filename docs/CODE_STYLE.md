@@ -345,7 +345,7 @@ pin.delete();
 
 Soft Delete 대상에는 `repository.delete()`와 `repository.deleteById()`를 사용하지 않습니다. 일반 조회에는 `deletedAt IS NULL` 조건을 적용하고, 복구 유스케이스에서만 삭제된 엔티티를 별도로 조회하여 `restore()`를 호출합니다.
 
-예외: 회원 탈퇴는 정책상 하드 삭제합니다. `MemberWithdrawalCommandService`가 참조 데이터를 정리한 뒤 회원 행을 지웁니다.
+예외: 회원 탈퇴는 정책상 하드 삭제합니다. `MemberWithdrawalCommandService`가 참조 데이터를 정리한 뒤 회원 행을 지웁니다. 탈퇴로 핀이 모두 하드 삭제된 곡(`PlaceTrack`)도 행을 지웁니다(삭제된 핀이 남은 곡은 소프트 삭제).
 
 Soft Delete 대상이 아닌 이력·매핑 Entity는 도메인별 보존 요구사항에 따라 물리 삭제할 수 있습니다.
 
