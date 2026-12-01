@@ -19,6 +19,7 @@ import com.example.plimap.domain.pin.repository.PinTagRepository;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
+import com.example.plimap.domain.pin.util.PinRegistrationDay;
 import com.example.plimap.domain.pin.service.query.TagQueryService;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
@@ -36,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -48,7 +48,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PinCommandServiceImpl implements PinCommandService {
 
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final String DAILY_LIMIT_CONSTRAINT = "uk_pin_member_registered_on";
 
     private final PlaceQueryService placeQueryService;
@@ -68,7 +67,7 @@ public class PinCommandServiceImpl implements PinCommandService {
     public PinResponse.Summary createPin(Member currentMember, PinRequest.Create request) {
 
         // 하루 1회 등록 제한(정책 2-4). 동시 요청은 uk_pin_member_registered_on이 최종으로 막는다.
-        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
+        LocalDate today = PinRegistrationDay.today(clock);
         if (pinRepository.existsByMember_IdAndRegisteredOn(currentMember.getId(), today)) {
             throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED);
         }
