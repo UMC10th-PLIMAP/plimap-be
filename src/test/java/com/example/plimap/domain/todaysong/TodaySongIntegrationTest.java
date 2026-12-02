@@ -264,9 +264,8 @@ class TodaySongIntegrationTest {
         createSlot(viewer, request, HOME_SLOT_TIME.minusSeconds(1));
         jdbcTemplate.update("UPDATE member SET status = 'SUSPENDED', suspended_until = ? WHERE id = ?",
                 Timestamp.from(HOME_SLOT_TIME.plusSeconds(600)), suspended);
-        Member withdrawnMember = memberRepository.findById(withdrawn).orElseThrow();
-        withdrawnMember.withdrawVoluntarily();
-        memberRepository.save(withdrawnMember);
+        jdbcTemplate.update("UPDATE member SET status = 'WITHDRAWN', deleted_at = ? WHERE id = ?",
+                Timestamp.from(HOME_SLOT_TIME), withdrawn);
 
         List<Long> recentMembers = new ArrayList<>();
         for (int secondsAgo = 7; secondsAgo >= 1; secondsAgo--) {
