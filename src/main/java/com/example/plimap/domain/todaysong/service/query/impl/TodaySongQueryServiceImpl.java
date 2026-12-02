@@ -5,6 +5,7 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
+import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
@@ -15,10 +16,12 @@ import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,11 +33,25 @@ import org.springframework.transaction.annotation.Transactional;
 public class TodaySongQueryServiceImpl implements TodaySongQueryService {
 
     private static final int SLOT_LIMIT = 9;
+    private static final int RECENT_MOOD_LIMIT = 4;
 
     private final TodaySongRepository todaySongRepository;
     private final TodaySongQueryRepository slotQueryRepository;
     private final ProfileImageStorage profileImageStorage;
     private final Clock clock;
+
+    @Override
+    public TodaySongResponse.EmojiList getMoodEmojis(Long memberId) {
+        List<TodaySongResponse.EmojiItem> emojis = Arrays.stream(MoodEmoji.values())
+                .map(TodaySongResponse.EmojiItem::from)
+                .toList();
+        List<String> recentEmojiIds = todaySongRepository
+                .findRecentMoodEmojis(memberId, TodaySongStatus.DELETED, PageRequest.of(0, RECENT_MOOD_LIMIT))
+                .stream()
+                .map(MoodEmoji::getEmojiId)
+                .toList();
+        return new TodaySongResponse.EmojiList(emojis, recentEmojiIds);
+    }
 
     // 추천 조회가 실패한 트랜잭션에 최신순 조회가 묶이지 않도록 한다.
     @Override

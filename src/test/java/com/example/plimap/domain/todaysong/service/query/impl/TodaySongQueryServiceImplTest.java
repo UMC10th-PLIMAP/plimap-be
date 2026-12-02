@@ -5,6 +5,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.EmojiItem;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
@@ -48,6 +49,24 @@ class TodaySongQueryServiceImplTest {
         service = new TodaySongQueryServiceImpl(
                 todaySongRepository, slotQueryRepository, profileImageStorage, Clock.fixed(NOW, ZoneOffset.UTC)
         );
+    }
+
+    @Test
+    void 등록할_수_있는_기분_이모지_열두_종을_표시_순서대로_반환한다() {
+        // when
+        var response = service.getMoodEmojis(VIEWER);
+
+        // then
+        assertThat(response.emojis()).extracting(EmojiItem::emojiId).containsExactly(
+                "sun", "butterfly", "lightning", "fire", "cloud", "leaf", "bubbles", "sleepy", "rain", "moon", "sunset", "storm"
+        );
+        assertThat(response.emojis()).extracting(EmojiItem::displayOrder).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        assertThat(response.emojis()).allSatisfy(emoji -> {
+            assertThat(MoodEmoji.findByEmojiId(emoji.emojiId())).isPresent();
+            assertThat(emoji.imageUrl()).startsWith("https://").endsWith(".png");
+            assertThat(emoji.keywords()).isNotEmpty();
+        });
+        assertThat(response.recentEmojiIds()).isEmpty();
     }
 
     @Test

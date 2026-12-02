@@ -2,6 +2,7 @@ package com.example.plimap.domain.todaysong.dto.response;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
+import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.track.entity.Track;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -11,6 +12,25 @@ import java.util.List;
 public final class TodaySongResponse {
 
     private TodaySongResponse() {
+    }
+
+    public record EmojiList(
+            @Schema(description = "표시 순서 오름차순으로 정렬된 기분 이모지 목록") List<EmojiItem> emojis,
+            @Schema(description = "회원의 최근 선택 이모지 ID. 등록 최신순으로 중복 없이 최대 4개") List<String> recentEmojiIds
+    ) {}
+
+    public record EmojiItem(
+            @Schema(example = "sun") String emojiId,
+            @Schema(example = "행복") String label,
+            String imageUrl,
+            @Schema(description = "1부터 시작하는 표시 순서", example = "1") int displayOrder,
+            @Schema(description = "라벨과 함께 앱의 검색에 사용하는 유사 감정 단어") List<String> keywords
+    ) {
+        public static EmojiItem from(MoodEmoji emoji) {
+            return new EmojiItem(
+                    emoji.getEmojiId(), emoji.getLabel(), emoji.getImageUrl(), emoji.getDisplayOrder(), emoji.getKeywords()
+            );
+        }
     }
 
     public record Created(

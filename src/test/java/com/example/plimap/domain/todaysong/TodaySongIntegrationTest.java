@@ -53,7 +53,7 @@ class TodaySongIntegrationTest {
     private static final Instant KST_MIDNIGHT = BEFORE_KST_MIDNIGHT.plusSeconds(1);
     private static final Instant HOME_SLOT_TIME = Instant.parse("2026-12-10T03:00:00Z");
 
-    private final List<Long> slotMemberIds = new ArrayList<>();
+    private final List<Long> songFixtureMemberIds = new ArrayList<>();
 
     @Autowired
     private TodaySongCommandService commandService;
@@ -88,7 +88,7 @@ class TodaySongIntegrationTest {
     @AfterEach
     void restoreAuditingTimeProvider() {
         auditingHandler.setDateTimeProvider(CurrentDateTimeProvider.INSTANCE);
-        for (Long memberId : slotMemberIds) {
+        for (Long memberId : songFixtureMemberIds) {
             jdbcTemplate.update("DELETE FROM today_song WHERE member_id = ?", memberId);
         }
     }
@@ -205,16 +205,46 @@ class TodaySongIntegrationTest {
     }
 
     @Test
+    void 내_보관과_만료_기록을_포함해_삭제되지_않은_최근_이모지_네_개를_반환한다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        Long otherMember = createMemberForSongFixture();
+        long itunesTrackId = 388_001L;
+        prepareTrack(itunesTrackId, "mood-history");
+        List<String> previousEmojiIds = List.of("cloud", "sun", "leaf", "sun", "sun");
+        for (int day = 0; day < previousEmojiIds.size(); day++) {
+            when(clock.instant()).thenReturn(HOME_SLOT_TIME.plus(Duration.ofDays(day)));
+            commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, previousEmojiIds.get(day)));
+        }
+
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plus(Duration.ofDays(5)));
+        var archived = commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, "sleepy"));
+        commandService.archiveTodaySong(viewer, archived.todaySongId());
+
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plus(Duration.ofDays(6)));
+        var deleted = commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, "storm"));
+        commandService.deleteTodaySong(viewer, deleted.todaySongId());
+        commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, "moon"));
+        commandService.createTodaySong(otherMember, new TodaySongRequest.Create(itunesTrackId, 10_000, "fire"));
+
+        // when
+        var response = queryService.getMoodEmojis(viewer);
+
+        // then
+        assertThat(response.recentEmojiIds()).containsExactly("moon", "sleepy", "sun", "leaf");
+    }
+
+    @Test
     void 활성_타인_곡을_팔로잉_장르_추천_최근_등록_순으로_중복_없이_아홉_개_반환한다() {
         // given
-        Long viewer = createSlotMember();
-        Long olderFollowing = createSlotMember();
-        Long newerFollowing = createSlotMember();
-        Long twoGenres = createSlotMember();
-        Long oneGenre = createSlotMember();
-        Long expired = createSlotMember();
-        Long suspended = createSlotMember();
-        Long withdrawn = createSlotMember();
+        Long viewer = createMemberForSongFixture();
+        Long olderFollowing = createMemberForSongFixture();
+        Long newerFollowing = createMemberForSongFixture();
+        Long twoGenres = createMemberForSongFixture();
+        Long oneGenre = createMemberForSongFixture();
+        Long expired = createMemberForSongFixture();
+        Long suspended = createMemberForSongFixture();
+        Long withdrawn = createMemberForSongFixture();
         for (Long followed : List.of(olderFollowing, newerFollowing, expired, suspended)) {
             jdbcTemplate.update("INSERT INTO member_follow (follower_id, following_id) VALUES (?, ?)", viewer, followed);
         }
@@ -241,7 +271,7 @@ class TodaySongIntegrationTest {
 
         List<Long> recentMembers = new ArrayList<>();
         for (int secondsAgo = 7; secondsAgo >= 1; secondsAgo--) {
-            Long memberId = createSlotMember();
+            Long memberId = createMemberForSongFixture();
             createSlot(memberId, request, HOME_SLOT_TIME.minusSeconds(secondsAgo));
             recentMembers.addFirst(memberId);
         }
@@ -268,9 +298,9 @@ class TodaySongIntegrationTest {
         assertThat(home.slots().getFirst().todaySongId()).isEqualTo(duplicateId);
     }
 
-    private Long createSlotMember() {
+    private Long createMemberForSongFixture() {
         Long memberId = createMember();
-        slotMemberIds.add(memberId);
+        songFixtureMemberIds.add(memberId);
         return memberId;
     }
 
