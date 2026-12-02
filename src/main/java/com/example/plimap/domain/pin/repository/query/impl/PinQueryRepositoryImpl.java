@@ -652,6 +652,41 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public Map<Long, RepresentativePinInfo> findRepresentativePinsByPlaceIds(
+            List<Long> placeIds, Long viewerId
+    ) {
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                        WITH ranked_pin AS (
+                            SELECT p.place_id, t.album_image_url, p.introduction,
+                                   ROW_NUMBER() OVER (
+                                       PARTITION BY p.place_id
+                                       ORDER BY p.like_count DESC, p.created_at DESC, p.id DESC
+                                   ) AS rank
+                            FROM pin p
+                            JOIN place_track pt ON pt.id = p.place_track_id
+                            JOIN track t ON t.id = pt.track_id
+                            JOIN place pl ON pl.id = p.place_id
+                            WHERE p.place_id IN (:placeIds)
+                              AND p.deleted_at IS NULL
+                              AND pt.deleted_at IS NULL
+                              AND pl.deleted_at IS NULL
+                        """ + Visibility.pinVisibleSql("p", "viewerId") + """
+                        )
+                        SELECT place_id, album_image_url, introduction
+                        FROM ranked_pin
+                        WHERE rank = 1
+                        """)
+                .setParameter("placeIds", placeIds)
+                .setParameter("viewerId", viewerId)
+                .getResultList();
+        return rows.stream()
+                .map(row -> new RepresentativePinInfo(
+                        ((Number) row[0]).longValue(), (String) row[1], (String) row[2]))
+                .collect(Collectors.toMap(RepresentativePinInfo::placeId, info -> info));
+    }
+
+    @Override
     public long countPinsByMemberId(Long memberId) {
         return queryFactory
                 .select(pin.count())

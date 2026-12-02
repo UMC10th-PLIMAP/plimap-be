@@ -23,6 +23,76 @@ import org.springframework.web.bind.annotation.RequestBody;
 public interface TodaySongControllerDocsV2 {
 
     @Operation(
+            summary = "오늘의 곡 홈 슬롯 조회",
+            description = """
+                    내 활성 곡, 등록 가능 여부, 타인 슬롯 최대 9개를 조회합니다.
+                    """
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "홈 슬롯 조회 성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401",
+                    description = "인증 정보가 없거나 유효하지 않음",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(
+                                    name = "COMMON_401_UNAUTHORIZED",
+                                    value = CommonSwaggerErrorExamples.UNAUTHORIZED
+                            )
+                    )
+            ),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403",
+                    description = "정지 또는 탈퇴한 계정",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = {
+                                    @ExampleObject(name = "MEMBER_SUSPENDED", value = TodaySongSwaggerErrorExamples.MEMBER_SUSPENDED),
+                                    @ExampleObject(name = "MEMBER_WITHDRAWN", value = TodaySongSwaggerErrorExamples.MEMBER_WITHDRAWN)
+                            }
+                    )
+            )
+    })
+    ApiResponse<TodaySongResponse.HomeSlots> getHomeSlots(@Parameter(hidden = true) AuthMember authMember);
+
+    @Operation(
+            summary = "오늘의 곡 기분 이모지 목록 조회",
+            description = """
+                    등록에 사용할 수 있는 기분 이모지와 로그인 회원의 최근 선택 ID를 조회합니다.
+                    """
+    )
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "기분 이모지 목록 조회 성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401",
+                    description = "인증 정보가 없거나 유효하지 않음",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(
+                                    name = "COMMON_401_UNAUTHORIZED",
+                                    value = CommonSwaggerErrorExamples.UNAUTHORIZED
+                            )
+                    )
+            ),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403",
+                    description = "정지 또는 탈퇴한 계정",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = {
+                                    @ExampleObject(name = "MEMBER_SUSPENDED", value = TodaySongSwaggerErrorExamples.MEMBER_SUSPENDED),
+                                    @ExampleObject(name = "MEMBER_WITHDRAWN", value = TodaySongSwaggerErrorExamples.MEMBER_WITHDRAWN)
+                            }
+                    )
+            )
+    })
+    ApiResponse<TodaySongResponse.EmojiList> getMoodEmojis(@Parameter(hidden = true) AuthMember authMember);
+
+    @Operation(
             summary = "오늘의 곡 등록",
             description = "곡의 시작 위치부터 30초 구간과 기분 이모지를 오늘의 곡으로 등록합니다."
     )
