@@ -17,6 +17,7 @@ import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
+import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.global.apiPayload.exception.GlobalExceptionHandler;
@@ -27,6 +28,7 @@ import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.SecurityErrorResponseHandler;
 import com.example.plimap.global.security.TokenBlacklistService;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -91,6 +93,66 @@ class TodaySongControllerV2Test {
         when(jwtUtil.getJti(TOKEN)).thenReturn("test-jti");
         when(jwtUtil.getMemberId(TOKEN)).thenReturn(1L);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+    }
+
+    @Test
+    void 홈_슬롯의_순서와_노출_출처를_응답한다() throws Exception {
+        // given
+        var follow = new TodaySongResponse.Slot(3L, new TodaySongResponse.Author(4L, "하루", null),
+                null, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                TodaySongResponse.SlotSource.FOLLOWING, true);
+        var recent = new TodaySongResponse.Slot(5L, new TodaySongResponse.Author(6L, "이틀", null),
+                null, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                TodaySongResponse.SlotSource.RECENT, false);
+        when(todaySongQueryService.getHomeSlots(1L))
+                .thenReturn(new TodaySongResponse.HomeSlots(null, true, List.of(follow, recent)));
+
+        // when, then
+        mockMvc.perform(get(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("TODAY_SONG_SLOTS_RETRIEVED"))
+                .andExpect(jsonPath("$.result.myTodaySong").hasJsonPath())
+                .andExpect(jsonPath("$.result.myTodaySong").isEmpty())
+                .andExpect(jsonPath("$.result.canRegister").value(true))
+                .andExpect(jsonPath("$.result.slots[0].todaySongId").value(3))
+                .andExpect(jsonPath("$.result.slots[0].source").value("FOLLOWING"))
+                .andExpect(jsonPath("$.result.slots[0].isFollowing").value(true))
+                .andExpect(jsonPath("$.result.slots[1].todaySongId").value(5))
+                .andExpect(jsonPath("$.result.slots[1].source").value("RECENT"))
+                .andExpect(jsonPath("$.result.slots[1].isFollowing").value(false));
+    }
+
+    @Test
+    void 인증되지_않은_홈_슬롯_조회는_401을_반환한다() throws Exception {
+        // when, then
+        mockMvc.perform(get(ROOT)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(todaySongQueryService);
+    }
+
+    @Test
+    void 기분_이모지의_표시_정보와_내_최근_선택을_응답한다() throws Exception {
+        // given
+        var sun = TodaySongResponse.EmojiItem.from(MoodEmoji.SUN);
+        when(todaySongQueryService.getMoodEmojis(1L))
+                .thenReturn(new TodaySongResponse.EmojiList(List.of(sun), List.of("sun")));
+
+        // when, then
+        mockMvc.perform(get(ROOT + "/emojis").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("TODAY_SONG_EMOJIS_RETRIEVED"))
+                .andExpect(jsonPath("$.result.emojis[0].emojiId").value("sun"))
+                .andExpect(jsonPath("$.result.emojis[0].label").value("행복"))
+                .andExpect(jsonPath("$.result.emojis[0].imageUrl").value(sun.imageUrl()))
+                .andExpect(jsonPath("$.result.emojis[0].displayOrder").value(1))
+                .andExpect(jsonPath("$.result.emojis[0].keywords[0]").value("기쁨"))
+                .andExpect(jsonPath("$.result.recentEmojiIds[0]").value("sun"));
+    }
+
+    @Test
+    void 인증되지_않은_기분_이모지_조회는_401을_반환한다() throws Exception {
+        // when, then
+        mockMvc.perform(get(ROOT + "/emojis")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(todaySongQueryService);
     }
 
     @Test

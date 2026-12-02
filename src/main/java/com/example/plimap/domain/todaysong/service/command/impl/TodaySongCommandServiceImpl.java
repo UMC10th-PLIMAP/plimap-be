@@ -16,7 +16,6 @@ import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class TodaySongCommandServiceImpl implements TodaySongCommandService {
 
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final long CLIP_DURATION_MS = 30_000L;
 
     private final TodaySongRepository todaySongRepository;
@@ -40,7 +38,7 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
                 .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_INVALID_MOOD));
         Member member = memberCommandService.getActiveMemberForUpdate(memberId);
         Instant now = clock.instant();
-        Instant dayStart = now.atZone(SEOUL).toLocalDate().atStartOfDay(SEOUL).toInstant();
+        Instant dayStart = TodaySong.registrationDayStart(now);
         if (todaySongRepository.existsByMember_IdAndStatusAndExpiresAtAfter(memberId, TodaySongStatus.ACTIVE, now)
                 || todaySongRepository.existsByMember_IdAndStatusAndArchivedAtGreaterThanEqual(
                         memberId, TodaySongStatus.ARCHIVED, dayStart
