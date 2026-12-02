@@ -12,6 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class NotificationEventListenerTest {
@@ -73,5 +74,30 @@ class NotificationEventListenerTest {
 
         // when & then
         assertThatCode(() -> listener.handleMemberFollowed(new MemberFollowedEvent(1L, 2L))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void 핀_등록_알림_저장_중_팔로워_탈퇴로_FK에_걸리면_다시_조회해_한_번_재시도한다() {
+        // given
+        doThrow(new DataIntegrityViolationException("fk_notification_recipient"))
+                .doNothing()
+                .when(notificationCommandService).createPinCreatedNotifications(100L, 1L);
+
+        // when
+        listener.handlePinCreated(new PinCreatedEvent(100L, 1L));
+
+        // then
+        verify(notificationCommandService, times(2)).createPinCreatedNotifications(100L, 1L);
+    }
+
+    @Test
+    void 핀_등록_알림_재시도도_FK에_걸리면_예외_없이_건너뛴다() {
+        // given
+        doThrow(new DataIntegrityViolationException("fk_notification_recipient"))
+                .when(notificationCommandService).createPinCreatedNotifications(100L, 1L);
+
+        // when & then
+        assertThatCode(() -> listener.handlePinCreated(new PinCreatedEvent(100L, 1L))).doesNotThrowAnyException();
+        verify(notificationCommandService, times(2)).createPinCreatedNotifications(100L, 1L);
     }
 }

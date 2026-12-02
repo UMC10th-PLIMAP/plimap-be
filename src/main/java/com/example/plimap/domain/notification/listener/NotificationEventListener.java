@@ -29,8 +29,16 @@ public class NotificationEventListener {
     @Async("notificationTaskExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handlePinCreated(PinCreatedEvent event) {
-        createSkippingDeletedTargets(() ->
-                notificationCommandService.createPinCreatedNotifications(event.pinId(), event.authorId()));
+        createSkippingDeletedTargets(() -> {
+            try {
+                notificationCommandService.createPinCreatedNotifications(event.pinId(), event.authorId());
+            } catch (DataIntegrityViolationException exception) {
+                // 팔로워를 조회한 뒤 한 명이 탈퇴하면 그 FK 위반으로 팔로워 전체의 알림이 롤백된다.
+                // 다시 조회하면 탈퇴한 팔로워는 빠지므로 한 번만 재시도한다.
+                // ponytail: 재시도 1회, 그 사이 또 탈퇴하면 이번 핀 알림은 건너뛴다. 잦아지면 팔로워 조회에 FOR SHARE 잠금.
+                notificationCommandService.createPinCreatedNotifications(event.pinId(), event.authorId());
+            }
+        });
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
