@@ -1,8 +1,12 @@
 package com.example.plimap.domain.admin.service.command.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.entity.AdminActionLog;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.exception.AdminErrorCode;
 import com.example.plimap.domain.admin.exception.AdminException;
+import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
@@ -19,9 +23,12 @@ import com.example.plimap.domain.report.exception.ReportErrorCode;
 import com.example.plimap.domain.report.exception.ReportException;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * report/pin/member/notification/track 도메인 Service만 조합하는 최상위 오케스트레이터.
@@ -41,9 +48,10 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     private final ReportCommandService reportCommandService;
     private final ReportQueryService reportQueryService;
     private final AuthQueryService authQueryService;
+    private final AdminActionLogRepository adminActionLogRepository;
 
     @Override
-    public void reviewPinReport(Long pinId, boolean grantPenalty) {
+    public void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty) {
         if (grantPenalty) {
             // 벌점 부여는 사유(어떤 신고를 근거로 삼는지)·기간을 admin이 직접 고르는
             // grantPinSanction()으로 이전됐다. 이 API는 반려 전용으로만 남는다.
@@ -51,10 +59,12 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         }
         pinCommandService.resetPinReportCount(pinId);
         reportCommandService.markPinReportsReviewed(pinId);
+        // 반려는 핀을 다시 조회하지 않으므로 작성자 ID는 남기지 않는다(대상 핀 ID로 찾는다).
+        recordAction(adminId, AdminAction.PIN_REPORT_DISMISS, AdminActionTargetType.PIN, pinId, null, "신고 반려");
     }
 
     @Override
-    public void reviewProfileReport(Long memberId, boolean grantPenalty) {
+    public void reviewProfileReport(Long adminId, Long memberId, boolean grantPenalty) {
         if (grantPenalty) {
             // 벌점 부여는 admin이 사유(category/detail)·기간을 직접 작성하는
             // grantMemberSanction()으로 이전됐다. 이 API는 반려 전용으로만 남는다.
@@ -63,10 +73,11 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         memberCommandService.resetReportCount(memberId);
         // 신고 누적만 0으로 되돌리고 신고 기록은 남겨 같은 신고자의 재신고를 막는다.
         reportCommandService.markMemberReportsReviewed(memberId);
+        recordAction(adminId, AdminAction.PROFILE_REPORT_DISMISS, AdminActionTargetType.MEMBER, memberId, memberId, "신고 반려");
     }
 
     @Override
-    public void grantPinSanction(Long pinId, Long reportId, SuspensionPeriod period) {
+    public void grantPinSanction(Long adminId, Long pinId, Long reportId, SuspensionPeriod period) {
         ReportReason reason = reportQueryService.getReasonById(reportId);
         if (!pinId.equals(reason.pinId())) {
             throw new ReportException(ReportErrorCode.REPORT_PIN_MISMATCH);
@@ -77,30 +88,69 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
         pinCommandService.penalizePin(pinId);
 
-        if (memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail())) {
+        boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
+        // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
+        recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,
+                sanctionSummary(period, withdrawn) + " · 신고 #" + reportId);
+        if (withdrawn) {
             memberWithdrawalCommandService.withdrawByPenalty(ownerId);
         }
     }
 
     @Override
-    public void grantMemberSanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
+    public void grantMemberSanction(Long adminId, Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
         String newNickname = memberQueryService.pickAvailablePenaltyNickname();
         memberCommandService.replacePenalizedNickname(memberId, newNickname);
         // replacePenalizedNickname이 신고 누적을 0으로 초기화하므로 그 신고들은 처리 완료로 표시한다.
         reportCommandService.markMemberReportsReviewed(memberId);
 
-        if (memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail)) {
+        boolean withdrawn = memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail);
+        recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
+                sanctionSummary(period, withdrawn) + " · 닉네임 변경");
+        if (withdrawn) {
             memberWithdrawalCommandService.withdrawByPenalty(memberId);
         }
     }
 
     @Override
-    public AdminResponse.MemberDetail regenerateMemberNickname(Long memberId) {
+    public AdminResponse.MemberDetail regenerateMemberNickname(Long adminId, Long memberId) {
         String newNickname = memberQueryService.pickAvailablePenaltyNickname();
         memberCommandService.regenerateNickname(memberId, newNickname);
+        recordAction(adminId, AdminAction.NICKNAME_REGENERATE, AdminActionTargetType.MEMBER, memberId, memberId, "닉네임 재생성");
 
         Member updated = memberQueryService.getMemberById(memberId);
         String email = authQueryService.findEmailByMemberId(memberId).orElse(null);
         return AdminResponse.MemberDetail.from(updated, email);
+    }
+
+    // 처리와 같은 트랜잭션에서 저장한다. 저장이 실패하면 처리도 롤백된다(ADM-08 정책 2).
+    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
+                     Long targetMemberId, String summary) {
+        adminActionLogRepository.save(AdminActionLog.create(
+                adminId, action, targetType, targetId, targetMemberId, summary, currentRequestIp()));
+    }
+
+    private static String sanctionSummary(SuspensionPeriod period, boolean withdrawn) {
+        if (period.isPermanent()) {
+            return "영구 제재 · 탈퇴";
+        }
+        if (withdrawn) {
+            return "벌점 누적 자동 탈퇴";
+        }
+        return switch (period) {
+            case ONE_DAY -> "1일 정지";
+            case THREE_DAYS -> "3일 정지";
+            case FIVE_DAYS -> "5일 정지";
+            case PERMANENT -> "영구 정지";
+        };
+    }
+
+    // server.forward-headers-strategy=framework라 프록시 뒤에서도 getRemoteAddr()가 클라이언트 IP를 준다.
+    private static String currentRequestIp() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            HttpServletRequest request = attributes.getRequest();
+            return request.getRemoteAddr();
+        }
+        return null;
     }
 }

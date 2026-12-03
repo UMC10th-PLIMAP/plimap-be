@@ -6,7 +6,7 @@
 
 ---
 
-## 테이블 목록 (23개)
+## 테이블 목록 (24개)
 
 | 도메인 | 테이블 | 설명 |
 |---|---|---|
@@ -33,6 +33,7 @@
 | **report** | report | 회원 또는 공개 PIN에 대한 회원 신고 이력 |
 | **notification** | notification | 팔로우·PIN 등록·PIN 좋아요에 대해 수신자에게 전달되는 알림(내소식) |
 | **inquiry** | inquiry | 로그인 여부와 무관하게 접수하는 1:1 문의(카테고리·제목·내용·답변받을 이메일) |
+| **admin** | admin_action_log | 관리자 처리 기록(관리자·액션·대상·결과 요약·메모·IP). 추가만 하고, 회원과 FK로 연결하지 않음 |
 
 ---
 
@@ -108,6 +109,9 @@ TodaySongStatus: ACTIVE, ARCHIVED, DELETED
 InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
                  PIN_REGISTRATION_OR_PLAYBACK_ERROR, REPORT_SANCTION_APPEAL,
                  APP_BUG_OR_ERROR, OTHER
+AdminAction: PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS,
+             PROFILE_PENALTY, NICKNAME_REGENERATE
+AdminActionTargetType: PIN, MEMBER
 ~~~
 
 | Enum | 표현하는 상태 | 저장 방식 |
@@ -127,6 +131,8 @@ InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
 | `NotificationType` | 알림이 팔로우·PIN 등록·PIN 좋아요 중 어떤 이벤트로 생성됐는지 구분 | `notification.type`에 저장 |
 | `TodaySongStatus` | 오늘의 곡 게시 상태 | `today_song.status`에 저장 |
 | `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
+| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성) | `admin_action_log.action`에 저장 |
+| `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
 | `InquiryCategory` | 계정 정지/탈퇴·로그인/인증 오류·PIN 등록/재생 오류·신고/제재 이의제기·앱 버그/오류·기타 문의 사유 | `inquiry.category`에 저장 |
 
 음악 제공자는 화면에서 특정 서비스가 확정되지 않았으므로 track.provider에 문자열로 저장하고,
@@ -929,6 +935,33 @@ CREATE TABLE weekly_track_ranking_item
 CREATE INDEX idx_weekly_track_ranking_item_track_id ON weekly_track_ranking_item (track_id);
 ~~~
 
+### admin_action_log
+
+관리자 활동 로그(ADM-08)다. 처리와 같은 트랜잭션에서 저장하므로 저장이 실패하면 처리도 롤백된다.
+대상 회원이 탈퇴(하드 삭제)하거나 관리자 계정이 지워져도 남아야 하므로 `admin_id`·`target_member_id`에 FK를 두지 않는다.
+`target_member_id`는 대상 회원으로 로그를 찾기 위한 값으로, 핀 제재는 작성자 ID를 담고 핀 신고 반려는 비운다.
+이메일 원문·사진 URL 같은 개인정보는 저장하지 않는다.
+
+~~~sql
+CREATE TABLE admin_action_log
+(
+    id               BIGSERIAL PRIMARY KEY,
+    admin_id         BIGINT       NOT NULL,
+    action           VARCHAR(40)  NOT NULL,
+    target_type      VARCHAR(20)  NOT NULL,
+    target_id        VARCHAR(100) NOT NULL,
+    target_member_id BIGINT,
+    summary          VARCHAR(200),
+    memo             VARCHAR(200),
+    ip               VARCHAR(45),
+    created_at       TIMESTAMPTZ  NOT NULL
+);
+
+CREATE INDEX idx_admin_action_log_created_at ON admin_action_log (created_at);
+CREATE INDEX idx_admin_action_log_target ON admin_action_log (target_type, target_id);
+CREATE INDEX idx_admin_action_log_target_member_id ON admin_action_log (target_member_id);
+~~~
+
 ---
 
 ## 변경 이력
@@ -959,3 +992,4 @@ CREATE INDEX idx_weekly_track_ranking_item_track_id ON weekly_track_ranking_item
 | 0.13.0 | 2026-11-29 | 오늘의 곡 등록·상세·보관·삭제를 위한 `today_song` 테이블 추가 |
 | 0.14.0 | 2026-12-01 | 주간 곡 랭킹 스냅샷·순위 항목 테이블과 관계도, 기준일·스냅샷 내 순위 및 곡 유일성, CHECK 제약과 인덱스 반영 |
 | 0.14.1 | 2026-12-02 | 탈퇴 하드 삭제로 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼을 앱에서 더 이상 읽고 쓰지 않음. 무중단 배포 중 기존 revision이 이 컬럼을 쓰므로, 기존 revision이 트래픽·롤백 대상에서 빠진 뒤 후속 Migration으로 삭제 (정책 8) |
+| 0.15.0 | 2026-12-03 | 관리자 활동 로그 `admin_action_log` 테이블과 `AdminAction`·`AdminActionTargetType` Enum 추가 (ADM-08) |

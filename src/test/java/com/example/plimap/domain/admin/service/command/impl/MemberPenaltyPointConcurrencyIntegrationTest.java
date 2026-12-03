@@ -49,6 +49,8 @@ import org.springframework.test.context.ActiveProfiles;
 @Import({PostgisContainerConfiguration.class, RedisContainerConfiguration.class})
 class MemberPenaltyPointConcurrencyIntegrationTest {
 
+    private static final Long ADMIN_ID = 999L;
+
     private static final int PIN_COUNT = 3;
     private static final GeometryFactory GEOMETRY_FACTORY = new GeometryFactory(new PrecisionModel(), 4326);
 
@@ -144,7 +146,7 @@ class MemberPenaltyPointConcurrencyIntegrationTest {
                 futures.add(executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    adminCommandService.grantPinSanction(pinId, reportId, SuspensionPeriod.ONE_DAY);
+                    adminCommandService.grantPinSanction(ADMIN_ID, pinId, reportId, SuspensionPeriod.ONE_DAY);
                     return null;
                 }));
             }

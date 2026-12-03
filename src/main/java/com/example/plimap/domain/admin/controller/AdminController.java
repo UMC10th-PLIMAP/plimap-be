@@ -42,40 +42,45 @@ public class AdminController implements AdminControllerDocs {
     @Override
     @PostMapping("/pins/{pinId}/penalty")
     public ApiResponse<Void> reviewPinReport(
+            @AuthenticationPrincipal AuthMember authMember,
             @PathVariable Long pinId,
             @RequestBody @Valid AdminReqDTO.PenaltyDecision request
     ) {
-        adminCommandService.reviewPinReport(pinId, request.grantPenalty());
+        adminCommandService.reviewPinReport(authMember.getMember().getId(), pinId, request.grantPenalty());
         return ApiResponse.success(AdminSuccessCode.PIN_PENALTY_REVIEWED, null);
     }
 
     @Override
     @PostMapping("/members/{memberId}/penalty")
     public ApiResponse<Void> reviewProfileReport(
+            @AuthenticationPrincipal AuthMember authMember,
             @PathVariable Long memberId,
             @RequestBody @Valid AdminReqDTO.PenaltyDecision request
     ) {
-        adminCommandService.reviewProfileReport(memberId, request.grantPenalty());
+        adminCommandService.reviewProfileReport(authMember.getMember().getId(), memberId, request.grantPenalty());
         return ApiResponse.success(AdminSuccessCode.PROFILE_PENALTY_REVIEWED, null);
     }
 
     @Override
     @PostMapping("/pins/{pinId}/sanctions")
     public ApiResponse<Void> grantPinSanction(
+            @AuthenticationPrincipal AuthMember authMember,
             @PathVariable Long pinId,
             @RequestBody @Valid AdminReqDTO.PinSanctionDecision request
     ) {
-        adminCommandService.grantPinSanction(pinId, request.reportId(), request.period());
+        adminCommandService.grantPinSanction(authMember.getMember().getId(), pinId, request.reportId(), request.period());
         return ApiResponse.success(AdminSuccessCode.PIN_SANCTION_GRANTED, null);
     }
 
     @Override
     @PostMapping("/members/{memberId}/sanctions")
     public ApiResponse<Void> grantMemberSanction(
+            @AuthenticationPrincipal AuthMember authMember,
             @PathVariable Long memberId,
             @RequestBody @Valid AdminReqDTO.MemberSanctionDecision request
     ) {
-        adminCommandService.grantMemberSanction(memberId, request.period(), request.category(), request.detail());
+        adminCommandService.grantMemberSanction(
+                authMember.getMember().getId(), memberId, request.period(), request.category(), request.detail());
         return ApiResponse.success(AdminSuccessCode.MEMBER_SANCTION_GRANTED, null);
     }
 
@@ -117,10 +122,13 @@ public class AdminController implements AdminControllerDocs {
 
     @Override
     @PostMapping("/members/{memberId}/nickname/regenerate")
-    public ApiResponse<AdminResponse.MemberDetail> regenerateMemberNickname(@PathVariable Long memberId) {
+    public ApiResponse<AdminResponse.MemberDetail> regenerateMemberNickname(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long memberId
+    ) {
         return ApiResponse.success(
                 AdminSuccessCode.MEMBER_NICKNAME_REGENERATED,
-                adminCommandService.regenerateMemberNickname(memberId)
+                adminCommandService.regenerateMemberNickname(authMember.getMember().getId(), memberId)
         );
     }
 

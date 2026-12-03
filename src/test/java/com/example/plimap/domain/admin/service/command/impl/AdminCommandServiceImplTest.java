@@ -1,7 +1,11 @@
 package com.example.plimap.domain.admin.service.command.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.entity.AdminActionLog;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.exception.AdminException;
+import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
@@ -20,6 +24,7 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -37,6 +42,8 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AdminCommandServiceImplTest {
+
+    private static final Long ADMIN_ID = 999L;
 
     private static final Long PIN_ID = 10L;
     private static final Long MEMBER_ID = 1L;
@@ -69,19 +76,27 @@ class AdminCommandServiceImplTest {
     @Mock
     private AuthQueryService authQueryService;
 
+    @Mock
+    private AdminActionLogRepository adminActionLogRepository;
+
     @Test
     void 핀_신고를_반려하면_신고누적만_초기화한다() {
-        adminCommandService.reviewPinReport(PIN_ID, false);
+        adminCommandService.reviewPinReport(ADMIN_ID, PIN_ID, false);
 
         verify(pinCommandService).resetPinReportCount(PIN_ID);
         verify(reportCommandService).markPinReportsReviewed(PIN_ID);
         verify(pinQueryService, never()).getActivePin(PIN_ID);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAdminId()).isEqualTo(ADMIN_ID);
+        assertThat(log.getAction()).isEqualTo(AdminAction.PIN_REPORT_DISMISS);
+        assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.PIN);
+        assertThat(log.getTargetId()).isEqualTo(String.valueOf(PIN_ID));
         verifyNoInteractions(memberCommandService);
     }
 
     @Test
     void 핀_신고_검토_API에_벌점_부여를_요청하면_거부된다() {
-        assertThatThrownBy(() -> adminCommandService.reviewPinReport(PIN_ID, true))
+        assertThatThrownBy(() -> adminCommandService.reviewPinReport(ADMIN_ID, PIN_ID, true))
                 .isInstanceOf(AdminException.class);
 
         verifyNoInteractions(pinCommandService, memberCommandService, reportCommandService);
@@ -89,7 +104,7 @@ class AdminCommandServiceImplTest {
 
     @Test
     void 프로필_신고를_반려하면_신고누적을_초기화하고_신고를_처리완료로_표시한다() {
-        adminCommandService.reviewProfileReport(MEMBER_ID, false);
+        adminCommandService.reviewProfileReport(ADMIN_ID, MEMBER_ID, false);
 
         verify(memberCommandService).resetReportCount(MEMBER_ID);
         verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
@@ -98,10 +113,10 @@ class AdminCommandServiceImplTest {
 
     @Test
     void 프로필_신고_검토_API에_벌점_부여를_요청하면_거부된다() {
-        assertThatThrownBy(() -> adminCommandService.reviewProfileReport(MEMBER_ID, true))
+        assertThatThrownBy(() -> adminCommandService.reviewProfileReport(ADMIN_ID, MEMBER_ID, true))
                 .isInstanceOf(AdminException.class);
 
-        verifyNoInteractions(memberCommandService, memberQueryService);
+        verifyNoInteractions(memberCommandService, memberQueryService, adminActionLogRepository);
     }
 
     @Test
@@ -116,12 +131,16 @@ class AdminCommandServiceImplTest {
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.THREE_DAYS, ReportCategory.ABUSE_OR_HATE_SPEECH, null))
                 .thenReturn(false);
 
-        adminCommandService.grantPinSanction(PIN_ID, REPORT_ID, SuspensionPeriod.THREE_DAYS);
+        adminCommandService.grantPinSanction(ADMIN_ID, PIN_ID, REPORT_ID, SuspensionPeriod.THREE_DAYS);
 
         verify(pinCommandService).penalizePin(PIN_ID);
         verify(reportCommandService, never()).markPinReportsReviewed(PIN_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.THREE_DAYS, ReportCategory.ABUSE_OR_HATE_SPEECH, null);
         verifyNoInteractions(memberWithdrawalCommandService);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.PIN_PENALTY);
+        assertThat(log.getTargetMemberId()).isEqualTo(MEMBER_ID);
+        assertThat(log.getSummary()).isEqualTo("3일 정지 · 신고 #" + REPORT_ID);
     }
 
     @Test
@@ -130,7 +149,7 @@ class AdminCommandServiceImplTest {
                 REPORT_ID, 999L, ReportCategory.OTHER, "상세", "신고자", Instant.now());
         when(reportQueryService.getReasonById(REPORT_ID)).thenReturn(reasonForOtherPin);
 
-        assertThatThrownBy(() -> adminCommandService.grantPinSanction(PIN_ID, REPORT_ID, SuspensionPeriod.ONE_DAY))
+        assertThatThrownBy(() -> adminCommandService.grantPinSanction(ADMIN_ID, PIN_ID, REPORT_ID, SuspensionPeriod.ONE_DAY))
                 .isInstanceOf(ReportException.class);
 
         verifyNoInteractions(pinQueryService, pinCommandService, memberCommandService);
@@ -148,12 +167,15 @@ class AdminCommandServiceImplTest {
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null))
                 .thenReturn(true);
 
-        adminCommandService.grantPinSanction(PIN_ID, REPORT_ID, SuspensionPeriod.FIVE_DAYS);
+        adminCommandService.grantPinSanction(ADMIN_ID, PIN_ID, REPORT_ID, SuspensionPeriod.FIVE_DAYS);
 
-        InOrder order = inOrder(pinCommandService, memberCommandService, memberWithdrawalCommandService);
+        InOrder order = inOrder(pinCommandService, memberCommandService, adminActionLogRepository,
+                memberWithdrawalCommandService);
         order.verify(pinCommandService).penalizePin(PIN_ID);
         order.verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null);
+        order.verify(adminActionLogRepository).save(any(AdminActionLog.class));
         order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
+        assertThat(savedLog().getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 신고 #" + REPORT_ID);
     }
 
     @Test
@@ -162,7 +184,7 @@ class AdminCommandServiceImplTest {
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null))
                 .thenReturn(false);
 
-        adminCommandService.grantMemberSanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
+        adminCommandService.grantMemberSanction(ADMIN_ID, MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
 
         verify(memberCommandService).replacePenalizedNickname(MEMBER_ID, "참새");
         verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
@@ -179,9 +201,12 @@ class AdminCommandServiceImplTest {
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반"))
                 .thenReturn(true);
 
-        adminCommandService.grantMemberSanction(MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
+        adminCommandService.grantMemberSanction(ADMIN_ID, MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
 
         verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.PROFILE_PENALTY);
+        assertThat(log.getSummary()).isEqualTo("영구 제재 · 탈퇴 · 닉네임 변경");
     }
 
     @Test
@@ -192,12 +217,19 @@ class AdminCommandServiceImplTest {
         when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(updated);
         when(authQueryService.findEmailByMemberId(MEMBER_ID)).thenReturn(Optional.of("a@example.com"));
 
-        AdminResponse.MemberDetail result = adminCommandService.regenerateMemberNickname(MEMBER_ID);
+        AdminResponse.MemberDetail result = adminCommandService.regenerateMemberNickname(ADMIN_ID, MEMBER_ID);
 
         verify(memberCommandService).regenerateNickname(MEMBER_ID, "참새");
         verify(memberCommandService, never()).applySanction(any(), any(), any(), any());
         assertThat(result.nickname()).isEqualTo("참새");
         assertThat(result.email()).isEqualTo("a@example.com");
         verifyNoInteractions(memberWithdrawalCommandService, reportCommandService, pinCommandService);
+        assertThat(savedLog().getAction()).isEqualTo(AdminAction.NICKNAME_REGENERATE);
+    }
+
+    private AdminActionLog savedLog() {
+        ArgumentCaptor<AdminActionLog> captor = ArgumentCaptor.forClass(AdminActionLog.class);
+        verify(adminActionLogRepository).save(captor.capture());
+        return captor.getValue();
     }
 }
