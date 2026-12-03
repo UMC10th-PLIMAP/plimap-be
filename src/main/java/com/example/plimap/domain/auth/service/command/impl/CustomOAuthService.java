@@ -15,7 +15,6 @@ import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -108,9 +107,9 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
                     rejectIfRejoinBanned(provider, dto);
                     return createMemberWithSocialAccount(provider, dto);
                 });
-        // 벌점 4점 누적으로 자동 탈퇴된 회원은 SocialAccount가 유지되어 여기서 발견되므로 재가입을 차단한다.
-        // 자발적 탈퇴는 SocialAccount를 하드 삭제하므로 이 분기에 도달하지 않고 새 회원으로 처리된다.
-        if (member.getWithdrawalReason() == WithdrawalReason.PENALTY) {
+        // 이전 정책으로 자동 탈퇴된 회원은 SocialAccount가 남아 여기서 발견된다. 기동 시 정리(LegacyWithdrawnMemberCleanup)
+        // 전이거나 정리에 실패한 경우에도 로그인되지 않게 막는다. 현재 탈퇴는 회원을 하드 삭제해 이 분기에 오지 않는다.
+        if (member.getStatus() == MemberStatus.WITHDRAWN) {
             throw new SanctionedMemberAuthenticationException(member);
         }
         // 정지 중인 회원은 로그인 자체를 차단해 리다이렉트로 제재 정보를 바로 전달한다.

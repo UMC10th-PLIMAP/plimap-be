@@ -27,15 +27,24 @@ public class WithdrawnBanCommandServiceImpl implements WithdrawnBanCommandServic
 
     @Override
     public void banMember(Long memberId, WithdrawnBanReason reason) {
-        Instant now = Instant.now();
+        banMember(memberId, reason, Instant.now());
+    }
+
+    @Override
+    public void banMember(Long memberId, WithdrawnBanReason reason, Instant withdrawnAt) {
+        Instant expiresAt = withdrawnAt.plus(BAN_DURATION);
+        // 이미 만료된 제한은 남기지 않는다(이전 정책 탈퇴자 중 14일이 지난 회원).
+        if (!expiresAt.isAfter(Instant.now())) {
+            return;
+        }
         List<SocialAccount> accounts = socialAccountRepository.findByMember_IdInOrderByCreatedAtAsc(List.of(memberId));
         for (SocialAccount account : accounts) {
             withdrawnBanRepository.upsert(
                     account.getProvider().name(),
                     socialSubjectHasher.hash(account.getProvider(), account.getProviderSubject()),
                     reason.name(),
-                    now,
-                    now.plus(BAN_DURATION));
+                    withdrawnAt,
+                    expiresAt);
         }
     }
 

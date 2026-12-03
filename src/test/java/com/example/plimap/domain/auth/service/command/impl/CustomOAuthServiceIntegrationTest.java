@@ -11,7 +11,6 @@ import com.example.plimap.domain.auth.repository.SocialAccountRepository;
 import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.global.security.SocialSubjectHasher;
 import com.example.plimap.support.PostgisContainerConfiguration;
@@ -128,10 +127,9 @@ class CustomOAuthServiceIntegrationTest {
     }
 
     @Test
-    void 벌점으로_자동_탈퇴된_회원이_같은_소셜_계정으로_재로그인하면_예외가_발생한다() {
+    void 이전_정책으로_자동_탈퇴되어_정리되지_않은_회원이_재로그인하면_예외가_발생한다() {
         Member member = memberRepository.saveAndFlush(Member.builder().build());
         ReflectionTestUtils.setField(member, "status", MemberStatus.WITHDRAWN);
-        ReflectionTestUtils.setField(member, "withdrawalReason", WithdrawalReason.PENALTY);
         memberRepository.saveAndFlush(member);
         socialAccountRepository.saveAndFlush(
                 SocialAccount.create(member, AuthProvider.KAKAO, "banned-subject", "banned@example.com"));

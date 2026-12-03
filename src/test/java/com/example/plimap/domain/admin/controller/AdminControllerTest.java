@@ -239,7 +239,7 @@ class AdminControllerTest {
     void 회원_목록_조회에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.MemberSummary summary = new AdminResponse.MemberSummary(
-                2L, "닉네임", "이름", MemberStatus.ACTIVE, null, 0, null, Instant.now());
+                2L, "닉네임", "이름", MemberStatus.ACTIVE, 0, null, Instant.now());
         when(adminQueryService.getMembers("검색어", MemberStatus.ACTIVE, 1, 10))
                 .thenReturn(new AdminResponse.MemberPage(List.of(summary), 1, 1, 10));
 
@@ -256,7 +256,7 @@ class AdminControllerTest {
     void 회원_상세_조회에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.MemberDetail detail = new AdminResponse.MemberDetail(
-                2L, "닉네임", "이름", "a@example.com", MemberStatus.ACTIVE, MemberRole.USER, null, 0, null, null, Instant.now());
+                2L, "닉네임", "이름", "a@example.com", MemberStatus.ACTIVE, MemberRole.USER, 0, null, Instant.now());
         when(adminQueryService.getMemberDetail(2L)).thenReturn(detail);
 
         mockMvc.perform(get("/api/v1/admin/members/2")
@@ -270,7 +270,7 @@ class AdminControllerTest {
     void 회원_닉네임_강제_재생성에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.MemberDetail detail = new AdminResponse.MemberDetail(
-                2L, "참새", "이름", null, MemberStatus.ACTIVE, MemberRole.USER, null, 0, null, null, Instant.now());
+                2L, "참새", "이름", null, MemberStatus.ACTIVE, MemberRole.USER, 0, null, Instant.now());
         when(adminCommandService.regenerateMemberNickname(2L)).thenReturn(detail);
 
         mockMvc.perform(post("/api/v1/admin/members/2/nickname/regenerate")

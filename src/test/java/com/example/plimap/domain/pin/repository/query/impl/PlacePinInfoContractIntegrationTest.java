@@ -107,20 +107,6 @@ class PlacePinInfoContractIntegrationTest {
         assertThat(result.get(place.getId()).firstPinCreatorNickname()).isEqualTo("첫작성자");
     }
 
-    @Test
-    void 최초_활성_PIN_작성자가_탈퇴한_회원이면_플리맵사용자를_반환한다() {
-        Member writer = memberRepository.findById(firstWriter.getId()).orElseThrow();
-        writer.withdrawVoluntarily();
-        entityManager.flush();
-        entityManager.clear();
-
-        Map<Long, PlacePinInfo> result =
-                pinQueryRepository.findPinInfosByPlaceIds(List.of(place.getId()), null);
-
-        assertThat(result.get(place.getId()).firstPinCreatorNickname())
-                .isEqualTo("플리맵사용자");
-    }
-
     private Member member(String nickname) {
         return Member.builder()
                 .name(nickname)

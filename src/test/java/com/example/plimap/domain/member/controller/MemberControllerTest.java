@@ -8,7 +8,6 @@ import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -132,7 +131,7 @@ class MemberControllerTest {
     void 내_프로필_조회에_성공하면_200과_MY_PROFILE_FETCHED_응답을_반환한다() throws Exception {
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
                 AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L, true,
-                MemberStatus.ACTIVE, null, null, null, null, 0, null);
+                MemberStatus.ACTIVE, null, null, null, 0, null);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 
         mockMvc.perform(get("/api/v1/members/me")
@@ -163,7 +162,7 @@ class MemberControllerTest {
 
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
                 AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L, false,
-                MemberStatus.SUSPENDED, Instant.parse("2026-08-20T00:00:00Z"), null,
+                MemberStatus.SUSPENDED, Instant.parse("2026-08-20T00:00:00Z"),
                 ReportCategory.ABUSE_OR_HATE_SPEECH, "욕설 반복 신고 누적", 2, SuspensionPeriod.THREE_DAYS);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 
@@ -179,7 +178,7 @@ class MemberControllerTest {
     }
 
     @Test
-    void 벌점으로_탈퇴된_회원의_내_프로필_조회는_탈퇴_사유를_함께_반환한다() throws Exception {
+    void 탈퇴_상태_회원의_내_프로필_조회는_제재_정보를_함께_반환한다() throws Exception {
         // MemberStatusInterceptor가 WITHDRAWN 회원의 GET /api/v1/members/me도
         // 허용 목록으로 통과시키는지까지 검증한다.
         Member withdrawnMember = Member.builder().build();
@@ -189,7 +188,7 @@ class MemberControllerTest {
 
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
                 AUTH_MEMBER_ID, "플리맵사용자", null, null, null, 0L, 0L, Instant.parse("2026-01-01T00:00:00Z"), 0L, false,
-                MemberStatus.WITHDRAWN, null, WithdrawalReason.PENALTY,
+                MemberStatus.WITHDRAWN, null,
                 ReportCategory.OBSCENE_OR_HARMFUL, "음란물 반복 게시", 4, SuspensionPeriod.PERMANENT);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 
@@ -197,7 +196,6 @@ class MemberControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.status").value("WITHDRAWN"))
-                .andExpect(jsonPath("$.result.withdrawalReason").value("PENALTY"))
                 .andExpect(jsonPath("$.result.reasonCategory").value("OBSCENE_OR_HARMFUL"))
                 .andExpect(jsonPath("$.result.reasonDetail").value("음란물 반복 게시"))
                 .andExpect(jsonPath("$.result.penaltyPoint").value(4))
