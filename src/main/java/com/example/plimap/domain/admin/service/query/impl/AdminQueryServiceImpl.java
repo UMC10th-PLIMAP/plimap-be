@@ -12,9 +12,11 @@ import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
+import com.example.plimap.domain.report.dto.MemberReportReason;
 import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +42,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private final ReportQueryService reportQueryService;
     private final AuthQueryService authQueryService;
     private final InquiryQueryService inquiryQueryService;
+    private final ProfileImageStorage profileImageStorage;
 
     @Override
     public AdminResponse.ReportedPinPage getReportedPins(PinReportFilter filter, int page, int pageSize) {
@@ -56,6 +59,22 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                 .toList();
 
         return new AdminResponse.ReportedPinPage(items, pinPage.getTotalElements(), page, pageSize);
+    }
+
+    @Override
+    public AdminResponse.ReportedMemberPage getReportedMembers(PinReportFilter filter, int page, int pageSize) {
+        Page<Member> memberPage = memberQueryService.findReportedMembers(filter, PageRequest.of(page - 1, pageSize));
+
+        List<Long> memberIds = memberPage.getContent().stream()
+                .map(Member::getId)
+                .toList();
+        Map<Long, List<MemberReportReason>> reasonsByMember = reportQueryService.findReasonsByMemberIds(memberIds);
+
+        List<AdminResponse.ReportedMemberItem> items = memberPage.getContent().stream()
+                .map(member -> toReportedMemberItem(member, reasonsByMember.getOrDefault(member.getId(), List.of())))
+                .toList();
+
+        return new AdminResponse.ReportedMemberPage(items, memberPage.getTotalElements(), page, pageSize);
     }
 
     @Override
@@ -91,6 +110,25 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     @Override
     public AdminResponse.InquiryDetail getInquiryDetail(Long inquiryId) {
         return AdminResponse.InquiryDetail.from(inquiryQueryService.getInquiry(inquiryId));
+    }
+
+    private AdminResponse.ReportedMemberItem toReportedMemberItem(Member member, List<MemberReportReason> reasons) {
+        List<AdminResponse.ReportReasonItem> reasonItems = reasons.stream()
+                .map(reason -> new AdminResponse.ReportReasonItem(
+                        reason.reportId(), reason.category(), reason.detail(), reason.reporterNickname(), reason.createdAt()))
+                .toList();
+
+        return new AdminResponse.ReportedMemberItem(
+                member.getId(),
+                member.getNickname(),
+                profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey()),
+                member.getIntroduction(),
+                member.getStatus(),
+                member.getPenaltyPoint(),
+                member.getReportCount(),
+                member.getReportCount() >= REPORT_HIDE_THRESHOLD,
+                reasonItems
+        );
     }
 
     private AdminResponse.ReportedPinItem toReportedPinItem(ReportedPinInfo info, List<ReportReason> reasons) {

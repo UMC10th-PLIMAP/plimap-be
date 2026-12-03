@@ -9,6 +9,8 @@ public interface AdminQueryService {
 
     AdminResponse.ReportedPinPage getReportedPins(PinReportFilter filter, int page, int pageSize);
 
+    AdminResponse.ReportedMemberPage getReportedMembers(PinReportFilter filter, int page, int pageSize);
+
     AdminResponse.MemberPage getMembers(String query, MemberStatus status, int page, int pageSize);
 
     AdminResponse.MemberDetail getMemberDetail(Long memberId);

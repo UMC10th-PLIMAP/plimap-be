@@ -21,6 +21,7 @@ import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
+import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
@@ -84,6 +85,11 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     @Override
     public Page<Member> searchMembers(String query, MemberStatus status, Pageable pageable) {
         return memberQueryRepository.searchMembers(query, status, pageable);
+    }
+
+    @Override
+    public Page<Member> findReportedMembers(PinReportFilter filter, Pageable pageable) {
+        return memberQueryRepository.findReportedMembers(filter, pageable);
     }
 
     @Override

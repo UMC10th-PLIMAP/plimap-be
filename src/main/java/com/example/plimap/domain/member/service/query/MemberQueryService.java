@@ -5,6 +5,7 @@ import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
+import com.example.plimap.domain.pin.enums.PinReportFilter;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +17,8 @@ public interface MemberQueryService {
     Member getMemberById(Long memberId);
 
     Page<Member> searchMembers(String query, MemberStatus status, Pageable pageable);
+
+    Page<Member> findReportedMembers(PinReportFilter filter, Pageable pageable);
 
     List<Member> findAllFollowers(Long memberId);
 
