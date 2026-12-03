@@ -273,6 +273,23 @@ class NotificationQueryRepositoryImplTest {
         assertThat(page.hasNext()).isFalse();
     }
 
+    @Test
+    void 삭제된_핀을_가리키는_알림은_노출되지_않는다() {
+        // given: 알림을 만든 뒤 핀이 소프트 삭제된 경우(알림 생성과 핀 삭제가 겹친 경우)
+        Pin pin = pinRepository.findById(pinLikedNotification.getPin().getId()).orElseThrow();
+        pin.delete();
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Pagination<NotificationRow> page =
+                notificationQueryRepository.findNotifications(recipient.getId(), null, 10);
+
+        // then
+        assertThat(page.data()).extracting(row -> row.notification().getId())
+                .containsExactly(followNotification.getId());
+    }
+
     private Member createMember(String name, String nickname) {
         return Member.builder()
                 .name(name)
