@@ -708,10 +708,14 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                         ReportedPinInfo.class,
                         pin.id,
                         track.title,
+                        track.artistName,
+                        pin.introduction,
+                        pin.clipStartMs,
                         place.name,
                         member.id,
                         member.nickname,
                         member.status,
+                        member.penaltyPoint,
                         pin.reportCount,
                         pin.createdAt
                 ))
