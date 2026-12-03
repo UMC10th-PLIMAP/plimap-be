@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
-import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -265,9 +264,8 @@ class TodaySongIntegrationTest {
         createSlot(viewer, request, HOME_SLOT_TIME.minusSeconds(1));
         jdbcTemplate.update("UPDATE member SET status = 'SUSPENDED', suspended_until = ? WHERE id = ?",
                 Timestamp.from(HOME_SLOT_TIME.plusSeconds(600)), suspended);
-        Member withdrawnMember = memberRepository.findById(withdrawn).orElseThrow();
-        withdrawnMember.withdrawVoluntarily();
-        memberRepository.save(withdrawnMember);
+        jdbcTemplate.update("UPDATE member SET status = 'WITHDRAWN', deleted_at = ? WHERE id = ?",
+                Timestamp.from(HOME_SLOT_TIME), withdrawn);
 
         List<Long> recentMembers = new ArrayList<>();
         for (int secondsAgo = 7; secondsAgo >= 1; secondsAgo--) {
@@ -317,7 +315,7 @@ class TodaySongIntegrationTest {
     }
 
     private Long createMember() {
-        return memberRepository.save(Member.create(AuthProvider.GOOGLE, MemberRole.USER)).getId();
+        return memberRepository.save(Member.create(MemberRole.USER)).getId();
     }
 
     private TodaySongRequest.Create prepareTrack(Long itunesTrackId, String videoId) {

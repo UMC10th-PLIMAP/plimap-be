@@ -21,7 +21,7 @@ public class NotificationConverter {
                 notification.getId(),
                 notification.getType(),
                 notification.getActor().getId(),
-                notification.getActor().getDisplayNickname(),
+                notification.getActor().getNickname(),
                 actorProfileImageUrl,
                 isFollowing,
                 isFollowingViewer,

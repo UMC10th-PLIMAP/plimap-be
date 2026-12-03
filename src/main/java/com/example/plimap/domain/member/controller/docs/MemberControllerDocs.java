@@ -91,7 +91,7 @@ public interface MemberControllerDocs {
 
                     pinRegisteredToday는 오늘(KST) 이미 핀을 등록했는지입니다. 핀은 하루 1회만 등록할 수 있고 삭제한 핀도 횟수에 포함되므로, true면 다음 날 00:00(KST)까지 등록할 수 없습니다(등록 시 PIN_DAILY_LIMIT_EXCEEDED 429).
 
-                    정지(SUSPENDED)·탈퇴(WITHDRAWN) 회원도 조회할 수 있으며, 이 경우 status/suspendedUntil/withdrawalReason/reasonCategory/reasonDetail로 제재 상태·해제일·사유를 함께 확인할 수 있습니다. 제재 이력이 전혀 없는 ACTIVE 회원은 suspendedUntil/withdrawalReason/reasonCategory/reasonDetail이 모두 null입니다.
+                    정지(SUSPENDED) 회원도 조회할 수 있으며, 이 경우 status/suspendedUntil/reasonCategory/reasonDetail로 제재 상태·해제일·사유를 함께 확인할 수 있습니다. 제재 이력이 전혀 없는 ACTIVE 회원은 suspendedUntil/reasonCategory/reasonDetail이 모두 null입니다.
 
                     penaltyPoint는 누적 벌점(절대 리셋되지 않음)이고, lastPenaltyPeriod는 가장 최근 제재 시 적용된 기간(ONE_DAY/THREE_DAYS/FIVE_DAYS/PERMANENT)입니다. 한 번도 제재받은 적 없는 회원은 penaltyPoint가 0, lastPenaltyPeriod가 null입니다. 정지가 해제(liftSuspension)되어 ACTIVE로 복귀한 회원은 suspendedUntil만 null로 초기화될 뿐, penaltyPoint/lastPenaltyPeriod/reasonCategory/reasonDetail은 마지막 제재 이력이 그대로 남아있습니다.
                     """
@@ -703,10 +703,8 @@ public interface MemberControllerDocs {
             description = """
                     로그인한 회원 자신을 자발적으로 탈퇴 처리합니다.
 
-                    - 닉네임은 `플리맵사용자{memberId}`로 마스킹되고(원래 닉네임은 관리자 확인용으로 보존), 프로필 이미지와 자기소개는 삭제됩니다.
-                    - 좋아요 목록과 등록한 핀은 유지됩니다.
-                    - 팔로우/팔로워 관계는 양방향 모두 삭제됩니다.
-                    - 소셜 계정 연동 정보는 삭제되어, 이후 동일한 소셜 계정으로 재가입할 수 있습니다.
+                    - 회원 정보와 모든 활동 기록(핀·좋아요·팔로우·차단·신고·알림·프로필 이미지)을 완전히 삭제하며 복구할 수 없습니다.
+                    - 같은 소셜 계정으로는 탈퇴일로부터 14일 동안 재가입할 수 없습니다(로그인 시 `account_temporarily_banned`).
                     - 처리 후 현재 세션의 액세스/리프레시 토큰을 무효화하고 로그아웃 쿠키를 반환합니다.
                     - 탈퇴 전에 소셜 로그인 연결을 끊습니다. 카카오는 서버가 바로 끊고, 애플/구글은 로그인 때 저장한 토큰으로 끊습니다.
                     - 애플/구글 연결을 끊지 못하면(저장된 토큰 없음·만료) 409 `AUTH_APPLE_REAUTH_REQUIRED` / `AUTH_GOOGLE_REAUTH_REQUIRED`를 반환하고 탈퇴하지 않습니다. 앱은 해당 provider로 다시 로그인해 받은 code를 요청 바디 `authorizationCode`에 담아 다시 호출합니다.

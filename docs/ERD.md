@@ -112,15 +112,15 @@ InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
 
 | Enum | 표현하는 상태 | 저장 방식 |
 |---|---|---|
-| `MemberStatus` | 회원의 정상 이용·정지·탈퇴 상태 | `member.status`에 저장 |
+| `MemberStatus` | 회원의 정상 이용·정지 상태. `WITHDRAWN`은 이전 정책(소프트 삭제) 탈퇴자와 재가입 제한 응답에만 쓰며, 현재 탈퇴는 회원을 하드 삭제한다 | `member.status`에 저장 |
 | `PlaceSource` | 장소가 외부 장소 검색·주소 검색·지도 직접 선택 중 어느 경로로 만들어졌는지 구분 | `place.source`에 저장 |
 | `PinSortType` | 장소별 곡에 등록된 PIN 목록을 인기순·최신순 중 어떤 기준으로 조회할지 표현 | API 요청용, DB에 저장하지 않음 |
 | `PlaceTrackSort` | 장소의 곡 목록을 인기순·최신순 중 어떤 기준으로 조회할지 표현 | API 요청용, DB에 저장하지 않음 |
 | `AvailabilityStatus` | 현재 위치와 장소·기존 PIN 상태를 바탕으로 PIN 등록 가능 여부와 불가 사유를 표현 | API 응답용 계산값, DB에 저장하지 않음 |
 | `NicknameCheckFailReason` | 닉네임 사용 불가 사유를 길이·형식·금칙어·중복 기준으로 표현 | API 응답용 계산값, DB에 저장하지 않음 |
 | `MemberRole` | 회원이 일반 사용자인지 관리자인지 구분 | `member.role`에 저장 |
-| `WithdrawalReason` | 탈퇴가 자발적 탈퇴인지 벌점 4점 누적에 의한 자동 탈퇴인지 구분(재가입 허용 여부를 가름) | `member.withdrawal_reason`에 저장 |
-| `AuthProvider` | 회원이 인증한 소셜 로그인 제공자 | `social_account.provider`에 저장, 최초 가입 provider는 `member.join_provider`에 별도 보존 |
+| `WithdrawalReason` | (사용 중단) 이전 정책의 탈퇴 사유. 앱 코드에서 제거했고 컬럼은 후속 Migration에서 삭제 | `member.withdrawal_reason`(사용 중단) |
+| `AuthProvider` | 회원이 인증한 소셜 로그인 제공자 | `social_account.provider`에 저장 (`member.join_provider`는 사용 중단, 후속 Migration에서 삭제) |
 | `TermsType` | 약관이 서비스 이용약관인지 개인정보 처리방침인지 구분 | `terms.type`에 저장 |
 | `PinRegistrationStatus` | 현재 위치와 장소·기존 PIN 상태를 바탕으로 PIN 등록 가능 여부와 불가 사유를 표현 | API 응답용 계산값, DB에 저장하지 않음 |
 | `ReportCategory` | 개인정보 노출·음란/유해·욕설/혐오 표현·상업적/홍보성·기타 신고 사유 | `report.category`에 저장 |
@@ -958,3 +958,4 @@ CREATE INDEX idx_weekly_track_ranking_item_track_id ON weekly_track_ranking_item
 | 0.12.0 | 2026-11-02 | 회원 탈퇴 시 애플/구글 연결을 끊기(revoke) 위해 social_account에 provider refresh token을 AES-GCM으로 암호화해 담는 `encrypted_refresh_token` 컬럼 추가. 카카오는 어드민 키로 연결을 끊으므로 저장하지 않음 |
 | 0.13.0 | 2026-11-29 | 오늘의 곡 등록·상세·보관·삭제를 위한 `today_song` 테이블 추가 |
 | 0.14.0 | 2026-12-01 | 주간 곡 랭킹 스냅샷·순위 항목 테이블과 관계도, 기준일·스냅샷 내 순위 및 곡 유일성, CHECK 제약과 인덱스 반영 |
+| 0.14.1 | 2026-12-02 | 탈퇴 하드 삭제로 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼을 앱에서 더 이상 읽고 쓰지 않음. 무중단 배포 중 기존 revision이 이 컬럼을 쓰므로, 기존 revision이 트래픽·롤백 대상에서 빠진 뒤 후속 Migration으로 삭제 (정책 8) |

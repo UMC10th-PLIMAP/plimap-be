@@ -8,7 +8,6 @@ import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
@@ -259,7 +258,6 @@ class MemberQueryServiceImplTest {
         assertThat(result.pinRegisteredToday()).isTrue();
         assertThat(result.status()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(result.suspendedUntil()).isNull();
-        assertThat(result.withdrawalReason()).isNull();
         assertThat(result.reasonCategory()).isNull();
         assertThat(result.reasonDetail()).isNull();
     }
@@ -291,12 +289,11 @@ class MemberQueryServiceImplTest {
     }
 
     @Test
-    void 자동_탈퇴된_회원도_본인_프로필에서_탈퇴_사유를_조회할_수_있다() {
+    void 탈퇴_상태_회원도_본인_프로필에서_제재_정보를_조회할_수_있다() {
         // given
         Member member = Member.builder().nickname("예림").build();
         ReflectionTestUtils.setField(member, "id", 1L);
         ReflectionTestUtils.setField(member, "status", MemberStatus.WITHDRAWN);
-        ReflectionTestUtils.setField(member, "withdrawalReason", WithdrawalReason.PENALTY);
         ReflectionTestUtils.setField(member, "lastPenaltyCategory", ReportCategory.OBSCENE_OR_HARMFUL);
         ReflectionTestUtils.setField(member, "lastPenaltyDetail", "음란물 반복 게시");
         ReflectionTestUtils.setField(member, "penaltyPoint", 4);
@@ -308,7 +305,6 @@ class MemberQueryServiceImplTest {
 
         // then
         assertThat(result.status()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(result.withdrawalReason()).isEqualTo(WithdrawalReason.PENALTY);
         assertThat(result.reasonCategory()).isEqualTo(ReportCategory.OBSCENE_OR_HARMFUL);
         assertThat(result.reasonDetail()).isEqualTo("음란물 반복 게시");
         assertThat(result.penaltyPoint()).isEqualTo(4);
