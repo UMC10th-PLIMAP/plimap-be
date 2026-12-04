@@ -139,11 +139,16 @@ public class AdminQueryServiceImpl implements AdminQueryService {
 
         return new AdminResponse.ReportedPinItem(
                 info.pinId(),
-                info.pinTitle(),
+                info.trackTitle(),
+                info.trackTitle(),
+                info.artist(),
+                info.comment(),
+                info.clipStartMs(),
                 info.pinLocation(),
                 info.authorMemberId(),
                 info.authorNickname(),
                 info.authorStatus(),
+                info.authorPenaltyPoint(),
                 info.reportCount(),
                 info.reportCount() >= REPORT_HIDE_THRESHOLD,
                 info.createdAt(),

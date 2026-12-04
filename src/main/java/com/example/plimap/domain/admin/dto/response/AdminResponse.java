@@ -32,11 +32,17 @@ public class AdminResponse {
 
     public record ReportedPinItem(
             Long pinId,
+            // 기존 관리자 웹 호환용. trackTitle과 같은 값이다.
             String pinTitle,
+            String trackTitle,
+            String artist,
+            String comment,
+            Integer clipStartMs,
             String pinLocation,
             Long authorMemberId,
             String authorNickname,
             MemberStatus authorStatus,
+            int authorPenaltyPoint,
             int reportCount,
             boolean autoHidden,
             Instant createdAt,
