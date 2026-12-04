@@ -102,6 +102,7 @@ public interface AdminControllerDocs {
             responseCode = "200",
             description = "요청 성공")
     ApiResponse<Void> reviewPinReport(
+            AuthMember authMember,
             @PathVariable Long pinId,
             @RequestBody @Valid AdminReqDTO.PenaltyDecision request
     );
@@ -143,6 +144,7 @@ public interface AdminControllerDocs {
             responseCode = "200",
             description = "요청 성공")
     ApiResponse<Void> reviewProfileReport(
+            AuthMember authMember,
             @PathVariable Long memberId,
             @RequestBody @Valid AdminReqDTO.PenaltyDecision request
     );
@@ -213,6 +215,7 @@ public interface AdminControllerDocs {
             responseCode = "200",
             description = "요청 성공")
     ApiResponse<Void> grantPinSanction(
+            AuthMember authMember,
             @PathVariable Long pinId,
             @RequestBody @Valid AdminReqDTO.PinSanctionDecision request
     );
@@ -277,6 +280,7 @@ public interface AdminControllerDocs {
             responseCode = "200",
             description = "요청 성공")
     ApiResponse<Void> grantMemberSanction(
+            AuthMember authMember,
             @PathVariable Long memberId,
             @RequestBody @Valid AdminReqDTO.MemberSanctionDecision request
     );
@@ -419,7 +423,7 @@ public interface AdminControllerDocs {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",
             description = "요청 성공")
-    ApiResponse<AdminResponse.MemberDetail> regenerateMemberNickname(@PathVariable Long memberId);
+    ApiResponse<AdminResponse.MemberDetail> regenerateMemberNickname(AuthMember authMember, @PathVariable Long memberId);
 
     @Operation(
             summary = "문의 목록 조회",
