@@ -47,5 +47,5 @@ public interface MemberQueryService {
 
     Pagination<MemberResponse.SearchItem> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
 
-    Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize);
+    List<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId);
 }
