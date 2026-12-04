@@ -58,6 +58,27 @@ public class AdminResponse {
     ) {
     }
 
+    public record ReportedMemberItem(
+            Long memberId,
+            String nickname,
+            String profileImageUrl,
+            String bio,
+            MemberStatus status,
+            int penaltyPoint,
+            int reportCount,
+            boolean autoHidden,
+            List<ReportReasonItem> reasons
+    ) {
+    }
+
+    public record ReportedMemberPage(
+            List<ReportedMemberItem> items,
+            long total,
+            int page,
+            int pageSize
+    ) {
+    }
+
     public record MemberSummary(
             Long id,
             String nickname,

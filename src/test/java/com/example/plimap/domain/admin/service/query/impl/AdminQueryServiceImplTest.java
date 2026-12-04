@@ -13,6 +13,7 @@ import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.dto.ReportReason;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
 import java.time.Instant;
@@ -40,7 +41,8 @@ class AdminQueryServiceImplTest {
     private final AuthQueryService authQueryService = mock(AuthQueryService.class);
     private final InquiryQueryService inquiryQueryService = mock(InquiryQueryService.class);
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
-            pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService);
+            pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
+            mock(ProfileImageStorage.class));
 
     @Test
     void 신고_누적_핀_목록에_사유와_자동숨김_여부를_함께_담는다() {

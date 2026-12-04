@@ -1,5 +1,6 @@
 package com.example.plimap.domain.report.repository;
 
+import com.example.plimap.domain.report.dto.MemberReportReason;
 import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.domain.report.entity.Report;
 import java.util.List;
@@ -41,6 +42,15 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
             order by r.createdAt desc
             """)
     List<ReportReason> findReasonsByReportedPinIds(List<Long> pinIds);
+
+    @Query("""
+            select new com.example.plimap.domain.report.dto.MemberReportReason(
+                r.id, r.reportedMember.id, r.category, r.detail, r.reporter.nickname, r.createdAt)
+            from Report r
+            where r.reportedMember.id in :memberIds and r.reviewed = false
+            order by r.createdAt desc
+            """)
+    List<MemberReportReason> findReasonsByReportedMemberIds(List<Long> memberIds);
 
     @Query("""
             select new com.example.plimap.domain.report.dto.ReportReason(
