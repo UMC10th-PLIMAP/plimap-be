@@ -291,6 +291,11 @@ public interface AdminControllerDocs {
                     - filter=ALL: 신고가 1건 이상인 모든 PIN
                     - filter=AUTO_HIDDEN: 신고 누적 수가 10회 이상이라 피드에서 자동숨김된 PIN
                     - filter=BELOW_THRESHOLD: 신고 누적 수가 10회 미만인 PIN
+
+                    상세 패널용으로 곡(trackTitle·artist), 소개글 원문(comment), 클립 시작 위치(clipStartMs),
+                    작성자 누적 벌점(authorPenaltyPoint), 등록일(createdAt)을 함께 내려줍니다.
+                    pinTitle은 기존 화면 호환용이며 trackTitle과 같은 값입니다.
+                    page는 1 이상, pageSize는 1~100이며 기본 20입니다. 범위를 벗어나면 400을 반환합니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -318,7 +323,7 @@ public interface AdminControllerDocs {
     ApiResponse<AdminResponse.ReportedPinPage> getReportedPins(
             @RequestParam(defaultValue = "ALL") PinReportFilter filter,
             @Min(1) @RequestParam(defaultValue = "1") Integer page,
-            @Min(1) @Max(100) @RequestParam(defaultValue = "10") Integer pageSize
+            @Min(1) @Max(100) @RequestParam(defaultValue = "20") Integer pageSize
     );
 
     @Operation(

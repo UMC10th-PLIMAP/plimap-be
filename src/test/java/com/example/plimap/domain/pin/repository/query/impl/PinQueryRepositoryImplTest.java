@@ -902,7 +902,11 @@ class PinQueryRepositoryImplTest {
         assertThat(topInfo.reportCount()).isEqualTo(12);
         assertThat(topInfo.authorMemberId()).isEqualTo(member2.getId());
         assertThat(topInfo.authorNickname()).isEqualTo(member2.getNickname());
-        assertThat(topInfo.pinTitle()).isEqualTo(placeTrack5.getTrack().getTitle());
+        assertThat(topInfo.trackTitle()).isEqualTo(placeTrack5.getTrack().getTitle());
+        assertThat(topInfo.artist()).isEqualTo(placeTrack5.getTrack().getArtistName());
+        assertThat(topInfo.comment()).isEqualTo(highReportPin.getIntroduction());
+        assertThat(topInfo.clipStartMs()).isEqualTo(highReportPin.getClipStartMs());
+        assertThat(topInfo.authorPenaltyPoint()).isEqualTo(member2.getPenaltyPoint());
         assertThat(topInfo.pinLocation()).isEqualTo(place3.getName());
 
         assertThat(autoHiddenPage.getContent()).extracting(ReportedPinInfo::pinId)
