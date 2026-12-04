@@ -732,6 +732,19 @@ class MemberQueryRepositoryImplTest {
         memberRepository.saveAll(List.of(
                 viewer, twoMatch, oneMatch, noMatch
         ));
+
+        // setup()에서 생성한 공통 회원들을 추천 대상에서 제외
+        memberFollowRepository.saveAll(List.of(
+                MemberFollow.create(viewer, target),
+                MemberFollow.create(viewer, follower1),
+                MemberFollow.create(viewer, follower2),
+                MemberFollow.create(viewer, follower3),
+                MemberFollow.create(viewer, source),
+                MemberFollow.create(viewer, following1),
+                MemberFollow.create(viewer, following2),
+                MemberFollow.create(viewer, following3),
+                MemberFollow.create(viewer, outsider)
+        ));
         entityManager.flush();
 
         Long kpop = createGenre("TEST_KPOP", 100);
@@ -758,14 +771,9 @@ class MemberQueryRepositoryImplTest {
         // then
         assertThat(response)
                 .extracting("nickname")
-                .containsSubsequence(
+                .containsExactly(
                         "recGenre2개일치",
-                        "recGenre1개일치"
-                );
-
-        assertThat(response)
-                .extracting("nickname")
-                .contains(
+                        "recGenre1개일치",
                         "recGenre0개일치"
                 );
     }
