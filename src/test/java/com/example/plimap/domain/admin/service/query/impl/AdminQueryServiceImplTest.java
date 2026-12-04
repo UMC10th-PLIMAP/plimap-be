@@ -13,6 +13,7 @@ import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.dto.ReportReason;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
 import java.time.Instant;
@@ -40,15 +41,16 @@ class AdminQueryServiceImplTest {
     private final AuthQueryService authQueryService = mock(AuthQueryService.class);
     private final InquiryQueryService inquiryQueryService = mock(InquiryQueryService.class);
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
-            pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService);
+            pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
+            mock(ProfileImageStorage.class));
 
     @Test
     void 신고_누적_핀_목록에_사유와_자동숨김_여부를_함께_담는다() {
         Instant now = Instant.now();
         ReportedPinInfo autoHiddenPin = new ReportedPinInfo(
-                1L, "제목1", "장소1", 10L, "작성자1", MemberStatus.ACTIVE, 10, now);
+                1L, "제목1", "가수1", "소개1", 0, "장소1", 10L, "작성자1", MemberStatus.ACTIVE, 2, 10, now);
         ReportedPinInfo belowThresholdPin = new ReportedPinInfo(
-                2L, "제목2", "장소2", 20L, "작성자2", MemberStatus.ACTIVE, 3, now);
+                2L, "제목2", "가수2", "소개2", 0, "장소2", 20L, "작성자2", MemberStatus.ACTIVE, 0, 3, now);
         Page<ReportedPinInfo> page = new PageImpl<>(List.of(autoHiddenPin, belowThresholdPin), PageRequest.of(0, 10), 2);
         when(pinQueryService.findReportedPins(eq(PinReportFilter.ALL), any(Pageable.class))).thenReturn(page);
 
@@ -63,6 +65,11 @@ class AdminQueryServiceImplTest {
 
         AdminResponse.ReportedPinItem first = result.items().get(0);
         assertThat(first.pinId()).isEqualTo(1L);
+        assertThat(first.pinTitle()).isEqualTo("제목1");
+        assertThat(first.trackTitle()).isEqualTo("제목1");
+        assertThat(first.artist()).isEqualTo("가수1");
+        assertThat(first.comment()).isEqualTo("소개1");
+        assertThat(first.authorPenaltyPoint()).isEqualTo(2);
         assertThat(first.autoHidden()).isTrue();
         assertThat(first.reasons()).hasSize(1);
         assertThat(first.reasons().get(0).reportId()).isEqualTo(100L);

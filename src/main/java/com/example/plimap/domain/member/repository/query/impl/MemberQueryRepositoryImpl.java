@@ -15,6 +15,7 @@ import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
+import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.auth.entity.QSocialAccount;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
@@ -172,6 +173,35 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         .select(target.count())
                         .from(target)
                         .where(statusCondition, queryCondition)
+                        .fetchOne()
+        ).orElse(0L);
+
+        return new PageImpl<>(content, pageable, total);
+    }
+
+    @Override
+    public Page<Member> findReportedMembers(PinReportFilter filter, Pageable pageable) {
+        QMember target = QMember.member;
+        // 관리자가 검토해야 하므로 신고 누적으로 숨겨진 프로필도 그대로 보여 준다(노출 규칙 미적용).
+        BooleanExpression condition = target.deletedAt.isNull().and(switch (filter) {
+            case ALL -> target.reportCount.gt(0);
+            case AUTO_HIDDEN -> target.reportCount.goe(Visibility.REPORT_HIDE_THRESHOLD);
+            case BELOW_THRESHOLD -> target.reportCount.gt(0).and(target.reportCount.lt(Visibility.REPORT_HIDE_THRESHOLD));
+        });
+
+        List<Member> content = queryFactory
+                .selectFrom(target)
+                .where(condition)
+                .orderBy(target.reportCount.desc(), target.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        long total = Optional.ofNullable(
+                queryFactory
+                        .select(target.count())
+                        .from(target)
+                        .where(condition)
                         .fetchOne()
         ).orElse(0L);
 
