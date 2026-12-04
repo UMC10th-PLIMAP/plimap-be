@@ -151,7 +151,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
                     assertThat(log.getAdminId()).isEqualTo(ADMIN_ID);
                     assertThat(log.getAction()).isEqualTo(AdminAction.PIN_PENALTY);
                     assertThat(log.getTargetId()).isEqualTo(String.valueOf(pinId));
-                    assertThat(log.getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 신고 #" + pinReportId);
+                    assertThat(log.getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 사유 음란·유해 · 신고 #" + pinReportId);
                     assertThat(log.getCreatedAt()).isNotNull();
                 });
     }

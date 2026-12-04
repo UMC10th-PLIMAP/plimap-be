@@ -140,7 +140,7 @@ class AdminCommandServiceImplTest {
         AdminActionLog log = savedLog();
         assertThat(log.getAction()).isEqualTo(AdminAction.PIN_PENALTY);
         assertThat(log.getTargetMemberId()).isEqualTo(MEMBER_ID);
-        assertThat(log.getSummary()).isEqualTo("3일 정지 · 신고 #" + REPORT_ID);
+        assertThat(log.getSummary()).isEqualTo("3일 정지 · 사유 욕설·혐오 표현 · 신고 #" + REPORT_ID);
     }
 
     @Test
@@ -175,7 +175,7 @@ class AdminCommandServiceImplTest {
         order.verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null);
         order.verify(adminActionLogRepository).save(any(AdminActionLog.class));
         order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
-        assertThat(savedLog().getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 신고 #" + REPORT_ID);
+        assertThat(savedLog().getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 사유 음란·유해 · 신고 #" + REPORT_ID);
     }
 
     @Test
@@ -206,7 +206,8 @@ class AdminCommandServiceImplTest {
         verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
         AdminActionLog log = savedLog();
         assertThat(log.getAction()).isEqualTo(AdminAction.PROFILE_PENALTY);
-        assertThat(log.getSummary()).isEqualTo("영구 제재 · 탈퇴 · 닉네임 변경");
+        assertThat(log.getSummary()).isEqualTo("영구 제재 · 탈퇴 · 사유 기타 · 닉네임 변경");
+        assertThat(log.getSummary()).doesNotContain("심각한 위반");
     }
 
     @Test

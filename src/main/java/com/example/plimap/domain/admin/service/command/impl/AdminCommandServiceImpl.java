@@ -90,8 +90,9 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
+        // 핀 신고 기록은 핀 삭제와 함께 지워지므로 제재 근거인 사유 카테고리를 요약에 함께 남긴다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,
-                sanctionSummary(period, withdrawn) + " · 신고 #" + reportId);
+                sanctionSummary(period, withdrawn) + " · 사유 " + categoryLabel(reason.category()) + " · 신고 #" + reportId);
         if (withdrawn) {
             memberWithdrawalCommandService.withdrawByPenalty(ownerId);
         }
@@ -106,7 +107,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         boolean withdrawn = memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
-                sanctionSummary(period, withdrawn) + " · 닉네임 변경");
+                sanctionSummary(period, withdrawn) + " · 사유 " + categoryLabel(reasonCategory) + " · 닉네임 변경");
         if (withdrawn) {
             memberWithdrawalCommandService.withdrawByPenalty(memberId);
         }
@@ -128,6 +129,17 @@ public class AdminCommandServiceImpl implements AdminCommandService {
                      Long targetMemberId, String summary) {
         adminActionLogRepository.save(AdminActionLog.create(
                 adminId, action, targetType, targetId, targetMemberId, summary, currentRequestIp()));
+    }
+
+    // 상세 사유 원문(detail)은 개인정보가 섞일 수 있어 남기지 않는다(ADM-08 정책 3).
+    private static String categoryLabel(ReportCategory category) {
+        return switch (category) {
+            case PERSONAL_INFORMATION_EXPOSURE -> "개인정보노출";
+            case OBSCENE_OR_HARMFUL -> "음란·유해";
+            case ABUSE_OR_HATE_SPEECH -> "욕설·혐오 표현";
+            case COMMERCIAL_OR_PROMOTIONAL -> "상업적·홍보성";
+            case OTHER -> "기타";
+        };
     }
 
     private static String sanctionSummary(SuspensionPeriod period, boolean withdrawn) {
