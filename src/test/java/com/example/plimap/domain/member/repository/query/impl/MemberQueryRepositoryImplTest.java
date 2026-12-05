@@ -4,14 +4,12 @@ import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
 import com.example.plimap.domain.member.dto.Pagination;
-import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberBlock;
 import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -37,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -775,6 +774,124 @@ class MemberQueryRepositoryImplTest {
                         "recGenre2개일치",
                         "recGenre1개일치",
                         "recGenre0개일치"
+                );
+    }
+
+    @Test
+    void 추천_회원에서_탈퇴_정지_신고누적_회원은_제외된다() {
+        // given
+        Member viewer = createMember("추천검색자");
+        Member active = createMember("활성회원");
+        Member suspended = createMember("정지회원");
+        Member deleted = createMember("탈퇴회원");
+        Member reported = createMember("신고누적회원");
+
+        memberRepository.saveAll(List.of(
+                viewer, active, suspended, deleted, reported
+        ));
+
+        ReflectionTestUtils.setField(
+                suspended,
+                "status",
+                MemberStatus.SUSPENDED
+        );
+        deleted.delete();
+
+        for (int i = 0; i < 10; i++) {
+            memberRepository.increaseReportCount(reported.getId());
+        }
+
+        // 공통 픽스처 회원은 추천 대상에서 제외
+        memberFollowRepository.saveAll(List.of(
+                MemberFollow.create(viewer, target),
+                MemberFollow.create(viewer, follower1),
+                MemberFollow.create(viewer, follower2),
+                MemberFollow.create(viewer, follower3),
+                MemberFollow.create(viewer, source),
+                MemberFollow.create(viewer, following1),
+                MemberFollow.create(viewer, following2),
+                MemberFollow.create(viewer, following3),
+                MemberFollow.create(viewer, outsider)
+        ));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<MemberRecommendRow> response =
+                memberQueryRepository.getRecommendMembers(viewer.getId());
+
+        // then
+        assertThat(response)
+                .extracting(MemberRecommendRow::nickname)
+                .containsExactly("활성회원")
+                .doesNotContain(
+                        "정지회원",
+                        "탈퇴회원",
+                        "신고누적회원"
+                );
+    }
+
+    @Test
+    void 장르_일치_개수가_같고_0개_이상이면_가입일과_id_내림차순으로_정렬한다() {
+        // given
+        Member viewer = createMember("추천검색자");
+        Member older = createMember("오래된회원");
+        Member newer = createMember("최신회원");
+        Member sameCreatedAt1 = createMember("동일가입일회원1");
+        Member sameCreatedAt2 = createMember("동일가입일회원2");
+
+        memberRepository.saveAll(List.of(
+                viewer,
+                older,
+                newer,
+                sameCreatedAt1,
+                sameCreatedAt2
+        ));
+
+        // 공통 픽스처 회원은 추천 대상에서 제외
+        memberFollowRepository.saveAll(List.of(
+                MemberFollow.create(viewer, target),
+                MemberFollow.create(viewer, follower1),
+                MemberFollow.create(viewer, follower2),
+                MemberFollow.create(viewer, follower3),
+                MemberFollow.create(viewer, source),
+                MemberFollow.create(viewer, following1),
+                MemberFollow.create(viewer, following2),
+                MemberFollow.create(viewer, following3),
+                MemberFollow.create(viewer, outsider)
+        ));
+
+        Long genreId = createGenre("TEST_RECOMMEND_SORT", 108);
+
+        addMemberGenre(viewer.getId(), genreId, 1);
+        addMemberGenre(older.getId(), genreId, 1);
+        addMemberGenre(newer.getId(), genreId, 1);
+        addMemberGenre(sameCreatedAt1.getId(), genreId, 1);
+        addMemberGenre(sameCreatedAt2.getId(), genreId, 1);
+
+        Instant now = Instant.now();
+
+        forceCreatedAt(older, now.minusSeconds(3600));
+        forceCreatedAt(newer, now);
+        forceCreatedAt(sameCreatedAt1, now.minusSeconds(1800));
+        forceCreatedAt(sameCreatedAt2, now.minusSeconds(1800));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<MemberRecommendRow> response =
+                memberQueryRepository.getRecommendMembers(viewer.getId());
+
+        // then
+        assertThat(response)
+                .extracting(MemberRecommendRow::nickname)
+                .containsExactly(
+                        "최신회원",
+                        "동일가입일회원2",
+                        "동일가입일회원1",
+                        "오래된회원"
                 );
     }
 
