@@ -29,12 +29,10 @@ public class MemberControllerV2 implements MemberControllerDocsV2 {
     private final MemberQueryService memberQueryService;
 
     @GetMapping("/recommend")
-    public ApiResponse<Pagination<MemberResponse.MemberRecommend>> getRecommendMembers(
-            @AuthenticationPrincipal AuthMember authMember,
-            @Min(1) @RequestParam(required = false, defaultValue = "2") Integer pageSize,
-            @RequestParam(required = false) String cursor
+    public ApiResponse<List<MemberResponse.MemberRecommend>> getRecommendMembers(
+            @AuthenticationPrincipal AuthMember authMember
     ) {
-        Pagination<MemberResponse.MemberRecommend> result = memberQueryService.getRecommendMembers(authMember.getMember().getId(), cursor, pageSize);
+        List<MemberResponse.MemberRecommend> result = memberQueryService.getRecommendMembers(authMember.getMember().getId());
         return ApiResponse.success(MemberSuccessCode.RECOMMEND_MEMBERS, result);
     }
 

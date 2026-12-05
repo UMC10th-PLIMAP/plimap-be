@@ -268,8 +268,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
     }
 
     @Override
-    public Pagination<MemberRecommendRow> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
-        RecommendCursorInfo cursorInfo = recommendParseCursor(cursor);
+    public List<MemberRecommendRow> getRecommendMembers(Long memberId) {
 
         QMember target = QMember.member;
         QTrack track = QTrack.track;
@@ -294,7 +293,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                                 )
                 );
 
-        List<MemberRecommendRow> data = queryFactory
+        return queryFactory
                 .select(
                         Projections.constructor(
                                 MemberRecommendRow.class,
@@ -315,42 +314,20 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         target.status.eq(MemberStatus.ACTIVE),
                         target.deletedAt.isNull(),
                         Visibility.memberVisibleTo(target, memberId),
-                        notFollowingMember(memberId, target.id),
-                        recommendCursorCondition(
-                                matchedGenreCount,
-                                target.createdAt,
-                                target.id,
-                                cursorInfo
-                        )
+                        notFollowingMember(memberId, target.id)
                 )
                 .orderBy(
                         matchedGenreCount.desc(),
+                        Expressions.numberTemplate(
+                                Double.class,
+                                "case when {0} = 0 then RANDOM() else 0 end",
+                                matchedGenreCount
+                        ).asc(),
                         target.createdAt.desc(),
                         target.id.desc()
                 )
-                .limit(pageSize + 1)
+                .limit(8)
                 .fetch();
-
-        boolean hasNext = data.size() > pageSize;
-        if (hasNext) {
-            data.remove(pageSize.intValue());
-        }
-
-        if (data.isEmpty()) {
-            return Pagination.<MemberRecommendRow>builder()
-                    .data(List.of())
-                    .nextCursor(null)
-                    .hasNext(false)
-                    .build();
-        }
-
-        MemberRecommendRow last = data.get(data.size() - 1);
-
-        String nextCursor = hasNext
-                ? encodeRecommendCursor(last)
-                : null;
-
-        return MemberConverter.toPagination(data, nextCursor, hasNext, pageSize);
     }
 
     private BooleanExpression searchQueryCondition(QMember target, String query) {
@@ -509,61 +486,6 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.createdAt.eq(createdAt)
                                 .and(counterpartId.lt(memberId))
                 );
-    }
-
-    private RecommendCursorInfo recommendParseCursor(String cursor) {
-        if (cursor == null) {
-            return new RecommendCursorInfo(null, null, null);
-        }
-        try {
-            String[] parts = cursor.split("/");
-            if (parts.length != 3) {
-                throw new MemberException(GeneralErrorCode.INVALID_CURSOR);
-            }
-
-            long matchedGenreCount = Long.parseLong(parts[0]);
-            Instant createdAt = Instant.parse(parts[1]);
-            long memberId = Long.parseLong(parts[2]);
-
-            return new RecommendCursorInfo(
-                    matchedGenreCount,
-                    createdAt,
-                    memberId
-            );
-
-        } catch (DateTimeParseException | NumberFormatException e) {
-            throw new MemberException(GeneralErrorCode.INVALID_CURSOR, e);
-        }
-    }
-
-    private BooleanExpression recommendCursorCondition(
-            NumberExpression<Long> matchedGenreCount,
-            DateTimePath<Instant> createdAt,
-            NumberPath<Long> memberId,
-            RecommendCursorInfo cursor
-    ) {
-        if (cursor == null || cursor.createdAt() == null || cursor.memberId() == null) {
-            return null;
-        }
-
-        return matchedGenreCount.lt(cursor.matchedGenreCount())
-                .or(
-                        matchedGenreCount.eq(cursor.matchedGenreCount())
-                                .and(createdAt.lt(cursor.createdAt()))
-                )
-                .or(
-                        matchedGenreCount.eq(cursor.matchedGenreCount())
-                                .and(createdAt.eq(cursor.createdAt()))
-                                .and(memberId.lt(cursor.memberId()))
-                );
-    }
-
-    private String encodeRecommendCursor(MemberRecommendRow last) {
-        return last.matchedGenreCount()
-                + "/"
-                + last.createdAt()
-                + "/"
-                + last.id();
     }
 
     private BooleanExpression notFollowingMember(Long memberId, NumberPath<Long> targetId) {
