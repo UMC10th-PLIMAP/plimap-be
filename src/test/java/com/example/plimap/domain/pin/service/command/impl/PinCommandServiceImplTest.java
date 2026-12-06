@@ -420,7 +420,7 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(pin, "id", 1L);
         ReflectionTestUtils.setField(pin, "reportCount", 5);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L))
                 .thenReturn(Optional.of(pin));
 
         ReflectionTestUtils.setField(placeTrack, "id", 10L);

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 public final class AdminReqDTO {
 
@@ -55,6 +56,44 @@ public final class AdminReqDTO {
             if (category == null) {
                 return true;
             }
+            if (category == ReportCategory.OTHER) {
+                return detail != null && !detail.isBlank();
+            }
+            return detail == null;
+        }
+    }
+
+    @Schema(name = "AdminReportDecisionRequest")
+    public record ReportDecision(
+            @NotNull(message = "벌점 부여 여부를 입력해주세요.")
+            @Schema(description = "true = 벌점 부여, false = 문제없음", example = "true")
+            Boolean grantPenalty,
+
+            @Schema(description = "벌점 사유 카테고리(벌점일 때 필수). 정지된 회원의 안내 화면에 보입니다.",
+                    example = "ABUSE_OR_HATE_SPEECH")
+            ReportCategory category,
+
+            @Schema(description = "벌점 사유 상세(category가 OTHER일 때만 입력). 정지된 회원의 안내 화면에 보입니다.",
+                    example = "지속적인 혐오 발언")
+            String detail,
+
+            @Size(max = 200, message = "처리 메모는 200자 이하로 입력해주세요.")
+            @Schema(description = "처리 메모(선택, 200자 이하). 관리자 활동 로그에만 남습니다.", example = "욕설 신고 다수")
+            String memo
+    ) {
+
+        @JsonIgnore
+        @Schema(hidden = true)
+        @AssertTrue(message = "벌점을 부여하려면 사유 카테고리를 선택해주세요.")
+        public boolean isCategoryValid() {
+            return !Boolean.TRUE.equals(grantPenalty) || category != null;
+        }
+
+        // 기타(OTHER) 사유만 상세 내용을 받는다(member.last_penalty_detail 제약과 같은 규칙).
+        @JsonIgnore
+        @Schema(hidden = true)
+        @AssertTrue(message = INVALID_DETAIL_MESSAGE)
+        public boolean isDetailValid() {
             if (category == ReportCategory.OTHER) {
                 return detail != null && !detail.isBlank();
             }

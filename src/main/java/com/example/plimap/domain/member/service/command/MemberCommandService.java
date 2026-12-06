@@ -38,6 +38,12 @@ public interface MemberCommandService {
     // 반환값이 true면 자동 탈퇴 대상이다. 탈퇴(하드 삭제)는 MemberWithdrawalCommandService가 처리한다.
     boolean applySanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail);
 
+    // 벌점 단계로 정지 기간을 정한다. 반환값이 true면 자동 탈퇴 대상이다.
+    boolean applyPenalty(Long memberId, ReportCategory reasonCategory, String reasonDetail);
+
+    // 사진·자기소개를 지우고 닉네임을 바꾼다. 사진 파일은 커밋 이후에 지운다.
+    void penalizeProfile(Long memberId, String newNickname);
+
     void liftSuspension(Long memberId);
 
     void replacePenalizedNickname(Long memberId, String newNickname);

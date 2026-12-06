@@ -47,17 +47,17 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     private static final Pattern NICKNAME_FORMAT = Pattern.compile("^[가-힣A-Za-z0-9]+$");
     // BadWordFiltering.check()는 대소문자를 구분하는 완전 일치 substring 검사라 브랜드 사칭 방지용 단어는 별도로 대소문자 무시 검사한다.
     private static final List<String> CUSTOM_FORBIDDEN_WORDS = List.of("plimap", "플리맵운영자", "플리맵사용자");
-    // 벌점 부여 시 프로필 닉네임을 강제 치환할 때 사용하는 후보 풀(조류 이름).
-    // 관리자 페이지에서 후보 풀을 직접 관리하는 기능은 별도 스코프.
-    private static final List<String> PENALTY_NICKNAME_POOL = List.of(
-            "참새", "까치", "제비", "부엉이", "올빼미", "딱따구리", "종달새", "뻐꾸기", "두루미", "백로",
-            "왜가리", "갈매기", "앵무새", "공작새", "독수리", "기러기", "오리", "백조", "홍학", "펭귄",
-            "타조", "벌새", "딱새", "굴뚝새", "박새", "직박구리", "물총새", "소쩍새", "뜸부기", "꾀꼬리",
-            "방울새", "콩새", "되새", "개똥지빠귀", "파랑새", "후투티", "황조롱이", "붉은배새매", "매사촌", "검은딱새"
+    // 벌점 닉네임 = 수식어 + 동물(정책 1-6). 20 × 38 = 760 조합이고 가장 긴 조합도 6자라 닉네임 제약(7자) 안에 든다.
+    private static final List<String> PENALTY_NICKNAME_MODIFIERS = List.of(
+            "착한", "순한", "쫄은", "머쓱", "흠칫", "예쁜", "슬픈", "못된", "멋진", "참한",
+            "귀한", "수려한", "얌전한", "조용한", "순해진", "뉘우친", "소심한", "뻘쭘한", "울먹인", "배고픈"
     );
-    private static final Random RANDOM = new Random();
-    // 조류 이름 x 0~999 조합(최대 40,000개)도 이론상 소진될 수 있으므로 무한 루프 대신 시도 횟수를 제한한다.
-    private static final int FALLBACK_MAX_ATTEMPTS = 100;
+    private static final List<String> PENALTY_NICKNAME_ANIMALS = List.of(
+            "뱁새", "참새", "제비", "까치", "타조", "백조", "매", "꿩", "기러기", "펭귄",
+            "파랑새", "종달새", "꾀꼬리", "비둘기", "갈매기", "꿀벌", "나비", "여치", "매미", "나방",
+            "누에", "풍뎅이", "굼벵이", "애벌레", "번데기", "곰", "말", "양", "개", "염소",
+            "늑대", "미어캣", "쿼카", "낙타", "고양이", "햄스터", "돼지", "소"
+    );
 
     private final MemberRepository memberRepository;
     private final MemberFollowRepository memberFollowRepository;
@@ -111,22 +111,20 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
     @Override
     public String pickAvailablePenaltyNickname() {
-        List<String> shuffled = new ArrayList<>(PENALTY_NICKNAME_POOL);
-        Collections.shuffle(shuffled);
-        for (String candidate : shuffled) {
+        List<String> candidates = new ArrayList<>();
+        for (String modifier : PENALTY_NICKNAME_MODIFIERS) {
+            for (String animal : PENALTY_NICKNAME_ANIMALS) {
+                candidates.add(modifier + animal);
+            }
+        }
+        Collections.shuffle(candidates);
+        // ponytail: 조합마다 사용 여부를 1건씩 조회한다. 사용 중인 조합이 많아지면 한 번에 조회하도록 바꾼다.
+        for (String candidate : candidates) {
             if (isNicknameAvailable(candidate)) {
                 return candidate;
             }
         }
-        // 후보 풀이 전부 소진된 극단적 상황을 대비한 폴백. 시도 횟수를 제한해 폴백 공간마저
-        // 소진됐을 때 무한 루프에 빠지지 않고 명시적인 오류로 실패한다.
-        for (int attempt = 0; attempt < FALLBACK_MAX_ATTEMPTS; attempt++) {
-            String base = PENALTY_NICKNAME_POOL.get(RANDOM.nextInt(PENALTY_NICKNAME_POOL.size()));
-            String fallback = base + RANDOM.nextInt(1000);
-            if (isNicknameAvailable(fallback)) {
-                return fallback;
-            }
-        }
+        // 760 조합이 모두 사용 중이면 수식어·동물 목록을 늘려야 한다.
         throw new MemberException(MemberErrorCode.PENALTY_NICKNAME_POOL_EXHAUSTED);
     }
 

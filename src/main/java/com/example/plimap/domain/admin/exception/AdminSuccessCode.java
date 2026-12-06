@@ -14,6 +14,8 @@ public enum AdminSuccessCode implements BaseSuccessCode {
     PROFILE_PENALTY_REVIEWED(HttpStatus.OK, "ADMIN_PROFILE_PENALTY_REVIEWED_SUCCESS", "프로필 신고 검토가 반영되었습니다."),
     PIN_SANCTION_GRANTED(HttpStatus.OK, "ADMIN_PIN_SANCTION_GRANTED_SUCCESS", "PIN 신고에 대한 최종 제재가 반영되었습니다."),
     MEMBER_SANCTION_GRANTED(HttpStatus.OK, "ADMIN_MEMBER_SANCTION_GRANTED_SUCCESS", "프로필 신고에 대한 최종 제재가 반영되었습니다."),
+    PIN_REPORT_PROCESSED(HttpStatus.OK, "ADMIN_PIN_REPORT_PROCESSED_SUCCESS", "핀 신고를 처리했습니다."),
+    PROFILE_REPORT_PROCESSED(HttpStatus.OK, "ADMIN_PROFILE_REPORT_PROCESSED_SUCCESS", "프로필 신고를 처리했습니다."),
     REPORTED_PINS_FETCHED(HttpStatus.OK, "ADMIN_REPORTED_PINS_FETCHED_SUCCESS", "신고 누적 게시물 목록을 조회했습니다."),
     REPORTED_MEMBERS_FETCHED(HttpStatus.OK, "ADMIN_REPORTED_MEMBERS_FETCHED_SUCCESS", "신고된 프로필 목록을 조회했습니다."),
     MEMBERS_FETCHED(HttpStatus.OK, "ADMIN_MEMBERS_FETCHED_SUCCESS", "회원 목록을 조회했습니다."),

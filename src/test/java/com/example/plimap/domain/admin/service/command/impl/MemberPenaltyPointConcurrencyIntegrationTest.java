@@ -2,6 +2,10 @@ package com.example.plimap.domain.admin.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.plimap.domain.pin.exception.PinErrorCode;
+import com.example.plimap.domain.pin.exception.PinException;
+import java.util.concurrent.ExecutionException;
+
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -162,6 +166,51 @@ class MemberPenaltyPointConcurrencyIntegrationTest {
         Member reloaded = memberRepository.findById(ownerId).orElseThrow();
         assertThat(reloaded.getPenaltyPoint()).isEqualTo(PIN_COUNT);
         assertThat(reloaded.getStatus()).isEqualTo(MemberStatus.SUSPENDED);
+    }
+
+    @Test
+    void 같은_핀을_동시에_벌점_처리하면_먼저_끝난_처리만_반영하고_나중_요청은_404다() throws Exception {
+        Member owner = memberRepository.save(Member.builder().nickname("동시핀작성자").build());
+        ownerId = owner.getId();
+        Long pinId = savePin(owner, 0).getId();
+        pinIds.add(pinId);
+
+        int requests = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(requests);
+        CountDownLatch ready = new CountDownLatch(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        int succeeded = 0;
+        int notFound = 0;
+
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    adminCommandService.processPinReport(ADMIN_ID, pinId, true, ReportCategory.OTHER, "동시 처리 테스트", null);
+                    return null;
+                }));
+            }
+            ready.await();
+            start.countDown();
+            for (Future<?> future : futures) {
+                try {
+                    future.get(30, TimeUnit.SECONDS);
+                    succeeded++;
+                } catch (ExecutionException e) {
+                    assertThat(e.getCause()).isInstanceOfSatisfying(PinException.class, exception ->
+                            assertThat(exception.getErrorCode()).isEqualTo(PinErrorCode.PIN_NOT_FOUND));
+                    notFound++;
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(succeeded).isEqualTo(1);
+        assertThat(notFound).isEqualTo(1);
+        assertThat(memberRepository.findById(ownerId).orElseThrow().getPenaltyPoint()).isEqualTo(1);
     }
 
     private Pin savePin(Member author, int index) {

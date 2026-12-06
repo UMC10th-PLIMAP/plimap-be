@@ -10,6 +10,7 @@ import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
+import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
@@ -363,6 +364,35 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         boolean withdrawalRequired = member.applySanction(period, reasonCategory, reasonDetail);
         memberRepository.save(member);
         return withdrawalRequired;
+    }
+
+    @Override
+    @Transactional
+    public boolean applyPenalty(Long memberId, ReportCategory reasonCategory, String reasonDetail) {
+        // applySanction과 같이 잠금 조회로 동시 벌점의 증가분이 서로 덮어쓰지 않게 한다.
+        Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        boolean withdrawalRequired = member.applyPenalty(reasonCategory, reasonDetail);
+        memberRepository.save(member);
+        return withdrawalRequired;
+    }
+
+    @Override
+    @Transactional
+    public void penalizeProfile(Long memberId, String newNickname) {
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        String oldObjectKey = member.getProfileImageObjectKey();
+
+        try {
+            member.penalizeProfile(newNickname);
+            memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
+        }
+        if (oldObjectKey != null) {
+            eventPublisher.publishEvent(new ProfileImageDiscardedEvent(oldObjectKey));
+        }
     }
 
     @Override

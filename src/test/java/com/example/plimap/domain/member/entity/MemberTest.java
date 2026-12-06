@@ -3,7 +3,15 @@ package com.example.plimap.domain.member.entity;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.plimap.domain.member.enums.MemberRole;
+import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.enums.SuspensionPeriod;
+import com.example.plimap.domain.report.enums.ReportCategory;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class MemberTest {
 
@@ -53,5 +61,61 @@ class MemberTest {
 
         // then
         assertThat(member.getName()).isEqualTo("새이름");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, ONE_DAY, 1", "1, THREE_DAYS, 3", "2, FIVE_DAYS, 5"})
+    void 벌점_단계에_따라_정지_기간이_정해진다(int currentPoint, SuspensionPeriod expectedPeriod, long days) {
+        // given
+        Member member = Member.create(MemberRole.USER);
+        ReflectionTestUtils.setField(member, "penaltyPoint", currentPoint);
+        Instant before = Instant.now();
+
+        // when
+        boolean withdrawalRequired = member.applyPenalty(ReportCategory.ABUSE_OR_HATE_SPEECH, null);
+
+        // then
+        assertThat(withdrawalRequired).isFalse();
+        assertThat(member.getPenaltyPoint()).isEqualTo(currentPoint + 1);
+        assertThat(member.getStatus()).isEqualTo(MemberStatus.SUSPENDED);
+        assertThat(member.getLastPenaltyPeriod()).isEqualTo(expectedPeriod);
+        assertThat(member.getLastPenaltyCategory()).isEqualTo(ReportCategory.ABUSE_OR_HATE_SPEECH);
+        assertThat(member.getSuspendedUntil()).isAfterOrEqualTo(before.plus(Duration.ofDays(days)));
+    }
+
+    @Test
+    void 벌점_4점이_되면_자동_탈퇴_대상이다() {
+        // given: 정지 중에 받은 벌점도 다음 단계로 바로 넘어간다.
+        Member member = Member.create(MemberRole.USER);
+        ReflectionTestUtils.setField(member, "penaltyPoint", 3);
+        ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
+
+        // when
+        boolean withdrawalRequired = member.applyPenalty(ReportCategory.OTHER, "기타 사유");
+
+        // then
+        assertThat(withdrawalRequired).isTrue();
+        assertThat(member.getPenaltyPoint()).isEqualTo(4);
+    }
+
+    @Test
+    void 프로필_벌점이면_사진과_자기소개를_지우고_닉네임을_바꾼다() {
+        // given
+        Member member = Member.builder()
+                .nickname("닉네임")
+                .introduction("자기소개")
+                .profileImageObjectKey("profiles/1.png")
+                .role(MemberRole.USER)
+                .build();
+        ReflectionTestUtils.setField(member, "reportCount", 3);
+
+        // when
+        member.penalizeProfile("착한뱁새");
+
+        // then
+        assertThat(member.getNickname()).isEqualTo("착한뱁새");
+        assertThat(member.getProfileImageObjectKey()).isNull();
+        assertThat(member.getIntroduction()).isNull();
+        assertThat(member.getReportCount()).isZero();
     }
 }

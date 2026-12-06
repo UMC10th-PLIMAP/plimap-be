@@ -145,6 +145,24 @@ public class Member extends SoftDeleteEntity {
         return false;
     }
 
+    // 벌점 단계에 따라 정지 기간을 정한다(정책 1-6): 1점 1일, 2점 3일, 3점 5일, 4점 자동 탈퇴.
+    public boolean applyPenalty(ReportCategory reasonCategory, String reasonDetail) {
+        SuspensionPeriod period = switch (penaltyPoint + 1) {
+            case 1 -> SuspensionPeriod.ONE_DAY;
+            case 2 -> SuspensionPeriod.THREE_DAYS;
+            case 3 -> SuspensionPeriod.FIVE_DAYS;
+            default -> SuspensionPeriod.PERMANENT;
+        };
+        return applySanction(period, reasonCategory, reasonDetail);
+    }
+
+    // 프로필 벌점(정책 1-6): 사진·자기소개를 지우고 닉네임을 바꾼다. 정지가 풀려도 복구하지 않는다.
+    public void penalizeProfile(String newNickname) {
+        this.profileImageObjectKey = null;
+        this.introduction = null;
+        replaceNicknameForPenalty(newNickname);
+    }
+
     public void liftSuspension() {
         this.status = MemberStatus.ACTIVE;
         this.suspendedUntil = null;

@@ -1,6 +1,8 @@
 package com.example.plimap.domain.admin.controller.docs;
 
+import com.example.plimap.domain.admin.dto.request.AdminReqDTO;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import com.example.plimap.global.swagger.CommonSwaggerErrorExamples;
@@ -11,8 +13,11 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 @Tag(name = "Admin V2", description = "관리자 API (v2)")
@@ -84,5 +89,117 @@ public interface AdminControllerDocsV2 {
             @RequestParam(defaultValue = "ALL") PinReportFilter filter,
             @Min(1) @RequestParam(defaultValue = "1") Integer page,
             @Min(1) @Max(100) @RequestParam(defaultValue = "20") Integer pageSize
+    );
+
+    @Operation(
+            summary = "핀 신고 처리",
+            description = """
+                    신고된 핀을 '문제없음' 또는 '벌점 부여'로 처리합니다(ADM-03). 신고 건수와 관계없이 처리할 수 있습니다.
+
+                    - grantPenalty=false(문제없음): 핀 신고 누적을 0으로 되돌리고 처리 전 신고를 처리 완료로 바꿉니다.
+                      핀과 작성자는 바뀌지 않으며 result는 null입니다.
+                    - grantPenalty=true(벌점): 핀을 삭제하고(그 핀의 신고도 함께 삭제) 작성자에게 벌점 1점을 줍니다.
+                      category는 필수이며 정지된 회원의 안내 화면에 사유로 보입니다.
+                      category가 OTHER면 detail(상세 사유)이 필수이고, 그 외 카테고리는 detail을 보내지 않습니다.
+                      정지 기간은 벌점으로 정해집니다: 1점 1일, 2점 3일, 3점 5일 정지, 4점 자동 탈퇴.
+                      result에 처리 후 작성자 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 authorStatus는 WITHDRAWN입니다.
+
+                    memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
+                    같은 핀을 동시에 처리하면 먼저 끝난 처리만 반영되고, 나중 요청은 404입니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "grantPenalty 누락, 벌점인데 category 누락, OTHER인데 detail 누락(또는 OTHER가 아닌데 detail 입력), memo 200자 초과",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "COMMON_400_VALIDATION_FAILED",
+                            summary = "요청 검증 실패",
+                            value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "핀이 없거나 이미 삭제된 경우(다른 관리자가 먼저 처리했거나 작성자가 삭제)",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "PIN_NOT_FOUND",
+                            summary = "핀 없음",
+                            value = AdminSwaggerErrorExamples.PIN_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.PinReportResult> processPinReport(
+            AuthMember authMember,
+            @PathVariable Long pinId,
+            @RequestBody @Valid AdminReqDTO.ReportDecision request
+    );
+
+    @Operation(
+            summary = "프로필 신고 처리",
+            description = """
+                    신고된 프로필을 '문제없음' 또는 '벌점 부여'로 처리합니다(ADM-04).
+
+                    - grantPenalty=false(문제없음): 회원 신고 누적을 0으로 되돌리고 처리 전 신고를 처리 완료로 바꿉니다.
+                      프로필은 그대로이며 result는 null입니다.
+                    - grantPenalty=true(벌점): 신고 사유와 관계없이 프로필 사진·자기소개를 삭제하고
+                      닉네임을 '수식어 + 동물'(예: 착한뱁새)로 바꾼 뒤 벌점 1점을 줍니다. 정지가 풀려도 복구하지 않습니다.
+                      category는 필수이며 정지된 회원의 안내 화면에 사유로 보입니다.
+                      category가 OTHER면 detail(상세 사유)이 필수이고, 그 외 카테고리는 detail을 보내지 않습니다.
+                      정지 기간은 벌점으로 정해집니다: 1점 1일, 2점 3일, 3점 5일 정지, 4점 자동 탈퇴.
+                      result에 새 닉네임과 처리 후 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 status는 WITHDRAWN입니다.
+
+                    memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "grantPenalty 누락, 벌점인데 category 누락, OTHER인데 detail 누락(또는 OTHER가 아닌데 detail 입력), memo 200자 초과",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "COMMON_400_VALIDATION_FAILED",
+                            summary = "요청 검증 실패",
+                            value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "회원이 없거나 이미 탈퇴한 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "MEMBER_NOT_FOUND",
+                            summary = "회원 없음",
+                            value = AdminSwaggerErrorExamples.MEMBER_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "500",
+            description = "벌점 닉네임 조합(760개)이 모두 사용 중인 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "MEMBER_PENALTY_NICKNAME_POOL_EXHAUSTED",
+                            summary = "벌점 닉네임 소진",
+                            value = AdminSwaggerErrorExamples.PENALTY_NICKNAME_POOL_EXHAUSTED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.ProfileReportResult> processProfileReport(
+            AuthMember authMember,
+            @PathVariable Long memberId,
+            @RequestBody @Valid AdminReqDTO.ReportDecision request
     );
 }
