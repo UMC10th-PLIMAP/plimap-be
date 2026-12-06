@@ -141,7 +141,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_PIN_PENALTY_REVIEWED_SUCCESS"));
 
-        verify(adminCommandService).reviewPinReport(eq(10L), eq(false));
+        verify(adminCommandService).reviewPinReport(eq(MEMBER_ID), eq(10L), eq(false));
     }
 
     @Test
@@ -155,7 +155,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_PIN_SANCTION_GRANTED_SUCCESS"));
 
-        verify(adminCommandService).grantPinSanction(eq(10L), eq(100L), eq(SuspensionPeriod.THREE_DAYS));
+        verify(adminCommandService).grantPinSanction(eq(MEMBER_ID), eq(10L), eq(100L), eq(SuspensionPeriod.THREE_DAYS));
     }
 
     @Test
@@ -169,7 +169,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_SANCTION_GRANTED_SUCCESS"));
 
-        verify(adminCommandService).grantMemberSanction(eq(2L), eq(SuspensionPeriod.PERMANENT), eq(ReportCategory.OTHER), eq("반복 위반"));
+        verify(adminCommandService).grantMemberSanction(eq(MEMBER_ID), eq(2L), eq(SuspensionPeriod.PERMANENT), eq(ReportCategory.OTHER), eq("반복 위반"));
     }
 
     @Test
@@ -215,7 +215,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_PROFILE_PENALTY_REVIEWED_SUCCESS"));
 
-        verify(adminCommandService).reviewProfileReport(eq(2L), eq(false));
+        verify(adminCommandService).reviewProfileReport(eq(MEMBER_ID), eq(2L), eq(false));
     }
 
     @Test
@@ -289,7 +289,7 @@ class AdminControllerTest {
         mockAdminAuth();
         AdminResponse.MemberDetail detail = new AdminResponse.MemberDetail(
                 2L, "참새", "이름", null, MemberStatus.ACTIVE, MemberRole.USER, 0, null, Instant.now());
-        when(adminCommandService.regenerateMemberNickname(2L)).thenReturn(detail);
+        when(adminCommandService.regenerateMemberNickname(MEMBER_ID, 2L)).thenReturn(detail);
 
         mockMvc.perform(post("/api/v1/admin/members/2/nickname/regenerate")
                         .header("Authorization", "Bearer " + ACCESS_TOKEN))

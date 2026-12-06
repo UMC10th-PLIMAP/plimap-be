@@ -2,6 +2,8 @@ package com.example.plimap.domain.admin.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
@@ -54,8 +56,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class AdminPenaltyAutoWithdrawalIntegrationTest {
 
+    private static final Long ADMIN_ID = 999L;
+
     @Autowired
     private AdminCommandService adminCommandService;
+
+    @Autowired
+    private AdminActionLogRepository adminActionLogRepository;
 
     @Autowired
     private MemberRepository memberRepository;
@@ -120,7 +127,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         Long pinReportId = pinReport.getId();
 
         // when
-        adminCommandService.grantPinSanction(pinId, pinReportId, SuspensionPeriod.ONE_DAY);
+        adminCommandService.grantPinSanction(ADMIN_ID, pinId, pinReportId, SuspensionPeriod.ONE_DAY);
         entityManager.flush();
         entityManager.clear();
 
@@ -135,6 +142,18 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         assertThat(socialAccountRepository.findByProviderAndProviderSubject(AuthProvider.KAKAO, "admin-penalty-kakao-subject"))
                 .isEmpty();
         assertThat(authQueryService.findRejoinAvailableAt(AuthProvider.KAKAO, "admin-penalty-kakao-subject")).isPresent();
+
+        // 관리자 활동 로그는 대상 회원이 하드 삭제돼도 남는다(ADM-08 정책 4).
+        assertThat(adminActionLogRepository.findAll())
+                .filteredOn(log -> log.getTargetMemberId() != null && log.getTargetMemberId().equals(ownerId))
+                .singleElement()
+                .satisfies(log -> {
+                    assertThat(log.getAdminId()).isEqualTo(ADMIN_ID);
+                    assertThat(log.getAction()).isEqualTo(AdminAction.PIN_PENALTY);
+                    assertThat(log.getTargetId()).isEqualTo(String.valueOf(pinId));
+                    assertThat(log.getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 사유 음란·유해 · 신고 #" + pinReportId);
+                    assertThat(log.getCreatedAt()).isNotNull();
+                });
     }
 
     @Test
@@ -157,7 +176,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         Long reporterId = withdrawingReporter.getId();
 
         // when
-        adminCommandService.grantMemberSanction(reporterId, SuspensionPeriod.ONE_DAY, ReportCategory.OBSCENE_OR_HARMFUL, null);
+        adminCommandService.grantMemberSanction(ADMIN_ID, reporterId, SuspensionPeriod.ONE_DAY, ReportCategory.OBSCENE_OR_HARMFUL, null);
         entityManager.flush();
         entityManager.clear();
 
@@ -186,7 +205,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         Long likerId = withdrawingLiker.getId();
 
         // when
-        adminCommandService.grantMemberSanction(likerId, SuspensionPeriod.ONE_DAY, ReportCategory.OBSCENE_OR_HARMFUL, null);
+        adminCommandService.grantMemberSanction(ADMIN_ID, likerId, SuspensionPeriod.ONE_DAY, ReportCategory.OBSCENE_OR_HARMFUL, null);
         entityManager.flush();
         entityManager.clear();
 
@@ -217,7 +236,7 @@ class AdminPenaltyAutoWithdrawalIntegrationTest {
         Long otherId = other.getId();
 
         // when
-        adminCommandService.grantMemberSanction(withdrawingId, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
+        adminCommandService.grantMemberSanction(ADMIN_ID, withdrawingId, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
         entityManager.flush();
         entityManager.clear();
 

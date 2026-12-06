@@ -6,13 +6,13 @@ import com.example.plimap.domain.report.enums.ReportCategory;
 
 public interface AdminCommandService {
 
-    void reviewPinReport(Long pinId, boolean grantPenalty);
+    void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty);
 
-    void reviewProfileReport(Long memberId, boolean grantPenalty);
+    void reviewProfileReport(Long adminId, Long memberId, boolean grantPenalty);
 
-    void grantPinSanction(Long pinId, Long reportId, SuspensionPeriod period);
+    void grantPinSanction(Long adminId, Long pinId, Long reportId, SuspensionPeriod period);
 
-    void grantMemberSanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail);
+    void grantMemberSanction(Long adminId, Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail);
 
-    AdminResponse.MemberDetail regenerateMemberNickname(Long memberId);
+    AdminResponse.MemberDetail regenerateMemberNickname(Long adminId, Long memberId);
 }
