@@ -38,10 +38,8 @@ public interface MemberControllerDocsV2 {
                             )
                     ))
     })
-    public  ApiResponse<Pagination<MemberResponse.MemberRecommend>> getRecommendMembers(
-            @AuthenticationPrincipal AuthMember authMember,
-            @Min(1) @RequestParam(required = false, defaultValue = "2") Integer pageSize,
-            @RequestParam(required = false) String cursor
+    public   ApiResponse<List<MemberResponse.MemberRecommend>> getRecommendMembers(
+            @AuthenticationPrincipal AuthMember authMember
     );
 
     @Operation(

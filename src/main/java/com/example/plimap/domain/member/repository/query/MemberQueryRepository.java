@@ -7,6 +7,7 @@ import com.example.plimap.domain.pin.enums.PinReportFilter;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface MemberQueryRepository {
@@ -23,5 +24,5 @@ public interface MemberQueryRepository {
 
     Pagination<MemberSearchRow> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
 
-    Pagination<MemberRecommendRow> getRecommendMembers(Long memberId, String cursor, Integer pageSize);
+    List<MemberRecommendRow> getRecommendMembers(Long memberId);
 }

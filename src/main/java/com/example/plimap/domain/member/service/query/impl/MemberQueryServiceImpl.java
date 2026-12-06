@@ -235,29 +235,23 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     }
 
     @Override
-    public Pagination<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId, String cursor, Integer pageSize) {
-        Pagination<MemberRecommendRow> rows = memberQueryRepository.getRecommendMembers(memberId, cursor, pageSize);
+    public List<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId) {
+        List<MemberRecommendRow> rows = memberQueryRepository.getRecommendMembers(memberId);
 
-        List<Long> memberIds = rows.data().stream()
+        List<Long> memberIds = rows.stream()
                 .map(MemberRecommendRow::id)
                 .toList();
+
         Map<Long, List<String>> genresMap = memberIds.isEmpty()
                 ? Map.of()
                 : getMemberGenres(memberIds);
 
-        List<MemberResponse.MemberRecommend> response = rows.data().stream()
+        return rows.stream()
                 .map(row -> memberConverter.toMemberRecommend(
                         row,
                         genresMap.getOrDefault(row.id(), List.of())
                 ))
                 .toList();
-
-        return MemberConverter.toPagination(
-                response,
-                rows.nextCursor(),
-                rows.hasNext(),
-                pageSize
-        );
     }
 
     @Override
