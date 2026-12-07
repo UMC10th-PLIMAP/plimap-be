@@ -59,4 +59,21 @@ class MemberProfileImageRepositoryTest {
         assertThat(updated).isZero();
         assertThat(memberRepository.findById(member.getId()).orElseThrow().getProfileImageObjectKey()).isNull();
     }
+
+    @Test
+    void 상태는_같아도_읽은_뒤_다른_업로드로_이미지_키가_바뀌었으면_갱신하지_않는다() {
+        // given: ACTIVE 회원의 현재 키가 업로드 시작 때 읽은 키와 다름
+        Member member = memberRepository.saveAndFlush(Member.builder()
+                .nickname("동시업로드").status(MemberStatus.ACTIVE).profileImageObjectKey("members/other.webp").build());
+
+        // when
+        int updated = memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                member.getId(), MemberStatus.ACTIVE, "members/old.webp", "members/new.webp", Instant.now());
+
+        // then
+        entityManager.clear();
+        assertThat(updated).isZero();
+        assertThat(memberRepository.findById(member.getId()).orElseThrow().getProfileImageObjectKey())
+                .isEqualTo("members/other.webp");
+    }
 }

@@ -79,10 +79,10 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         Pin pin = pinQueryService.getActivePin(pinId);
         Long ownerId = pin.getMember().getId();
+        // processPinReport와 같이 회원 잠금을 핀 잠금보다 먼저 얻어 v1·v2 동시 처리의 교착을 막는다.
+        boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
         // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
         pinCommandService.penalizePin(pinId);
-
-        boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         // 핀 신고 기록은 핀 삭제와 함께 지워지므로 제재 근거인 사유 카테고리를 요약에 함께 남긴다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,

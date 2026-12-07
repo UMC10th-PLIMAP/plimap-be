@@ -173,8 +173,9 @@ class AdminCommandServiceImplTest {
 
         InOrder order = inOrder(pinCommandService, memberCommandService, adminActionLogRepository,
                 memberWithdrawalCommandService);
-        order.verify(pinCommandService).penalizePin(PIN_ID);
+        // 회원 잠금(applySanction)을 핀 잠금(penalizePin)보다 먼저 얻는다.
         order.verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null);
+        order.verify(pinCommandService).penalizePin(PIN_ID);
         order.verify(adminActionLogRepository).save(any(AdminActionLog.class));
         order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
         assertThat(savedLog().getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 사유 음란·유해 · 신고 #" + REPORT_ID);
