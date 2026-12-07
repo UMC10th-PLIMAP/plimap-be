@@ -31,4 +31,9 @@ public interface AdminCommandService {
 
     // 관리자 로그인 기록(ADM-00·08)
     void recordAdminLogin(Long adminId);
+
+    // 주간 랭킹 제외·해제(ADM-06). 실제로 바뀐 경우에만 활동 로그에 남긴다.
+    void excludeRankingTrack(Long adminId, Long trackId, String reason);
+
+    void includeRankingTrack(Long adminId, Long trackId);
 }

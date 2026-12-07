@@ -25,6 +25,7 @@
 |  | place_track_like | 장소별 곡에 누른 하트 |
 | **home** | weekly_track_ranking_snapshot | 기준일별 주간 곡 랭킹 스냅샷 |
 |  | weekly_track_ranking_item | 스냅샷별 곡 순위·PIN 수·장소 수·대표 지역·재생 시작 구간 |
+|  | ranking_excluded_track | 관리자가 주간 랭킹 집계에서 뺀 곡(어뷰징 대응) |
 | **todaysong** | today_song | 회원이 기분 이모지와 함께 공유한 곡의 30초 구간, 만료·보관·삭제 정보 |
 | **pin** | pin | 회원이 장소의 곡에 등록한 재생 구간·소개·피드 공개 여부·따봉 수·신고 카운트 |
 |  | tag | PIN 소개에 사용하는 고정 태그 카탈로그 |
@@ -73,6 +74,7 @@ place
 
 weekly_track_ranking_snapshot
    └── 1:N ─ weekly_track_ranking_item ─── N:1 ─ track (주간 곡 랭킹)
+ranking_excluded_track ─── 1:1 ─ track (랭킹 제외 곡)
 
 member ─── N:N ─ member (via member_follow, 자기참조 팔로우)
 member ─── N:N ─ member (via member_block, 자기참조 차단)
@@ -112,8 +114,9 @@ InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
                  PIN_REGISTRATION_OR_PLAYBACK_ERROR, REPORT_SANCTION_APPEAL,
                  APP_BUG_OR_ERROR, OTHER
 AdminAction: PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS,
-             PROFILE_PENALTY, NICKNAME_REGENERATE
-AdminActionTargetType: PIN, MEMBER
+             PROFILE_PENALTY, NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE,
+             MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE
+AdminActionTargetType: PIN, MEMBER, TRACK
 ~~~
 
 | Enum | 표현하는 상태 | 저장 방식 |
@@ -133,7 +136,7 @@ AdminActionTargetType: PIN, MEMBER
 | `NotificationType` | 알림이 팔로우·PIN 등록·PIN 좋아요 중 어떤 이벤트로 생성됐는지 구분 | `notification.type`에 저장 |
 | `TodaySongStatus` | 오늘의 곡 게시 상태 | `today_song.status`에 저장 |
 | `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
-| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인) | `admin_action_log.action`에 저장 |
+| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인, 주간 랭킹 제외·해제) | `admin_action_log.action`에 저장 |
 | `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
 | `PenaltyTargetType` | 벌점 처리 대상이 핀인지 프로필인지 구분 | `penalty_history.target_type`에 저장 |
 | `PenaltySanction` | 벌점 처리 결과(1·3·5일 정지, 자동 탈퇴, v1 영구 제재) | `penalty_history.sanction`에 저장 |
@@ -941,6 +944,24 @@ CREATE TABLE weekly_track_ranking_item
 CREATE INDEX idx_weekly_track_ranking_item_track_id ON weekly_track_ranking_item (track_id);
 ~~~
 
+### ranking_excluded_track
+
+관리자가 어뷰징(특정 곡 반복 등록 등) 대응으로 주간 랭킹에서 뺀 곡이다(ADM-06).
+랭킹 배치는 집계 전에 이 곡들을 거르며, 이미 만든 스냅샷은 다시 만들지 않는다. 제외를 해제하면 행을 지운다.
+처리 관리자 계정이 지워져도 기록은 남아야 하므로 `admin_id`에는 FK를 두지 않는다.
+
+~~~sql
+CREATE TABLE ranking_excluded_track
+(
+    track_id   BIGINT      NOT NULL,
+    admin_id   BIGINT      NOT NULL,
+    reason     VARCHAR(200),
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_ranking_excluded_track PRIMARY KEY (track_id),
+    CONSTRAINT fk_ranking_excluded_track_track FOREIGN KEY (track_id) REFERENCES track (id)
+);
+~~~
+
 ### admin_action_log
 
 관리자 활동 로그(ADM-08)다. 처리와 같은 트랜잭션에서 저장하므로 저장이 실패하면 처리도 롤백된다.
@@ -1044,3 +1065,4 @@ CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_reco
 | 0.15.0 | 2026-12-03 | 관리자 활동 로그 `admin_action_log` 테이블과 `AdminAction`·`AdminActionTargetType` Enum 추가 (ADM-08) |
 | 0.16.0 | 2026-12-07 | member에 내부 계정 `is_internal`·최근 접속 `last_active_at` 컬럼 추가, 벌점 이력 `penalty_history` 테이블과 `PenaltyTargetType`·`PenaltySanction` Enum 추가 (ADM-05) |
 | 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블 추가 (ADM-01) |
+| 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |

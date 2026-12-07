@@ -25,6 +25,9 @@ public enum AdminSuccessCode implements BaseSuccessCode {
     MEMBER_EMAIL_FETCHED(HttpStatus.OK, "ADMIN_MEMBER_EMAIL_FETCHED_SUCCESS", "회원 이메일 원문을 조회했습니다."),
     ACTION_LOGS_FETCHED(HttpStatus.OK, "ADMIN_ACTION_LOGS_FETCHED_SUCCESS", "관리자 활동 로그를 조회했습니다."),
     DASHBOARD_FETCHED(HttpStatus.OK, "ADMIN_DASHBOARD_FETCHED_SUCCESS", "관리자 대시보드를 조회했습니다."),
+    WEEKLY_RANKING_FETCHED(HttpStatus.OK, "ADMIN_WEEKLY_RANKING_FETCHED_SUCCESS", "주간 랭킹 현황을 조회했습니다."),
+    RANKING_TRACK_EXCLUDED(HttpStatus.OK, "ADMIN_RANKING_TRACK_EXCLUDED_SUCCESS", "곡을 주간 랭킹에서 제외했습니다."),
+    RANKING_TRACK_INCLUDED(HttpStatus.OK, "ADMIN_RANKING_TRACK_INCLUDED_SUCCESS", "곡의 주간 랭킹 제외를 해제했습니다."),
     INQUIRIES_FETCHED(HttpStatus.OK, "ADMIN_INQUIRIES_FETCHED_SUCCESS", "문의 목록을 조회했습니다."),
     INQUIRY_DETAIL_FETCHED(HttpStatus.OK, "ADMIN_INQUIRY_DETAIL_FETCHED_SUCCESS", "문의 상세 정보를 조회했습니다.");
 

@@ -3,9 +3,11 @@ package com.example.plimap.domain.admin.controller;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -374,6 +376,46 @@ class AdminControllerV2Test {
                         .header("Authorization", "Bearer " + ACCESS_TOKEN))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(adminQueryService);
+    }
+
+    @Test
+    void 관리자는_본문_없이_곡을_랭킹에서_제외한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/home/weekly-top-tracks/excluded/10")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_RANKING_TRACK_EXCLUDED_SUCCESS"));
+        verify(adminCommandService).excludeRankingTrack(MEMBER_ID, 10L, null);
+    }
+
+    @Test
+    void 랭킹_제외_사유가_200자를_넘으면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/home/weekly-top-tracks/excluded/10")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + "가".repeat(201) + "\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 관리자는_곡의_랭킹_제외를_해제한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(delete("/api/v2/admin/home/weekly-top-tracks/excluded/10")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_RANKING_TRACK_INCLUDED_SUCCESS"));
+        verify(adminCommandService).includeRankingTrack(MEMBER_ID, 10L);
     }
 
     @Test

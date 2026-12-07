@@ -28,6 +28,7 @@ public class WeeklyTrackRankingQueryRepositoryImpl implements WeeklyTrackRanking
                   AND pl.deleted_at IS NULL
                   AND p.report_count < 10
                   AND m.report_count < 10
+                  AND NOT EXISTS (SELECT 1 FROM ranking_excluded_track e WHERE e.track_id = pt.track_id)
             ), top_tracks AS MATERIALIZED (
                 SELECT track_id, COUNT(*) AS pin_count, COUNT(DISTINCT place_id) AS place_count,
                        MAX(created_at) AS latest_pin_created_at

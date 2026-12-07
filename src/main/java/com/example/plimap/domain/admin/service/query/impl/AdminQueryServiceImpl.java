@@ -12,6 +12,8 @@ import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
+import com.example.plimap.domain.home.service.query.WeeklyTrackRankingQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
@@ -67,6 +69,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private final PenaltyHistoryRepository penaltyHistoryRepository;
     private final AdminActionLogQueryRepository adminActionLogQueryRepository;
     private final Clock clock;
+    private final WeeklyTrackRankingQueryService weeklyTrackRankingQueryService;
 
     @Override
     public AdminResponse.ReportedPinPage getReportedPins(PinReportFilter filter, int page, int pageSize) {
@@ -199,6 +202,11 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                         memberQueryService.countWithdrawals(WithdrawnBanReason.PENALTY, monthStart, nextMonthStart)),
                 now
         );
+    }
+
+    @Override
+    public WeeklyRankingOverview getWeeklyRanking() {
+        return weeklyTrackRankingQueryService.getRankingOverview();
     }
 
     private long countReportedPins(PinReportFilter filter) {

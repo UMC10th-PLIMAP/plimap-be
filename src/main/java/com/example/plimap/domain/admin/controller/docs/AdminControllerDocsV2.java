@@ -5,6 +5,7 @@ import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.global.apiPayload.ApiResponse;
@@ -419,4 +420,74 @@ public interface AdminControllerDocsV2 {
             responseCode = "200",
             description = "요청 성공")
     ApiResponse<AdminResponse.Dashboard> getDashboard();
+
+    @Operation(
+            summary = "주간 랭킹 현황 조회",
+            description = """
+                    홈 '이번 주 많이 꽂힌 곡'의 현재 스냅샷과 랭킹 제외 곡을 조회합니다(ADM-06).
+                    - baseDate / aggregatedAt: 현재 스냅샷 기준일과 마지막 집계 시각. baseDate가 오늘(KST)이 아니면 오늘 배치가 아직 돌지 않았거나 실패한 것입니다.
+                    - tracks: 순위 오름차순. excluded가 true인 곡은 이미 제외했지만 다음 배치 전이라 남아 있는 곡입니다.
+                    - excludedTracks: 제외 곡(최근 제외순)
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<WeeklyRankingOverview> getWeeklyRanking();
+
+    @Operation(
+            summary = "주간 랭킹 곡 제외",
+            description = """
+                    어뷰징 대응으로 곡을 주간 랭킹에서 제외합니다(ADM-06). 다음 00시 배치부터 집계에서 빠지고,
+                    현재 스냅샷은 다시 만들지 않습니다. 이미 제외된 곡이면 아무것도 바꾸지 않고 성공을 반환합니다.
+                    요청 본문(사유)은 생략할 수 있습니다. 제외는 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "사유가 200자를 넘는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "COMMON_400_VALIDATION_FAILED",
+                            summary = "요청 검증 실패",
+                            value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "곡이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "HOME_RANKING_TRACK_NOT_FOUND",
+                            summary = "곡 없음",
+                            value = AdminSwaggerErrorExamples.RANKING_TRACK_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> excludeRankingTrack(
+            AuthMember authMember,
+            @PathVariable Long trackId,
+            @RequestBody(required = false) @Valid AdminReqDTO.RankingExclusion request
+    );
+
+    @Operation(
+            summary = "주간 랭킹 곡 제외 해제",
+            description = """
+                    곡의 주간 랭킹 제외를 해제합니다(ADM-06). 다음 00시 배치부터 다시 집계합니다.
+                    제외되지 않은 곡이면 아무것도 바꾸지 않고 성공을 반환합니다. 해제는 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> includeRankingTrack(
+            AuthMember authMember,
+            @PathVariable Long trackId
+    );
 }
