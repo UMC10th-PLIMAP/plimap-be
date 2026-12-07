@@ -99,6 +99,21 @@ class MemberTest {
     }
 
     @Test
+    void 정지_중_받은_벌점이_기존_정지_종료_시각을_앞당기지_않는다() {
+        // given: 5일 정지 중인 회원(벌점 1점)
+        Member member = Member.create(MemberRole.USER);
+        member.applySanction(SuspensionPeriod.FIVE_DAYS, ReportCategory.OTHER, "기타 사유");
+        Instant fiveDaysLater = member.getSuspendedUntil();
+
+        // when: 다음 벌점 단계는 3일 정지
+        member.applyPenalty(ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
+
+        // then
+        assertThat(member.getPenaltyPoint()).isEqualTo(2);
+        assertThat(member.getSuspendedUntil()).isEqualTo(fiveDaysLater);
+    }
+
+    @Test
     void 프로필_벌점이면_사진과_자기소개를_지우고_닉네임을_바꾼다() {
         // given
         Member member = Member.builder()

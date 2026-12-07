@@ -257,9 +257,10 @@ class AdminCommandServiceImplTest {
         AdminResponse.PinReportResult result = adminCommandService.processPinReport(
                 ADMIN_ID, PIN_ID, true, ReportCategory.ABUSE_OR_HATE_SPEECH, null, "욕설");
 
+        // 회원을 핀보다 먼저 잠가 자동 탈퇴와 다른 핀 처리의 교착을 막는다.
         InOrder order = inOrder(pinCommandService, memberCommandService);
-        order.verify(pinCommandService).penalizePin(PIN_ID);
         order.verify(memberCommandService).applyPenalty(MEMBER_ID, ReportCategory.ABUSE_OR_HATE_SPEECH, null);
+        order.verify(pinCommandService).penalizePin(PIN_ID);
         assertThat(result.authorPenaltyPoint()).isEqualTo(2);
         assertThat(result.authorStatus()).isEqualTo(MemberStatus.SUSPENDED);
         assertThat(result.suspendedUntil()).isEqualTo(author.getSuspendedUntil());

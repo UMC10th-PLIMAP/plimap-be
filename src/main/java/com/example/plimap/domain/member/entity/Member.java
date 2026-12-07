@@ -119,13 +119,6 @@ public class Member extends SoftDeleteEntity {
         }
     }
 
-    public void updateProfileImage(String profileImageObjectKey) {
-        if (profileImageObjectKey == null) {
-            throw new IllegalArgumentException("profileImageObjectKey must not be null");
-        }
-        this.profileImageObjectKey = profileImageObjectKey;
-    }
-
     public void removeProfileImage() {
         this.profileImageObjectKey = null;
     }
@@ -141,7 +134,11 @@ public class Member extends SoftDeleteEntity {
             return true;
         }
         this.status = MemberStatus.SUSPENDED;
-        this.suspendedUntil = Instant.now().plus(period.getDuration());
+        // 정지 중 받은 제재가 기존 정지 종료 시각을 앞당기지 않게 더 늦은 쪽을 유지한다.
+        Instant until = Instant.now().plus(period.getDuration());
+        if (this.suspendedUntil == null || until.isAfter(this.suspendedUntil)) {
+            this.suspendedUntil = until;
+        }
         return false;
     }
 

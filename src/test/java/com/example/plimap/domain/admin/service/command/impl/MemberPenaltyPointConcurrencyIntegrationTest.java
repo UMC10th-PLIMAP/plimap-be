@@ -1,6 +1,7 @@
 package com.example.plimap.domain.admin.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 import com.example.plimap.domain.pin.exception.PinErrorCode;
 import com.example.plimap.domain.pin.exception.PinException;
@@ -13,6 +14,7 @@ import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.repository.PinRepository;
+import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.repository.PlaceRepository;
 import com.example.plimap.domain.report.entity.Report;
@@ -29,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -43,6 +46,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * 동일 회원에 대한 벌점 부여 요청이 동시에 들어와도 penaltyPoint 증가가 유실되지 않는지
@@ -60,6 +64,9 @@ class MemberPenaltyPointConcurrencyIntegrationTest {
 
     @Autowired
     private AdminCommandService adminCommandService;
+
+    @MockitoSpyBean
+    private PinQueryService pinQueryService;
 
     @Autowired
     private MemberRepository memberRepository;
@@ -176,6 +183,13 @@ class MemberPenaltyPointConcurrencyIntegrationTest {
         pinIds.add(pinId);
 
         int requests = 2;
+        // 두 요청이 모두 활성 핀을 읽은 뒤에 진행해야 잠금으로 막히는 경로를 검증한다.
+        CyclicBarrier bothReadActivePin = new CyclicBarrier(requests);
+        doAnswer(invocation -> {
+            Object pin = invocation.callRealMethod();
+            bothReadActivePin.await(10, TimeUnit.SECONDS);
+            return pin;
+        }).when(pinQueryService).getActivePin(pinId);
         ExecutorService executor = Executors.newFixedThreadPool(requests);
         CountDownLatch ready = new CountDownLatch(requests);
         CountDownLatch start = new CountDownLatch(1);

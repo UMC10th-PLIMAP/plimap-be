@@ -25,6 +25,7 @@ import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.global.external.storage.ProfileImageStorageException;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -145,9 +146,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.PROFILE_IMAGE_UPLOAD_FAILED, e);
         }
 
-        member.updateProfileImage(newObjectKey);
+        // 엔티티 전체를 저장하지 않고 이미지 키만 바꾼다. 업로드 중 관리자 벌점 등으로 회원이 바뀌었으면
+        // 그 변경을 덮어쓰지 않도록 저장하지 않고 실패시킨다.
         try {
-            memberRepository.saveAndFlush(member);
+            int updated = memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                    memberId, member.getStatus(), oldObjectKey == null ? "" : oldObjectKey, newObjectKey, Instant.now());
+            if (updated == 0) {
+                throw new MemberException(MemberErrorCode.PROFILE_IMAGE_CONFLICT);
+            }
         } catch (RuntimeException persistenceException) {
             deleteNewProfileImageAfterPersistenceFailure(newObjectKey, persistenceException);
             throw persistenceException;
@@ -380,7 +386,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     @Override
     @Transactional
     public void penalizeProfile(Long memberId, String newNickname) {
-        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
+        // 읽는 시점에 잠가야 이후 applyPenalty가 같은 영속성 컨텍스트의 오래된 벌점 값을 쓰지 않는다.
+        Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         String oldObjectKey = member.getProfileImageObjectKey();
 

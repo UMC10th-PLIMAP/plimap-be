@@ -105,7 +105,7 @@ public interface AdminControllerDocsV2 {
                       result에 처리 후 작성자 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 authorStatus는 WITHDRAWN입니다.
 
                     memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
-                    같은 핀을 동시에 처리하면 먼저 끝난 처리만 반영되고, 나중 요청은 404입니다.
+                    같은 핀에 동시에 벌점을 부여하면 먼저 끝난 처리만 반영되고, 나중 요청은 404입니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(

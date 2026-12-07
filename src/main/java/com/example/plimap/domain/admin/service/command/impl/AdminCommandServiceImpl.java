@@ -115,11 +115,13 @@ public class AdminCommandServiceImpl implements AdminCommandService {
             return null;
         }
         Long authorId = pinQueryService.getActivePin(pinId).getMember().getId();
-        // 핀을 잠가 삭제하므로 같은 핀을 동시에 처리하면 나중 요청은 404가 된다.
+        // 벌점 적용(회원 잠금)을 핀 잠금보다 먼저 한다. 자동 탈퇴가 같은 회원의 다른 핀을 지울 때와
+        // 잠금 순서가 같아 교착되지 않는다.
+        boolean withdrawn = memberCommandService.applyPenalty(authorId, category, detail);
+        // 핀을 잠가 삭제하므로 같은 핀에 동시에 벌점을 부여하면 나중 요청은 404가 되고 벌점도 함께 롤백된다.
         // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5).
         pinCommandService.penalizePin(pinId);
 
-        boolean withdrawn = memberCommandService.applyPenalty(authorId, category, detail);
         Member author = memberQueryService.getMemberById(authorId);
         AdminResponse.PinReportResult result = AdminResponse.PinReportResult.of(author, withdrawn);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
