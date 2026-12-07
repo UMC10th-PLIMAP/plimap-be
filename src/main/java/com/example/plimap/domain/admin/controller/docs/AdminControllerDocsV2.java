@@ -3,6 +3,8 @@ package com.example.plimap.domain.admin.controller.docs;
 import com.example.plimap.domain.admin.dto.request.AdminReqDTO;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.auth.entity.AuthMember;
+import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import com.example.plimap.global.swagger.CommonSwaggerErrorExamples;
@@ -201,5 +203,117 @@ public interface AdminControllerDocsV2 {
             AuthMember authMember,
             @PathVariable Long memberId,
             @RequestBody @Valid AdminReqDTO.ReportDecision request
+    );
+
+    @Operation(
+            summary = "회원 목록 조회",
+            description = """
+                    회원을 가입일 내림차순으로 조회합니다(ADM-05). 탈퇴 회원은 조회되지 않습니다.
+
+                    - query: 닉네임·이름·이메일 부분 일치(대소문자 무시)
+                    - status: ACTIVE / SUSPENDED (생략하면 전체)
+                    - provider: KAKAO / GOOGLE / APPLE (생략하면 전체)
+                    - includeInternal: 내부 계정 포함 여부(기본 false)
+
+                    이메일은 마스킹해서 내려 줍니다(예: hy***@gmail.com). 원문은 이메일 원문 조회 API를 씁니다.
+                    page는 1 이상, pageSize는 1~100이며 기본 20입니다. 범위를 벗어나면 400을 반환합니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "필터·페이지 요청 값의 타입 또는 범위가 올바르지 않은 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = {
+                            @ExampleObject(
+                                    name = "COMMON_400_VALIDATION_FAILED",
+                                    summary = "페이지 범위 검증 실패",
+                                    value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                            ),
+                            @ExampleObject(
+                                    name = "COMMON_400_TYPE_MISMATCH",
+                                    summary = "상태·가입 경로 또는 페이지 타입 오류",
+                                    value = CommonSwaggerErrorExamples.TYPE_MISMATCH
+                            )
+                    }
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.MemberListPage> searchMembers(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) MemberStatus status,
+            @RequestParam(required = false) AuthProvider provider,
+            @RequestParam(defaultValue = "false") boolean includeInternal,
+            @Min(1) @RequestParam(defaultValue = "1") Integer page,
+            @Min(1) @Max(100) @RequestParam(defaultValue = "20") Integer pageSize
+    );
+
+    @Operation(
+            summary = "내부 계정 지정·해제",
+            description = """
+                    운영·테스트용 내부 계정을 지정하거나 해제합니다(ADM-05). 내부 계정은 회원 목록에서 기본으로 빠지고,
+                    이후 통계·추천에서도 제외할 예정입니다. 변경은 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "isInternal 누락",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "COMMON_400_VALIDATION_FAILED",
+                            summary = "요청 검증 실패",
+                            value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "회원이 없거나 탈퇴한 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "MEMBER_NOT_FOUND",
+                            summary = "회원 없음",
+                            value = AdminSwaggerErrorExamples.MEMBER_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.MemberInternal> changeMemberInternal(
+            AuthMember authMember,
+            @PathVariable Long memberId,
+            @RequestBody @Valid AdminReqDTO.ChangeInternal request
+    );
+
+    @Operation(
+            summary = "회원 이메일 원문 조회",
+            description = """
+                    회원 이메일 원문을 조회합니다(ADM-05). 열람할 때마다 관리자 활동 로그에 기록합니다(원문은 기록하지 않음).
+                    소셜 계정에 이메일이 없으면 email은 null입니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "회원이 없거나 탈퇴한 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "MEMBER_NOT_FOUND",
+                            summary = "회원 없음",
+                            value = AdminSwaggerErrorExamples.MEMBER_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.MemberEmail> getMemberEmail(
+            AuthMember authMember,
+            @PathVariable Long memberId
     );
 }

@@ -1,5 +1,6 @@
 package com.example.plimap.domain.admin.dto.response;
 
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.member.entity.Member;
@@ -107,6 +108,59 @@ public class AdminResponse {
             int page,
             int pageSize
     ) {
+    }
+
+    // v2 회원 목록 행(ADM-05). 이메일은 마스킹해서만 내려 준다.
+    public record MemberListItem(
+            Long id,
+            String nickname,
+            String maskedEmail,
+            AuthProvider provider,
+            MemberStatus status,
+            int penaltyPoint,
+            Instant suspendedUntil,
+            Instant createdAt,
+            boolean isInternal
+    ) {
+        public static MemberListItem of(Member member, String email, AuthProvider provider) {
+            return new MemberListItem(
+                    member.getId(),
+                    member.getNickname(),
+                    maskEmail(email),
+                    provider,
+                    member.getStatus(),
+                    member.getPenaltyPoint(),
+                    member.getSuspendedUntil(),
+                    member.getCreatedAt(),
+                    member.isInternal()
+            );
+        }
+    }
+
+    public record MemberListPage(
+            List<MemberListItem> items,
+            long total,
+            int page,
+            int pageSize
+    ) {
+    }
+
+    public record MemberInternal(Long memberId, boolean isInternal) {
+    }
+
+    public record MemberEmail(String email) {
+    }
+
+    // 아이디 앞 두 글자만 남긴다. 예: hyerim@gmail.com → hy***@gmail.com, a@b.com → a***@b.com
+    static String maskEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        int at = email.indexOf('@');
+        if (at < 0) {
+            return "***";
+        }
+        return email.substring(0, Math.min(2, at)) + "***" + email.substring(at);
     }
 
     public record MemberDetail(

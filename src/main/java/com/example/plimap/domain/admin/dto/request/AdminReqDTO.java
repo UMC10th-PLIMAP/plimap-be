@@ -100,4 +100,12 @@ public final class AdminReqDTO {
             return detail == null;
         }
     }
+
+    @Schema(name = "AdminMemberInternalRequest")
+    public record ChangeInternal(
+            @NotNull(message = "내부 계정 여부를 입력해주세요.")
+            @Schema(description = "내부 계정 여부(통계·추천 제외용)", example = "true")
+            Boolean isInternal
+    ) {
+    }
 }

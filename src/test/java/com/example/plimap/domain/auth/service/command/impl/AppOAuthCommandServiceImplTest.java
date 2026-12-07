@@ -343,6 +343,7 @@ class AppOAuthCommandServiceImplTest {
         // then
         assertThat(result.accessToken()).isEqualTo("new-access-token");
         assertThat(result.refreshToken()).isEqualTo("new-refresh-token");
+        verify(memberRepository).updateLastActiveAt(eq(1L), any(Instant.class));
     }
 
     @Test

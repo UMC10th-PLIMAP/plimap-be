@@ -1,6 +1,7 @@
 package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
@@ -87,6 +88,22 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                 .toList();
 
         return new AdminResponse.MemberPage(items, memberPage.getTotalElements(), page, pageSize);
+    }
+
+    @Override
+    public AdminResponse.MemberListPage searchMembers(String query, MemberStatus status, AuthProvider provider,
+                                                      boolean includeInternal, int page, int pageSize) {
+        Page<Member> memberPage = memberQueryService.searchMembersForAdmin(
+                query, status, provider, includeInternal, PageRequest.of(page - 1, pageSize));
+        List<Long> memberIds = memberPage.getContent().stream().map(Member::getId).toList();
+        Map<Long, String> emails = authQueryService.findEmailsByMemberIds(memberIds);
+        Map<Long, AuthProvider> providers = authQueryService.findProvidersByMemberIds(memberIds);
+
+        List<AdminResponse.MemberListItem> items = memberPage.getContent().stream()
+                .map(member -> AdminResponse.MemberListItem.of(
+                        member, emails.get(member.getId()), providers.get(member.getId())))
+                .toList();
+        return new AdminResponse.MemberListPage(items, memberPage.getTotalElements(), page, pageSize);
     }
 
     @Override

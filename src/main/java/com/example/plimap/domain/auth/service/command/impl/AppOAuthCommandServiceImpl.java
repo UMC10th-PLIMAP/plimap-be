@@ -27,6 +27,7 @@ import com.example.plimap.global.security.AppLoginNonceService;
 import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.RefreshTokenService;
 import io.jsonwebtoken.Claims;
+import java.time.Instant;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -133,6 +134,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
         }
+        memberRepository.updateLastActiveAt(memberId, Instant.now());
 
         return new AuthResponse.AppTokenReissue(newAccessToken, newRefreshToken);
     }

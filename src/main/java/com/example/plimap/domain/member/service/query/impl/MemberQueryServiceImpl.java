@@ -1,5 +1,6 @@
 package com.example.plimap.domain.member.service.query.impl;
 
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.NicknameOrder;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.Pagination;
@@ -85,6 +86,12 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     @Override
     public Page<Member> searchMembers(String query, MemberStatus status, Pageable pageable) {
         return memberQueryRepository.searchMembers(query, status, pageable);
+    }
+
+    @Override
+    public Page<Member> searchMembersForAdmin(String query, MemberStatus status, AuthProvider provider,
+                                              boolean includeInternal, Pageable pageable) {
+        return memberQueryRepository.searchMembersForAdmin(query, status, provider, includeInternal, pageable);
     }
 
     @Override

@@ -69,6 +69,12 @@ public class Member extends SoftDeleteEntity {
     @Column(name = "last_penalty_period")
     private SuspensionPeriod lastPenaltyPeriod;
 
+    @Column(name = "is_internal", nullable = false)
+    private boolean internal = false;
+
+    @Column(name = "last_active_at")
+    private Instant lastActiveAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "representative_track_id",
@@ -92,6 +98,15 @@ public class Member extends SoftDeleteEntity {
         return Member.builder()
                 .role(role)
                 .build();
+    }
+
+    // 로그인·토큰 재발급 때 최근 접속 시각을 남긴다(ADM-05).
+    public void recordActivity() {
+        this.lastActiveAt = Instant.now();
+    }
+
+    public void changeInternal(boolean internal) {
+        this.internal = internal;
     }
 
     public void grantAdmin() {

@@ -49,4 +49,17 @@ public class AuthQueryServiceImpl implements AuthQueryService {
                         (existing, replacement) -> existing
                 ));
     }
+
+    @Override
+    public Map<Long, AuthProvider> findProvidersByMemberIds(List<Long> memberIds) {
+        if (memberIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return socialAccountRepository.findByMember_IdInOrderByCreatedAtAsc(memberIds).stream()
+                .collect(Collectors.toMap(
+                        socialAccount -> socialAccount.getMember().getId(),
+                        SocialAccount::getProvider,
+                        (existing, replacement) -> existing
+                ));
+    }
 }

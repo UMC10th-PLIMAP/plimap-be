@@ -12,6 +12,9 @@ public interface AuthQueryService {
 
     Map<Long, String> findEmailsByMemberIds(List<Long> memberIds);
 
+    // 회원별 가입 경로. 회원당 소셜 계정은 하나라 가장 먼저 만든 계정을 쓴다.
+    Map<Long, AuthProvider> findProvidersByMemberIds(List<Long> memberIds);
+
     // 유효한 재가입 제한이 있으면 재가입 가능 시각(만료 시각)을 돌려준다.
     Optional<Instant> findRejoinAvailableAt(AuthProvider provider, String providerSubject);
 }

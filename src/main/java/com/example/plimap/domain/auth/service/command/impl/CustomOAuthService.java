@@ -130,6 +130,7 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
         // OAuthSuccessHandler는 세션이 닫힌 뒤(트랜잭션 밖)에 member.isOnboarded()를 읽으므로
         // 세션이 살아있는 지금 초기화해둔다.
         Hibernate.initialize(member);
+        member.recordActivity();
         return member;
     }
 

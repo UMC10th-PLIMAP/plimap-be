@@ -70,6 +70,12 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
                                                 @Param("newKey") String newKey,
                                                 @Param("now") Instant now);
 
+    // 토큰 재발급 때 최근 접속 시각을 갱신한다(ADM-05). 재발급 경로는 트랜잭션 밖이라 이 갱신만 짧게 처리한다.
+    @Transactional
+    @Modifying
+    @Query("update Member m set m.lastActiveAt = :now where m.id = :memberId")
+    void updateLastActiveAt(@Param("memberId") Long memberId, @Param("now") Instant now);
+
     // 탈퇴 하드 삭제(정책 2-2). 팔로우·차단·소셜 계정 등은 DB의 ON DELETE CASCADE로 함께 지워진다.
     @Modifying
     @Query("delete from Member m where m.id = :memberId")

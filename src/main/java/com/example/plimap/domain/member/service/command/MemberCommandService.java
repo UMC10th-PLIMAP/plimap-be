@@ -51,4 +51,7 @@ public interface MemberCommandService {
     void resetReportCount(Long memberId);
 
     void regenerateNickname(Long memberId, String newNickname);
+
+    // 내부 계정 지정·해제(ADM-05). 탈퇴 회원은 대상이 아니다.
+    void changeInternal(Long memberId, boolean internal);
 }
