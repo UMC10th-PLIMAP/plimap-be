@@ -6,11 +6,13 @@ import com.example.plimap.domain.auth.exception.AuthException;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.entity.MemberWithdrawalRecord;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.repository.MemberWithdrawalRecordRepository;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -34,6 +37,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -62,6 +66,8 @@ class MemberWithdrawalCommandServiceImplTest {
     private PlaceTrackCommandService placeTrackCommandService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private MemberWithdrawalRecordRepository memberWithdrawalRecordRepository;
 
     @Test
     void 자발적_탈퇴는_재가입_제한을_남기고_RESTRICT_참조부터_지운_뒤_회원을_하드_삭제한다() {
@@ -86,6 +92,9 @@ class MemberWithdrawalCommandServiceImplTest {
         order.verify(pinCommandService).hardDeleteAllByMember(MEMBER_ID);
         order.verify(memberRepository).hardDeleteById(MEMBER_ID);
         order.verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
+        ArgumentCaptor<MemberWithdrawalRecord> record = ArgumentCaptor.forClass(MemberWithdrawalRecord.class);
+        verify(memberWithdrawalRecordRepository).save(record.capture());
+        assertThat(record.getValue().getReason()).isEqualTo(WithdrawnBanReason.VOLUNTARY);
     }
 
     @Test
@@ -127,6 +136,21 @@ class MemberWithdrawalCommandServiceImplTest {
         verify(pinCommandService).hardDeleteAllByMember(MEMBER_ID);
         verify(memberRepository).hardDeleteById(MEMBER_ID);
         verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, null));
+        ArgumentCaptor<MemberWithdrawalRecord> record = ArgumentCaptor.forClass(MemberWithdrawalRecord.class);
+        verify(memberWithdrawalRecordRepository).save(record.capture());
+        assertThat(record.getValue().getReason()).isEqualTo(WithdrawnBanReason.PENALTY);
+    }
+
+    @Test
+    void 내부_계정의_탈퇴는_탈퇴_통계에_남기지_않는다() {
+        Member internal = member(null);
+        ReflectionTestUtils.setField(internal, "internal", true);
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(internal));
+
+        withdrawalService.withdrawByPenalty(MEMBER_ID);
+
+        verify(memberRepository).hardDeleteById(MEMBER_ID);
+        verifyNoInteractions(memberWithdrawalRecordRepository);
     }
 
     private Member member(String profileImageObjectKey) {

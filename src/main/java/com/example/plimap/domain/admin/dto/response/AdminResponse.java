@@ -263,6 +263,35 @@ public class AdminResponse {
     ) {
     }
 
+    // 관리자 대시보드(ADM-01). 날짜 기준은 KST이고, 회원·핀·정지·탈퇴 지표는 내부 계정과 관리자를 뺀다.
+    public record Dashboard(
+            TargetCount pendingReports,
+            TargetCount autoHidden,
+            MemberCount members,
+            PinActivity pins,
+            long suspendedNow,
+            WithdrawalCount withdrawnThisMonth,
+            Instant generatedAt
+    ) {
+    }
+
+    // 신고가 쌓인 대상 수. 핀·프로필 신고 목록(ADM-02·04)의 전체·자동 숨김 필터 결과 수와 같다.
+    public record TargetCount(long pin, long profile) {
+    }
+
+    public record MemberCount(long total, long todayJoined) {
+    }
+
+    // daily는 오늘을 포함한 최근 7일, 오래된 날부터. 등록이 없는 날은 0이다.
+    public record PinActivity(long today, List<DailyCount> daily) {
+    }
+
+    public record DailyCount(LocalDate date, long count) {
+    }
+
+    public record WithdrawalCount(long voluntary, long penalty) {
+    }
+
     // 아이디 앞 두 글자만 남긴다. 아이디가 두 글자 이하면 첫 글자만 남긴다.
     // 예: hyerim@gmail.com → hy***@gmail.com, ab@b.com → a***@b.com
     public static String maskEmail(String email) {

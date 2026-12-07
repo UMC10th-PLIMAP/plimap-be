@@ -1,6 +1,7 @@
 package com.example.plimap.domain.member.service.query.impl;
 
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.member.NicknameOrder;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.Pagination;
@@ -17,6 +18,7 @@ import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.repository.MemberWithdrawalRecordRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
@@ -35,6 +37,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -71,6 +74,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     private final BadWordFiltering badWordFiltering = new BadWordFiltering();
     private final MemberConverter memberConverter;
     private final JPAQueryFactory queryFactory;
+    private final MemberWithdrawalRecordRepository memberWithdrawalRecordRepository;
 
     @Override
     public Member getActiveMember(Long memberId) {
@@ -283,6 +287,22 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         }
         return memberRepository.findAllById(memberIds).stream()
                 .collect(Collectors.toMap(Member::getId, Member::getNickname));
+    }
+
+    @Override
+    public long countRealMembersJoinedSince(Instant joinedFrom) {
+        return memberRepository.countRealMembersJoinedSince(joinedFrom);
+    }
+
+    @Override
+    public long countSuspendedRealMembers(Instant now) {
+        return memberRepository.countSuspendedRealMembers(now);
+    }
+
+    @Override
+    public long countWithdrawals(WithdrawnBanReason reason, Instant from, Instant to) {
+        return memberWithdrawalRecordRepository.countByReasonAndWithdrawnAtGreaterThanEqualAndWithdrawnAtLessThan(
+                reason, from, to);
     }
 
     private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {

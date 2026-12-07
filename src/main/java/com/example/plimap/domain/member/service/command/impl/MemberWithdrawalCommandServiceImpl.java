@@ -4,11 +4,13 @@ import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.entity.MemberWithdrawalRecord;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.repository.MemberWithdrawalRecordRepository;
 import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
@@ -35,6 +37,7 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
     private final PinCommandService pinCommandService;
     private final PlaceTrackCommandService placeTrackCommandService;
     private final ApplicationEventPublisher eventPublisher;
+    private final MemberWithdrawalRecordRepository memberWithdrawalRecordRepository;
 
     @Override
     public void withdrawVoluntarily(Long memberId, String reauthCode) {
@@ -44,6 +47,7 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
                 .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         withdrawnBanCommandService.banMember(memberId, WithdrawnBanReason.VOLUNTARY);
+        recordWithdrawal(member, WithdrawnBanReason.VOLUNTARY);
         // Apple·Google 연결을 끊지 못하면 재로그인 요청 예외로 탈퇴 전체가 롤백된다.
         socialAccountCommandService.unlink(memberId, reauthCode);
         hardDelete(member);
@@ -54,6 +58,7 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
         Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         withdrawnBanCommandService.banMember(memberId, WithdrawnBanReason.PENALTY);
+        recordWithdrawal(member, WithdrawnBanReason.PENALTY);
         // 회원이 앱에 없어도 처리해야 하므로, 연결 끊기에 실패해도 자동 탈퇴는 진행한다.
         socialAccountCommandService.unlinkQuietly(memberId);
         hardDelete(member);
@@ -72,6 +77,14 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
         withdrawnBanCommandService.banMember(memberId, WithdrawnBanReason.PENALTY, withdrawnAt);
         socialAccountCommandService.unlinkQuietly(memberId);
         hardDelete(member);
+    }
+
+    // 대시보드 탈퇴 통계(ADM-01). 내부 계정은 통계에서 빼므로(정책 1) 남기지 않는다.
+    // 이전 정책 탈퇴자 정리(purgeLegacyWithdrawn)는 이미 지난 탈퇴라 남기지 않는다.
+    private void recordWithdrawal(Member member, WithdrawnBanReason reason) {
+        if (!member.isInternal()) {
+            memberWithdrawalRecordRepository.save(MemberWithdrawalRecord.create(reason, Instant.now()));
+        }
     }
 
     // FK에 맞춘 순서로 지운다. 재가입 제한 기록은 소셜 계정이 지워지기 전에 이미 남겼다.

@@ -83,4 +83,15 @@ public interface PinRepository extends JpaRepository<Pin, Long> {
           AND p.deletedAt IS NULL
     """)
     Integer findLikeCountById(Long pinId);
+
+    // 대시보드 일별 핀 등록 수(ADM-01). 등록 하루 1회 기준과 같이 삭제된 핀도 그날 등록으로 센다.
+    // 내부 계정·관리자의 핀은 뺀다. 결과는 [등록일, 수] 쌍이다.
+    @Query("""
+            select p.registeredOn, count(p) from Pin p
+            where p.registeredOn between :from and :to
+              and p.member.internal = false
+              and p.member.role <> com.example.plimap.domain.member.enums.MemberRole.ADMIN
+            group by p.registeredOn
+            """)
+    List<Object[]> countRegisteredByDay(@Param("from") LocalDate from, @Param("to") LocalDate to);
 }

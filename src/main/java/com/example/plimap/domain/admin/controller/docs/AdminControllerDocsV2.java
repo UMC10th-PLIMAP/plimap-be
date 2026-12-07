@@ -398,4 +398,25 @@ public interface AdminControllerDocsV2 {
             @Min(1) @RequestParam(defaultValue = "1") Integer page,
             @Min(1) @Max(100) @RequestParam(defaultValue = "50") Integer pageSize
     );
+
+    @Operation(
+            summary = "관리자 대시보드 조회",
+            description = """
+                    대시보드 지표를 조회합니다(ADM-01). 날짜 기준은 KST 00:00입니다.
+
+                    - pendingReports: 신고가 쌓인 핀·프로필 수(신고 목록 전체 필터 결과 수와 같음)
+                    - autoHidden: 그중 신고 10회 이상으로 자동 숨김된 수(신고 목록 자동 숨김 필터 결과 수와 같음)
+                    - members.total / todayJoined: 실사용자 수와 오늘 가입 수
+                    - pins.today / daily: 오늘 핀 등록 수, 오늘을 포함한 최근 7일 일별 등록 수(오래된 날부터, 없는 날은 0)
+                    - suspendedNow: 지금 정지 중인 회원 수
+                    - withdrawnThisMonth.voluntary / penalty: 이번 달 자발적·벌점 탈퇴 수
+                    - generatedAt: 집계 시각
+
+                    회원·핀·정지·탈퇴 지표는 내부 계정(is_internal)과 관리자 계정을 뺍니다. 핀 등록 수는 삭제된 핀도 그날 등록으로 셉니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.Dashboard> getDashboard();
 }

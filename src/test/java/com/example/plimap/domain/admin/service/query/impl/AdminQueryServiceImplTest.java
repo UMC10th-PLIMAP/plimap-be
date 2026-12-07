@@ -13,6 +13,7 @@ import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.repository.query.AdminActionLogQueryRepository;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
@@ -69,6 +70,43 @@ class AdminQueryServiceImplTest {
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
             pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
             mock(ProfileImageStorage.class), penaltyHistoryRepository, adminActionLogQueryRepository, clock);
+
+    @Test
+    void 대시보드는_KST_기준_오늘_이번_달_최근_7일로_집계한다() {
+        // given: 시계는 KST 2026-12-08 00:30
+        when(pinQueryService.findReportedPins(eq(PinReportFilter.ALL), any())).thenReturn(pageOfTotal(5));
+        when(pinQueryService.findReportedPins(eq(PinReportFilter.AUTO_HIDDEN), any())).thenReturn(pageOfTotal(1));
+        when(memberQueryService.findReportedMembers(eq(PinReportFilter.ALL), any())).thenReturn(pageOfTotal(3));
+        when(memberQueryService.findReportedMembers(eq(PinReportFilter.AUTO_HIDDEN), any())).thenReturn(pageOfTotal(0));
+        when(memberQueryService.countRealMembersJoinedSince(Instant.EPOCH)).thenReturn(42L);
+        when(memberQueryService.countRealMembersJoinedSince(Instant.parse("2026-12-07T15:00:00Z"))).thenReturn(2L);
+        when(memberQueryService.countSuspendedRealMembers(clock.instant())).thenReturn(4L);
+        Instant monthStart = Instant.parse("2026-11-30T15:00:00Z");
+        Instant nextMonthStart = Instant.parse("2026-12-31T15:00:00Z");
+        when(memberQueryService.countWithdrawals(WithdrawnBanReason.VOLUNTARY, monthStart, nextMonthStart)).thenReturn(6L);
+        when(memberQueryService.countWithdrawals(WithdrawnBanReason.PENALTY, monthStart, nextMonthStart)).thenReturn(1L);
+        when(pinQueryService.countRegisteredPinsByDay(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 8)))
+                .thenReturn(Map.of(LocalDate.of(2026, 12, 3), 7L, LocalDate.of(2026, 12, 8), 2L));
+
+        // when
+        AdminResponse.Dashboard result = adminQueryService.getDashboard();
+
+        // then
+        assertThat(result.pendingReports()).isEqualTo(new AdminResponse.TargetCount(5, 3));
+        assertThat(result.autoHidden()).isEqualTo(new AdminResponse.TargetCount(1, 0));
+        assertThat(result.members()).isEqualTo(new AdminResponse.MemberCount(42, 2));
+        assertThat(result.suspendedNow()).isEqualTo(4);
+        assertThat(result.withdrawnThisMonth()).isEqualTo(new AdminResponse.WithdrawalCount(6, 1));
+        assertThat(result.pins().today()).isEqualTo(2);
+        assertThat(result.pins().daily()).extracting(AdminResponse.DailyCount::count)
+                .containsExactly(0L, 7L, 0L, 0L, 0L, 0L, 2L);
+        assertThat(result.pins().daily().get(0).date()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(result.generatedAt()).isEqualTo(clock.instant());
+    }
+
+    private static <T> Page<T> pageOfTotal(long total) {
+        return new PageImpl<>(List.of(), PageRequest.of(0, 1), total);
+    }
 
     @Test
     void 활동_로그_기간을_생략하면_KST_오늘까지_최근_30일을_조회한다() {

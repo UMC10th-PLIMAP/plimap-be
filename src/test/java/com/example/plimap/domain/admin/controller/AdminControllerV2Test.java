@@ -377,6 +377,27 @@ class AdminControllerV2Test {
     }
 
     @Test
+    void 관리자는_대시보드를_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getDashboard()).thenReturn(new AdminResponse.Dashboard(
+                new AdminResponse.TargetCount(5, 3), new AdminResponse.TargetCount(1, 0),
+                new AdminResponse.MemberCount(42, 2),
+                new AdminResponse.PinActivity(2, List.of(new AdminResponse.DailyCount(LocalDate.of(2026, 12, 8), 2))),
+                4, new AdminResponse.WithdrawalCount(6, 1), null));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/dashboard")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_DASHBOARD_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.pendingReports.pin").value(5))
+                .andExpect(jsonPath("$.result.members.total").value(42))
+                .andExpect(jsonPath("$.result.pins.daily[0].date").value("2026-12-08"))
+                .andExpect(jsonPath("$.result.withdrawnThisMonth.voluntary").value(6));
+    }
+
+    @Test
     void 일반_회원은_회원_목록을_조회할_수_없다() throws Exception {
         // given
         mockLoginAs(MemberRole.USER);
