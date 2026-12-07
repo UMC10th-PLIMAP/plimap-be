@@ -1,8 +1,13 @@
 package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.entity.AdminActionLog;
 import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.exception.AdminErrorCode;
+import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
+import com.example.plimap.domain.admin.repository.query.AdminActionLogQueryRepository;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
@@ -24,6 +29,9 @@ import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -44,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminQueryServiceImpl implements AdminQueryService {
 
     private static final int REPORT_HIDE_THRESHOLD = 10;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final int DEFAULT_LOG_PERIOD_DAYS = 30;
 
     private final PinQueryService pinQueryService;
     private final MemberQueryService memberQueryService;
@@ -52,6 +62,8 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private final InquiryQueryService inquiryQueryService;
     private final ProfileImageStorage profileImageStorage;
     private final PenaltyHistoryRepository penaltyHistoryRepository;
+    private final AdminActionLogQueryRepository adminActionLogQueryRepository;
+    private final Clock clock;
 
     @Override
     public AdminResponse.ReportedPinPage getReportedPins(PinReportFilter filter, int page, int pageSize) {
@@ -149,6 +161,27 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                 historyItems,
                 AdminResponse.ReceivedReports.from(reportQueryService.summarizeReceivedReports(memberId))
         );
+    }
+
+    @Override
+    public AdminResponse.ActionLogPage searchActionLogs(LocalDate from, LocalDate to, Long adminId, AdminAction action,
+                                                        Long targetMemberId, int page, int pageSize) {
+        LocalDate end = to != null ? to : LocalDate.now(clock.withZone(KST));
+        LocalDate start = from != null ? from : end.minusDays(DEFAULT_LOG_PERIOD_DAYS - 1);
+        // 조회 기간은 최대 1년이다(ADM-08 예외 처리).
+        if (start.isAfter(end) || start.isBefore(end.minusYears(1))) {
+            throw new AdminException(AdminErrorCode.INVALID_ACTION_LOG_PERIOD);
+        }
+
+        Page<AdminActionLog> logPage = adminActionLogQueryRepository.searchLogs(
+                start.atStartOfDay(KST).toInstant(), end.plusDays(1).atStartOfDay(KST).toInstant(),
+                adminId, action, targetMemberId, PageRequest.of(page - 1, pageSize));
+        Map<Long, String> adminNicknames = memberQueryService.findNicknamesByIds(
+                logPage.getContent().stream().map(AdminActionLog::getAdminId).collect(Collectors.toSet()));
+        List<AdminResponse.ActionLogItem> items = logPage.getContent().stream()
+                .map(log -> AdminResponse.ActionLogItem.of(log, adminNicknames.get(log.getAdminId())))
+                .toList();
+        return new AdminResponse.ActionLogPage(items, logPage.getTotalElements(), page, pageSize, start, end);
     }
 
     @Override

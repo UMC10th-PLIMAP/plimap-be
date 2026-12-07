@@ -28,4 +28,7 @@ public interface AdminCommandService {
 
     // 이메일 원문을 돌려주고 열람을 활동 로그에 남긴다(ADM-05 정책 2).
     AdminResponse.MemberEmail viewMemberEmail(Long adminId, Long memberId);
+
+    // 관리자 로그인 기록(ADM-00·08)
+    void recordAdminLogin(Long adminId);
 }

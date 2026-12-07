@@ -204,6 +204,12 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         return new AdminResponse.MemberEmail(email);
     }
 
+    @Override
+    public void recordAdminLogin(Long adminId) {
+        // 대상 회원 ID로 찾을 때 관리자 본인의 로그인이 섞이지 않게 target_member_id는 비운다(관리자 ID로 찾는다).
+        recordAction(adminId, AdminAction.ADMIN_LOGIN, AdminActionTargetType.MEMBER, adminId, null, "관리자 로그인");
+    }
+
     private void dismissPinReports(Long adminId, Long pinId, String memo) {
         pinCommandService.resetPinReportCount(pinId);
         reportCommandService.markPinReportsReviewed(pinId);

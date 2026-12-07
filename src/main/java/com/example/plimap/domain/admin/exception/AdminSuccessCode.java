@@ -23,6 +23,7 @@ public enum AdminSuccessCode implements BaseSuccessCode {
     MEMBER_NICKNAME_REGENERATED(HttpStatus.OK, "ADMIN_MEMBER_NICKNAME_REGENERATED_SUCCESS", "회원 닉네임을 재생성했습니다."),
     MEMBER_INTERNAL_CHANGED(HttpStatus.OK, "ADMIN_MEMBER_INTERNAL_CHANGED_SUCCESS", "내부 계정 여부를 변경했습니다."),
     MEMBER_EMAIL_FETCHED(HttpStatus.OK, "ADMIN_MEMBER_EMAIL_FETCHED_SUCCESS", "회원 이메일 원문을 조회했습니다."),
+    ACTION_LOGS_FETCHED(HttpStatus.OK, "ADMIN_ACTION_LOGS_FETCHED_SUCCESS", "관리자 활동 로그를 조회했습니다."),
     INQUIRIES_FETCHED(HttpStatus.OK, "ADMIN_INQUIRIES_FETCHED_SUCCESS", "문의 목록을 조회했습니다."),
     INQUIRY_DETAIL_FETCHED(HttpStatus.OK, "ADMIN_INQUIRY_DETAIL_FETCHED_SUCCESS", "문의 상세 정보를 조회했습니다.");
 

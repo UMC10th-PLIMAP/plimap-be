@@ -1,6 +1,9 @@
 package com.example.plimap.domain.admin.dto.response;
 
+import com.example.plimap.domain.admin.entity.AdminActionLog;
 import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.enums.PenaltySanction;
 import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
@@ -13,6 +16,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.report.dto.ReceivedReportSummary;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 public class AdminResponse {
@@ -217,6 +221,46 @@ public class AdminResponse {
                     new ReportCount(summary.pinPending(), summary.pinResolved()),
                     new ReportCount(summary.profilePending(), summary.profileResolved()));
         }
+    }
+
+    // 관리자 활동 로그 행(ADM-08). adminNickname은 관리자 계정이 지워졌으면 null이다.
+    public record ActionLogItem(
+            Long id,
+            Instant createdAt,
+            Long adminId,
+            String adminNickname,
+            AdminAction action,
+            AdminActionTargetType targetType,
+            String targetId,
+            Long targetMemberId,
+            String summary,
+            String memo
+    ) {
+        public static ActionLogItem of(AdminActionLog log, String adminNickname) {
+            return new ActionLogItem(
+                    log.getId(),
+                    log.getCreatedAt(),
+                    log.getAdminId(),
+                    adminNickname,
+                    log.getAction(),
+                    log.getTargetType(),
+                    log.getTargetId(),
+                    log.getTargetMemberId(),
+                    log.getSummary(),
+                    log.getMemo()
+            );
+        }
+    }
+
+    // from·to는 실제로 적용한 조회 기간(KST 날짜, 양 끝 포함)이다.
+    public record ActionLogPage(
+            List<ActionLogItem> items,
+            long total,
+            int page,
+            int pageSize,
+            LocalDate from,
+            LocalDate to
+    ) {
     }
 
     // 아이디 앞 두 글자만 남긴다. 아이디가 두 글자 이하면 첫 글자만 남긴다.

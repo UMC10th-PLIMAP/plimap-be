@@ -6,6 +6,7 @@ import com.example.plimap.domain.auth.dto.OAuthDTO;
 import com.example.plimap.domain.auth.entity.OAuthMember;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.auth.event.AdminLoggedInEvent;
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
 import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
@@ -21,6 +22,7 @@ import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
@@ -43,6 +45,7 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     private final PlatformTransactionManager transactionManager;
     private final AuthQueryService authQueryService;
     private final MemberCommandService memberCommandService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -133,6 +136,10 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
         // 세션이 살아있는 지금 초기화해둔다.
         Hibernate.initialize(member);
         memberCommandService.recordActivity(member.getId());
+        if (member.getRole() == MemberRole.ADMIN) {
+            // auth가 admin 도메인에 직접 의존하지 않도록 이벤트로 넘긴다(ADM-00·08 ADMIN_LOGIN).
+            eventPublisher.publishEvent(new AdminLoggedInEvent(member.getId()));
+        }
         return member;
     }
 

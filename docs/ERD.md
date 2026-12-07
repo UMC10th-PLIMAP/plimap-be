@@ -132,7 +132,7 @@ AdminActionTargetType: PIN, MEMBER
 | `NotificationType` | 알림이 팔로우·PIN 등록·PIN 좋아요 중 어떤 이벤트로 생성됐는지 구분 | `notification.type`에 저장 |
 | `TodaySongStatus` | 오늘의 곡 게시 상태 | `today_song.status`에 저장 |
 | `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
-| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성) | `admin_action_log.action`에 저장 |
+| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인) | `admin_action_log.action`에 저장 |
 | `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
 | `PenaltyTargetType` | 벌점 처리 대상이 핀인지 프로필인지 구분 | `penalty_history.target_type`에 저장 |
 | `PenaltySanction` | 벌점 처리 결과(1·3·5일 정지, 자동 탈퇴, v1 영구 제재) | `penalty_history.sanction`에 저장 |

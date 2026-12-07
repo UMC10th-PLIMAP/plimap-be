@@ -3,6 +3,7 @@ package com.example.plimap.domain.admin.controller;
 import com.example.plimap.domain.admin.controller.docs.AdminControllerDocsV2;
 import com.example.plimap.domain.admin.dto.request.AdminReqDTO;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.admin.exception.AdminSuccessCode;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
@@ -11,8 +12,10 @@ import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.global.apiPayload.ApiResponse;
+import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -121,6 +124,23 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
         return ApiResponse.success(
                 AdminSuccessCode.MEMBER_EMAIL_FETCHED,
                 adminCommandService.viewMemberEmail(authMember.getMember().getId(), memberId)
+        );
+    }
+
+    @Override
+    @GetMapping("/action-logs")
+    public ApiResponse<AdminResponse.ActionLogPage> searchActionLogs(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long adminId,
+            @RequestParam(required = false) AdminAction action,
+            @RequestParam(required = false) Long targetMemberId,
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "50") Integer pageSize
+    ) {
+        return ApiResponse.success(
+                AdminSuccessCode.ACTION_LOGS_FETCHED,
+                adminQueryService.searchActionLogs(from, to, adminId, action, targetMemberId, page, pageSize)
         );
     }
 }

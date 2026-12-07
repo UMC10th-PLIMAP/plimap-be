@@ -2,6 +2,7 @@ package com.example.plimap.domain.admin.controller.docs;
 
 import com.example.plimap.domain.admin.dto.request.AdminReqDTO;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -18,6 +19,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.time.LocalDate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -343,5 +345,57 @@ public interface AdminControllerDocsV2 {
     ApiResponse<AdminResponse.MemberEmail> getMemberEmail(
             AuthMember authMember,
             @PathVariable Long memberId
+    );
+
+    @Operation(
+            summary = "관리자 활동 로그 조회",
+            description = """
+                    관리자 활동 로그를 최신순으로 조회합니다(ADM-08). 로그는 조회만 할 수 있고 수정·삭제할 수 없습니다.
+
+                    - from, to: 조회 기간(KST 날짜, yyyy-MM-dd, 양 끝 포함). to를 생략하면 오늘, from을 생략하면 to까지 최근 30일
+                    - adminId: 처리한 관리자 회원 ID
+                    - action: 액션 종류(PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS, PROFILE_PENALTY,
+                      NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE, MEMBER_EMAIL_VIEW, ADMIN_LOGIN)
+                    - targetMemberId: 대상 회원 ID(핀 제재는 작성자 ID로 찾습니다)
+
+                    응답의 from·to는 실제로 적용한 기간입니다. adminNickname은 관리자 계정이 지워졌으면 null입니다.
+                    page는 1 이상, pageSize는 1~100이며 기본 50입니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "조회 기간이 1년을 넘거나 시작일이 종료일보다 늦은 경우, 또는 필터·페이지 값이 올바르지 않은 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = {
+                            @ExampleObject(
+                                    name = "ADMIN_INVALID_ACTION_LOG_PERIOD",
+                                    summary = "조회 기간 오류",
+                                    value = AdminSwaggerErrorExamples.INVALID_ACTION_LOG_PERIOD
+                            ),
+                            @ExampleObject(
+                                    name = "COMMON_400_VALIDATION_FAILED",
+                                    summary = "페이지 범위 검증 실패",
+                                    value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                            ),
+                            @ExampleObject(
+                                    name = "COMMON_400_TYPE_MISMATCH",
+                                    summary = "날짜·액션 또는 페이지 타입 오류",
+                                    value = CommonSwaggerErrorExamples.TYPE_MISMATCH
+                            )
+                    }
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.ActionLogPage> searchActionLogs(
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) Long adminId,
+            @RequestParam(required = false) AdminAction action,
+            @RequestParam(required = false) Long targetMemberId,
+            @Min(1) @RequestParam(defaultValue = "1") Integer page,
+            @Min(1) @Max(100) @RequestParam(defaultValue = "50") Integer pageSize
     );
 }
