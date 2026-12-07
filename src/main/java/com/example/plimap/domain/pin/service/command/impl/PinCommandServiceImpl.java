@@ -228,7 +228,8 @@ public class PinCommandServiceImpl implements PinCommandService {
 
     @Override
     public void penalizePin(Long pinId) {
-        Pin pin = getPin(pinId);
+        Pin pin = pinRepository.findByIdAndDeletedAtIsNullForUpdate(pinId)
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
         // 벌점 삭제도 직접 삭제와 같은 흐름이다(정책 1-6): 신고·알림 정리 → 핀 삭제 → 곡 0건 정리
         eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.penalize();

@@ -119,13 +119,6 @@ public class Member extends SoftDeleteEntity {
         }
     }
 
-    public void updateProfileImage(String profileImageObjectKey) {
-        if (profileImageObjectKey == null) {
-            throw new IllegalArgumentException("profileImageObjectKey must not be null");
-        }
-        this.profileImageObjectKey = profileImageObjectKey;
-    }
-
     public void removeProfileImage() {
         this.profileImageObjectKey = null;
     }
@@ -141,8 +134,30 @@ public class Member extends SoftDeleteEntity {
             return true;
         }
         this.status = MemberStatus.SUSPENDED;
-        this.suspendedUntil = Instant.now().plus(period.getDuration());
+        // 정지 중 받은 제재가 기존 정지 종료 시각을 앞당기지 않게 더 늦은 쪽을 유지한다.
+        Instant until = Instant.now().plus(period.getDuration());
+        if (this.suspendedUntil == null || until.isAfter(this.suspendedUntil)) {
+            this.suspendedUntil = until;
+        }
         return false;
+    }
+
+    // 벌점 단계에 따라 정지 기간을 정한다(정책 1-6): 1점 1일, 2점 3일, 3점 5일, 4점 자동 탈퇴.
+    public boolean applyPenalty(ReportCategory reasonCategory, String reasonDetail) {
+        SuspensionPeriod period = switch (penaltyPoint + 1) {
+            case 1 -> SuspensionPeriod.ONE_DAY;
+            case 2 -> SuspensionPeriod.THREE_DAYS;
+            case 3 -> SuspensionPeriod.FIVE_DAYS;
+            default -> SuspensionPeriod.PERMANENT;
+        };
+        return applySanction(period, reasonCategory, reasonDetail);
+    }
+
+    // 프로필 벌점(정책 1-6): 사진·자기소개를 지우고 닉네임을 바꾼다. 정지가 풀려도 복구하지 않는다.
+    public void penalizeProfile(String newNickname) {
+        this.profileImageObjectKey = null;
+        this.introduction = null;
+        replaceNicknameForPenalty(newNickname);
     }
 
     public void liftSuspension() {

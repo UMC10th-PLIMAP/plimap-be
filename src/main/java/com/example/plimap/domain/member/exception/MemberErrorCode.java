@@ -26,6 +26,7 @@ public enum MemberErrorCode implements BaseErrorCode {
     CANNOT_VIEW_SELF_PROFILE(HttpStatus.BAD_REQUEST, "MEMBER_CANNOT_VIEW_SELF_PROFILE", "본인 프로필은 내 프로필 조회 API를 이용해 주세요."),
     INVALID_PROFILE_IMAGE(HttpStatus.BAD_REQUEST, "MEMBER_INVALID_PROFILE_IMAGE", "유효하지 않은 프로필 이미지입니다."),
     PROFILE_IMAGE_UPLOAD_FAILED(HttpStatus.BAD_GATEWAY, "MEMBER_PROFILE_IMAGE_UPLOAD_FAILED", "프로필 이미지 업로드에 실패했습니다."),
+    PROFILE_IMAGE_CONFLICT(HttpStatus.CONFLICT, "MEMBER_PROFILE_IMAGE_CONFLICT", "프로필이 변경되어 이미지를 저장하지 못했습니다. 다시 시도해 주세요."),
     PROFILE_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "MEMBER_PROFILE_IMAGE_NOT_FOUND", "이미 프로필 이미지가 없습니다."),
     SUSPENDED(HttpStatus.FORBIDDEN, "MEMBER_SUSPENDED", "관리자에 의해 정지된 계정입니다."),
     WITHDRAWN(HttpStatus.FORBIDDEN, "MEMBER_WITHDRAWN", "탈퇴한 계정입니다."),

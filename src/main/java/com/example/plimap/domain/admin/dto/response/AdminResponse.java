@@ -190,4 +190,35 @@ public class AdminResponse {
             );
         }
     }
+
+    // 벌점 처리 후 작성자 상태. 이번 처리로 자동 탈퇴했으면 WITHDRAWN이고 정지 해제 일시는 없다.
+    public record PinReportResult(
+            int authorPenaltyPoint,
+            MemberStatus authorStatus,
+            Instant suspendedUntil
+    ) {
+        public static PinReportResult of(Member author, boolean withdrawn) {
+            return new PinReportResult(
+                    author.getPenaltyPoint(),
+                    withdrawn ? MemberStatus.WITHDRAWN : author.getStatus(),
+                    withdrawn ? null : author.getSuspendedUntil()
+            );
+        }
+    }
+
+    public record ProfileReportResult(
+            String newNickname,
+            int penaltyPoint,
+            MemberStatus status,
+            Instant suspendedUntil
+    ) {
+        public static ProfileReportResult of(Member member, boolean withdrawn) {
+            return new ProfileReportResult(
+                    member.getNickname(),
+                    member.getPenaltyPoint(),
+                    withdrawn ? MemberStatus.WITHDRAWN : member.getStatus(),
+                    withdrawn ? null : member.getSuspendedUntil()
+            );
+        }
+    }
 }

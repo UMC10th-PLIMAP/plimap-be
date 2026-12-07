@@ -5,9 +5,12 @@ import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.track.entity.PlaceTrack;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -16,6 +19,12 @@ import java.util.Optional;
 public interface PinRepository extends JpaRepository<Pin, Long> {
     Boolean existsByMemberAndPlaceAndDeletedAtIsNull(Member member, Place place);
     Optional<Pin> findByIdAndDeletedAtIsNull(Long id);
+
+    // 같은 핀을 동시에 벌점 처리하면 먼저 커밋한 요청만 반영한다. 나중 요청은 잠금을 기다린 뒤
+    // 삭제된 핀을 찾지 못해 404가 된다(ADM-03).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Pin p where p.id = :pinId and p.deletedAt is null")
+    Optional<Pin> findByIdAndDeletedAtIsNullForUpdate(@Param("pinId") Long pinId);
 
     // 삭제된 핀도 등록 기록으로 센다(정책 2-4: 삭제해도 그날 등록 횟수는 돌아오지 않음).
     boolean existsByMember_IdAndRegisteredOn(Long memberId, LocalDate registeredOn);

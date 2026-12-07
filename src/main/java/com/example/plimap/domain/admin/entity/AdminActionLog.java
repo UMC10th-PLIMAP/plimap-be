@@ -75,7 +75,8 @@ public class AdminActionLog {
     }
 
     public static AdminActionLog create(Long adminId, AdminAction action, AdminActionTargetType targetType,
-                                        Object targetId, Long targetMemberId, String summary, String ip) {
+                                        Object targetId, Long targetMemberId, String summary, String memo,
+                                        String ip) {
         return AdminActionLog.builder()
                 .adminId(adminId)
                 .action(action)
@@ -83,6 +84,7 @@ public class AdminActionLog {
                 .targetId(String.valueOf(targetId))
                 .targetMemberId(targetMemberId)
                 .summary(summary)
+                .memo(memo)
                 .ip(ip)
                 .build();
     }

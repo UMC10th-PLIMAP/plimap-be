@@ -8,6 +8,8 @@ import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
+import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
@@ -171,8 +173,9 @@ class AdminCommandServiceImplTest {
 
         InOrder order = inOrder(pinCommandService, memberCommandService, adminActionLogRepository,
                 memberWithdrawalCommandService);
-        order.verify(pinCommandService).penalizePin(PIN_ID);
+        // 회원 잠금(applySanction)을 핀 잠금(penalizePin)보다 먼저 얻는다.
         order.verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null);
+        order.verify(pinCommandService).penalizePin(PIN_ID);
         order.verify(adminActionLogRepository).save(any(AdminActionLog.class));
         order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
         assertThat(savedLog().getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 사유 음란·유해 · 신고 #" + REPORT_ID);
@@ -226,6 +229,108 @@ class AdminCommandServiceImplTest {
         assertThat(result.email()).isEqualTo("a@example.com");
         verifyNoInteractions(memberWithdrawalCommandService, reportCommandService, pinCommandService);
         assertThat(savedLog().getAction()).isEqualTo(AdminAction.NICKNAME_REGENERATE);
+    }
+
+    @Test
+    void v2_핀_신고를_문제없음으로_처리하면_메모를_로그에_남기고_결과는_없다() {
+        AdminResponse.PinReportResult result =
+                adminCommandService.processPinReport(ADMIN_ID, PIN_ID, false, null, null, "오해 신고");
+
+        assertThat(result).isNull();
+        verify(pinCommandService).resetPinReportCount(PIN_ID);
+        verify(reportCommandService).markPinReportsReviewed(PIN_ID);
+        verifyNoInteractions(memberCommandService);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.PIN_REPORT_DISMISS);
+        assertThat(log.getMemo()).isEqualTo("오해 신고");
+    }
+
+    @Test
+    void v2_핀_벌점은_벌점_단계로_정지하고_처리_후_작성자_상태를_반환한다() {
+        Member author = Member.create(MemberRole.USER);
+        ReflectionTestUtils.setField(author, "id", MEMBER_ID);
+        ReflectionTestUtils.setField(author, "penaltyPoint", 1);
+        author.applyPenalty(ReportCategory.ABUSE_OR_HATE_SPEECH, null); // 서비스가 적용한 결과(2점, 3일 정지)
+        when(pinQueryService.getActivePin(PIN_ID)).thenReturn(Pin.builder().member(author).build());
+        when(memberCommandService.applyPenalty(MEMBER_ID, ReportCategory.ABUSE_OR_HATE_SPEECH, null)).thenReturn(false);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(author);
+
+        AdminResponse.PinReportResult result = adminCommandService.processPinReport(
+                ADMIN_ID, PIN_ID, true, ReportCategory.ABUSE_OR_HATE_SPEECH, null, "욕설");
+
+        // 회원을 핀보다 먼저 잠가 자동 탈퇴와 다른 핀 처리의 교착을 막는다.
+        InOrder order = inOrder(pinCommandService, memberCommandService);
+        order.verify(memberCommandService).applyPenalty(MEMBER_ID, ReportCategory.ABUSE_OR_HATE_SPEECH, null);
+        order.verify(pinCommandService).penalizePin(PIN_ID);
+        assertThat(result.authorPenaltyPoint()).isEqualTo(2);
+        assertThat(result.authorStatus()).isEqualTo(MemberStatus.SUSPENDED);
+        assertThat(result.suspendedUntil()).isEqualTo(author.getSuspendedUntil());
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.PIN_PENALTY);
+        assertThat(log.getTargetMemberId()).isEqualTo(MEMBER_ID);
+        assertThat(log.getSummary()).isEqualTo("벌점 2점 · 3일 정지 · 사유 욕설·혐오 표현");
+        assertThat(log.getMemo()).isEqualTo("욕설");
+        verify(memberWithdrawalCommandService, never()).withdrawByPenalty(any());
+    }
+
+    @Test
+    void v2_핀_벌점으로_4점이_되면_로그를_남긴_뒤_자동_탈퇴하고_WITHDRAWN을_반환한다() {
+        Member author = Member.create(MemberRole.USER);
+        ReflectionTestUtils.setField(author, "id", MEMBER_ID);
+        ReflectionTestUtils.setField(author, "penaltyPoint", 4);
+        when(pinQueryService.getActivePin(PIN_ID)).thenReturn(Pin.builder().member(author).build());
+        when(memberCommandService.applyPenalty(MEMBER_ID, ReportCategory.OBSCENE_OR_HARMFUL, null)).thenReturn(true);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(author);
+
+        AdminResponse.PinReportResult result = adminCommandService.processPinReport(
+                ADMIN_ID, PIN_ID, true, ReportCategory.OBSCENE_OR_HARMFUL, null, null);
+
+        assertThat(result.authorPenaltyPoint()).isEqualTo(4);
+        assertThat(result.authorStatus()).isEqualTo(MemberStatus.WITHDRAWN);
+        assertThat(result.suspendedUntil()).isNull();
+        InOrder order = inOrder(adminActionLogRepository, memberWithdrawalCommandService);
+        order.verify(adminActionLogRepository).save(any());
+        order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
+        assertThat(savedLog().getSummary()).isEqualTo("벌점 4점 · 자동 탈퇴 · 사유 음란·유해");
+    }
+
+    @Test
+    void v2_프로필_벌점은_프로필을_초기화하고_새_닉네임과_상태를_반환한다() {
+        Member member = Member.create(MemberRole.USER);
+        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
+        member.penalizeProfile("착한뱁새");
+        member.applyPenalty(ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null); // 1점, 1일 정지
+        when(memberQueryService.pickAvailablePenaltyNickname()).thenReturn("착한뱁새");
+        when(memberCommandService.applyPenalty(MEMBER_ID, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null)).thenReturn(false);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(member);
+
+        AdminResponse.ProfileReportResult result = adminCommandService.processProfileReport(
+                ADMIN_ID, MEMBER_ID, true, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null, "홍보 계정");
+
+        InOrder order = inOrder(memberCommandService, reportCommandService);
+        order.verify(memberCommandService).penalizeProfile(MEMBER_ID, "착한뱁새");
+        order.verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
+        order.verify(memberCommandService).applyPenalty(MEMBER_ID, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
+        assertThat(result.newNickname()).isEqualTo("착한뱁새");
+        assertThat(result.penaltyPoint()).isEqualTo(1);
+        assertThat(result.status()).isEqualTo(MemberStatus.SUSPENDED);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.PROFILE_PENALTY);
+        assertThat(log.getSummary()).isEqualTo("벌점 1점 · 1일 정지 · 사유 상업적·홍보성 · 프로필 초기화");
+        assertThat(log.getMemo()).isEqualTo("홍보 계정");
+        verify(memberWithdrawalCommandService, never()).withdrawByPenalty(any());
+    }
+
+    @Test
+    void v2_프로필_신고를_문제없음으로_처리하면_프로필은_그대로다() {
+        AdminResponse.ProfileReportResult result =
+                adminCommandService.processProfileReport(ADMIN_ID, MEMBER_ID, false, null, null, null);
+
+        assertThat(result).isNull();
+        verify(memberCommandService).resetReportCount(MEMBER_ID);
+        verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
+        verify(memberCommandService, never()).penalizeProfile(any(), any());
+        assertThat(savedLog().getAction()).isEqualTo(AdminAction.PROFILE_REPORT_DISMISS);
     }
 
     private AdminActionLog savedLog() {

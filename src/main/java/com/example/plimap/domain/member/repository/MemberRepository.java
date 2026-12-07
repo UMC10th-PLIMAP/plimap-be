@@ -3,6 +3,7 @@ package com.example.plimap.domain.member.repository;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface MemberRepository extends JpaRepository<Member, Long> {
 
@@ -50,6 +52,23 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
         where m.id = :memberId and m.reportCount > 0
     """)
     void decreaseReportCount(Long memberId);
+
+    // 프로필 사진 업로드 저장. 읽은 뒤 스토리지 업로드 사이에 회원이 바뀌었으면(관리자 벌점 등) 0을 반환하고,
+    // 엔티티 전체를 저장하지 않아 그사이 바뀐 닉네임·벌점·상태를 덮어쓰지 않는다.
+    // 업로드는 트랜잭션 없이 실행되므로 이 갱신만 짧은 트랜잭션으로 처리한다.
+    @Transactional
+    @Modifying
+    @Query("""
+        update Member m
+        set m.profileImageObjectKey = :newKey, m.updatedAt = :now
+        where m.id = :memberId and m.deletedAt is null and m.status = :expectedStatus
+          and coalesce(m.profileImageObjectKey, '') = :expectedKey
+    """)
+    int replaceProfileImageObjectKeyIfUnchanged(@Param("memberId") Long memberId,
+                                                @Param("expectedStatus") MemberStatus expectedStatus,
+                                                @Param("expectedKey") String expectedKey,
+                                                @Param("newKey") String newKey,
+                                                @Param("now") Instant now);
 
     // 탈퇴 하드 삭제(정책 2-2). 팔로우·차단·소셜 계정 등은 DB의 ON DELETE CASCADE로 함께 지워진다.
     @Modifying

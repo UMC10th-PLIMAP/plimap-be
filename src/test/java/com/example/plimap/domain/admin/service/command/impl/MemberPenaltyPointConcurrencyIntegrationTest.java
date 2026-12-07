@@ -1,6 +1,11 @@
 package com.example.plimap.domain.admin.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+
+import com.example.plimap.domain.pin.exception.PinErrorCode;
+import com.example.plimap.domain.pin.exception.PinException;
+import java.util.concurrent.ExecutionException;
 
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.member.entity.Member;
@@ -9,6 +14,7 @@ import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.repository.PinRepository;
+import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.repository.PlaceRepository;
 import com.example.plimap.domain.report.entity.Report;
@@ -25,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -39,6 +46,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * 동일 회원에 대한 벌점 부여 요청이 동시에 들어와도 penaltyPoint 증가가 유실되지 않는지
@@ -56,6 +64,9 @@ class MemberPenaltyPointConcurrencyIntegrationTest {
 
     @Autowired
     private AdminCommandService adminCommandService;
+
+    @MockitoSpyBean
+    private PinQueryService pinQueryService;
 
     @Autowired
     private MemberRepository memberRepository;
@@ -162,6 +173,58 @@ class MemberPenaltyPointConcurrencyIntegrationTest {
         Member reloaded = memberRepository.findById(ownerId).orElseThrow();
         assertThat(reloaded.getPenaltyPoint()).isEqualTo(PIN_COUNT);
         assertThat(reloaded.getStatus()).isEqualTo(MemberStatus.SUSPENDED);
+    }
+
+    @Test
+    void 같은_핀을_동시에_벌점_처리하면_먼저_끝난_처리만_반영하고_나중_요청은_404다() throws Exception {
+        Member owner = memberRepository.save(Member.builder().nickname("동시핀작성자").build());
+        ownerId = owner.getId();
+        Long pinId = savePin(owner, 0).getId();
+        pinIds.add(pinId);
+
+        int requests = 2;
+        // 두 요청이 모두 활성 핀을 읽은 뒤에 진행해야 잠금으로 막히는 경로를 검증한다.
+        CyclicBarrier bothReadActivePin = new CyclicBarrier(requests);
+        doAnswer(invocation -> {
+            Object pin = invocation.callRealMethod();
+            bothReadActivePin.await(10, TimeUnit.SECONDS);
+            return pin;
+        }).when(pinQueryService).getActivePin(pinId);
+        ExecutorService executor = Executors.newFixedThreadPool(requests);
+        CountDownLatch ready = new CountDownLatch(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        int succeeded = 0;
+        int notFound = 0;
+
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    adminCommandService.processPinReport(ADMIN_ID, pinId, true, ReportCategory.OTHER, "동시 처리 테스트", null);
+                    return null;
+                }));
+            }
+            ready.await();
+            start.countDown();
+            for (Future<?> future : futures) {
+                try {
+                    future.get(30, TimeUnit.SECONDS);
+                    succeeded++;
+                } catch (ExecutionException e) {
+                    assertThat(e.getCause()).isInstanceOfSatisfying(PinException.class, exception ->
+                            assertThat(exception.getErrorCode()).isEqualTo(PinErrorCode.PIN_NOT_FOUND));
+                    notFound++;
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(succeeded).isEqualTo(1);
+        assertThat(notFound).isEqualTo(1);
+        assertThat(memberRepository.findById(ownerId).orElseThrow().getPenaltyPoint()).isEqualTo(1);
     }
 
     private Pin savePin(Member author, int index) {

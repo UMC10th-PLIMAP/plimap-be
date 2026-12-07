@@ -1,12 +1,15 @@
 package com.example.plimap.domain.admin.controller;
 
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
@@ -33,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -74,6 +78,9 @@ class AdminControllerV2Test {
 
     @MockitoBean
     private AdminQueryService adminQueryService;
+
+    @MockitoBean
+    private AdminCommandService adminCommandService;
 
     @MockitoBean
     private TokenBlacklistService tokenBlacklistService;
@@ -139,6 +146,85 @@ class AdminControllerV2Test {
                         .header("Authorization", "Bearer " + ACCESS_TOKEN))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(adminQueryService);
+    }
+
+    @Test
+    void 핀_신고를_벌점으로_처리하면_처리_후_작성자_상태를_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        Instant suspendedUntil = Instant.parse("2026-12-10T00:00:00Z");
+        when(adminCommandService.processPinReport(MEMBER_ID, 10L, true, ReportCategory.ABUSE_OR_HATE_SPEECH, null, "욕설"))
+                .thenReturn(new AdminResponse.PinReportResult(2, MemberStatus.SUSPENDED, suspendedUntil));
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/pins/10/penalty")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"grantPenalty\": true, \"category\": \"ABUSE_OR_HATE_SPEECH\", \"memo\": \"욕설\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_PIN_REPORT_PROCESSED_SUCCESS"))
+                .andExpect(jsonPath("$.result.authorPenaltyPoint").value(2))
+                .andExpect(jsonPath("$.result.authorStatus").value("SUSPENDED"))
+                .andExpect(jsonPath("$.result.suspendedUntil").value("2026-12-10T00:00:00Z"));
+    }
+
+    @Test
+    void 벌점인데_사유_카테고리가_없으면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/pins/10/penalty")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"grantPenalty\": true}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 기타_사유인데_상세_내용이_없으면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/members/2/penalty")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"grantPenalty\": true, \"category\": \"OTHER\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 처리_메모가_200자를_넘으면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        String memo = "가".repeat(201);
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/members/2/penalty")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"grantPenalty\": false, \"memo\": \"" + memo + "\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 프로필_신고를_문제없음으로_처리하면_result는_null이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/members/2/penalty")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"grantPenalty\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_PROFILE_REPORT_PROCESSED_SUCCESS"))
+                .andExpect(jsonPath("$.result").doesNotExist());
+        verify(adminCommandService).processProfileReport(MEMBER_ID, 2L, false, null, null, null);
     }
 
     private void mockLoginAs(MemberRole role) {

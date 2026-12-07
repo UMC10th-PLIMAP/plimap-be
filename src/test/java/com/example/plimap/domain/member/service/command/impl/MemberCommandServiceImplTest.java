@@ -6,6 +6,7 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
@@ -426,73 +427,90 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 기존_이미지가_없던_회원이_최초로_업로드하면_삭제를_호출하지_않는다() {
-        Member member = mock(Member.class);
-        when(member.getProfileImageObjectKey()).thenReturn(null);
+        Member member = Member.builder().nickname("회원").status(MemberStatus.ACTIVE).build();
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                eq(MEMBER_ID), eq(MemberStatus.ACTIVE), eq(""), eq("members/1/new.webp"), any())).thenReturn(1);
         when(profileImageStorage.getPublicUrl("members/1/new.webp"))
                 .thenReturn(URI.create("https://project.supabase.co/storage/v1/object/public/profile-images/members/1/new.webp"));
 
         MemberResponse.ProfileImage result = memberCommandService.uploadProfileImage(MEMBER_ID, webpFile());
 
         assertThat(result.objectKey()).isEqualTo("members/1/new.webp");
-        verify(member).updateProfileImage("members/1/new.webp");
-        verify(memberRepository).saveAndFlush(member);
+        verify(memberRepository, never()).saveAndFlush(any());
         verify(profileImageStorage, never()).delete(any());
     }
 
     @Test
     void 기존_이미지가_있던_회원이_교체_업로드하면_이전_이미지를_삭제한다() {
-        Member member = mock(Member.class);
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
+        Member member = memberWithImage("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                eq(MEMBER_ID), eq(MemberStatus.ACTIVE), eq("members/1/old.webp"), eq("members/1/new.webp"), any()))
+                .thenReturn(1);
         when(profileImageStorage.getPublicUrl("members/1/new.webp"))
                 .thenReturn(URI.create("https://project.supabase.co/storage/v1/object/public/profile-images/members/1/new.webp"));
 
         memberCommandService.uploadProfileImage(MEMBER_ID, webpFile());
 
-        InOrder replacementOrder = inOrder(profileImageStorage, member, memberRepository);
+        InOrder replacementOrder = inOrder(profileImageStorage, memberRepository);
         replacementOrder.verify(profileImageStorage)
                 .upload(eq("members/1/new.webp"), any(), any());
-        replacementOrder.verify(member).updateProfileImage("members/1/new.webp");
-        replacementOrder.verify(memberRepository).saveAndFlush(member);
+        replacementOrder.verify(memberRepository).replaceProfileImageObjectKeyIfUnchanged(
+                eq(MEMBER_ID), eq(MemberStatus.ACTIVE), eq("members/1/old.webp"), eq("members/1/new.webp"), any());
         replacementOrder.verify(profileImageStorage).delete("members/1/old.webp");
     }
 
     @Test
-    void 프로필_이미지_DB_저장에_실패하면_업로드한_신규_이미지를_삭제한다() {
-        Member member = mock(Member.class);
-        RuntimeException persistenceFailure = new RuntimeException("DB 저장 실패");
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
+    void 업로드_중_관리자_벌점으로_회원이_바뀌면_저장하지_않고_신규_이미지를_삭제한다() {
+        Member member = memberWithImage("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
-        when(memberRepository.saveAndFlush(member)).thenThrow(persistenceFailure);
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> memberCommandService.uploadProfileImage(MEMBER_ID, webpFile()))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_IMAGE_CONFLICT));
+
+        verify(memberRepository, never()).saveAndFlush(any());
+        verify(profileImageStorage).delete("members/1/new.webp");
+        verify(profileImageStorage, never()).delete("members/1/old.webp");
+    }
+
+    @Test
+    void 프로필_이미지_DB_저장에_실패하면_업로드한_신규_이미지를_삭제한다() {
+        Member member = memberWithImage("members/1/old.webp");
+        RuntimeException persistenceFailure = new RuntimeException("DB 저장 실패");
+        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any()))
+                .thenThrow(persistenceFailure);
 
         assertThatThrownBy(() -> memberCommandService.uploadProfileImage(MEMBER_ID, webpFile()))
                 .isSameAs(persistenceFailure);
 
-        InOrder replacementOrder = inOrder(profileImageStorage, member, memberRepository);
+        InOrder replacementOrder = inOrder(profileImageStorage, memberRepository);
         replacementOrder.verify(profileImageStorage)
                 .upload(eq("members/1/new.webp"), any(), any());
-        replacementOrder.verify(member).updateProfileImage("members/1/new.webp");
-        replacementOrder.verify(memberRepository).saveAndFlush(member);
+        replacementOrder.verify(memberRepository).replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any());
         replacementOrder.verify(profileImageStorage).delete("members/1/new.webp");
         verify(profileImageStorage, never()).delete("members/1/old.webp");
     }
 
     @Test
     void DB_저장과_신규_이미지_삭제가_모두_실패하면_원래_DB_예외를_유지한다() {
-        Member member = mock(Member.class);
+        Member member = memberWithImage("members/1/old.webp");
         RuntimeException persistenceFailure = new RuntimeException("DB 저장 실패");
         ProfileImageStorageException cleanupFailure = new ProfileImageStorageException(
                 "신규 이미지 삭제 실패",
                 new RuntimeException()
         );
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
-        when(memberRepository.saveAndFlush(member)).thenThrow(persistenceFailure);
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any()))
+                .thenThrow(persistenceFailure);
         doThrow(cleanupFailure).when(profileImageStorage).delete("members/1/new.webp");
 
         assertThatThrownBy(() -> memberCommandService.uploadProfileImage(MEMBER_ID, webpFile()))
@@ -506,10 +524,10 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 이전_이미지_삭제가_실패해도_업로드_자체는_성공한다() {
-        Member member = mock(Member.class);
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
+        Member member = memberWithImage("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any())).thenReturn(1);
         when(profileImageStorage.getPublicUrl("members/1/new.webp"))
                 .thenReturn(URI.create("https://project.supabase.co/storage/v1/object/public/profile-images/members/1/new.webp"));
         doThrow(new ProfileImageStorageException("실패", new RuntimeException()))
@@ -532,7 +550,7 @@ class MemberCommandServiceImplTest {
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_IMAGE_UPLOAD_FAILED));
 
-        verify(member, never()).updateProfileImage(any());
+        verify(memberRepository, never()).replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -842,6 +860,48 @@ class MemberCommandServiceImplTest {
 
     private MockMultipartFile webpFile() {
         return new MockMultipartFile("image", "profile.webp", "image/webp", WEBP_CONTENT);
+    }
+
+    @Test
+    void 프로필_벌점은_잠금_조회하고_기존_사진이_있으면_flush_후_삭제_이벤트를_발행한다() {
+        Member member = Member.builder().nickname("원래닉네임").profileImageObjectKey("profile/old.webp").build();
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+
+        memberCommandService.penalizeProfile(MEMBER_ID, "착한뱁새");
+
+        InOrder order = inOrder(memberRepository, eventPublisher);
+        order.verify(memberRepository).saveAndFlush(member);
+        order.verify(eventPublisher).publishEvent(new ProfileImageDiscardedEvent("profile/old.webp"));
+        verify(memberRepository, never()).findByIdAndDeletedAtIsNull(any());
+        assertThat(member.getNickname()).isEqualTo("착한뱁새");
+        assertThat(member.getProfileImageObjectKey()).isNull();
+    }
+
+    @Test
+    void 프로필_벌점에서_기존_사진이_없으면_삭제_이벤트를_발행하지_않는다() {
+        Member member = Member.builder().nickname("원래닉네임").build();
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+
+        memberCommandService.penalizeProfile(MEMBER_ID, "착한뱁새");
+
+        verify(memberRepository).saveAndFlush(member);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void 프로필_벌점_닉네임이_중복되어_flush가_실패하면_삭제_이벤트를_발행하지_않는다() {
+        Member member = Member.builder().nickname("원래닉네임").profileImageObjectKey("profile/old.webp").build();
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+        doThrow(new DataIntegrityViolationException("duplicate")).when(memberRepository).saveAndFlush(member);
+
+        assertThatThrownBy(() -> memberCommandService.penalizeProfile(MEMBER_ID, "착한뱁새"))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.NICKNAME_DUPLICATE));
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    private Member memberWithImage(String objectKey) {
+        return Member.builder().nickname("회원").status(MemberStatus.ACTIVE).profileImageObjectKey(objectKey).build();
     }
 
     private MemberReqDTO.Onboarding onboarding(String nickname) {

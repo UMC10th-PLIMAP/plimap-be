@@ -1,14 +1,22 @@
 package com.example.plimap.domain.admin.controller;
 
 import com.example.plimap.domain.admin.controller.docs.AdminControllerDocsV2;
+import com.example.plimap.domain.admin.dto.request.AdminReqDTO;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.exception.AdminSuccessCode;
+import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
+import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,6 +28,35 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminControllerV2 implements AdminControllerDocsV2 {
 
     private final AdminQueryService adminQueryService;
+    private final AdminCommandService adminCommandService;
+
+    @Override
+    @PostMapping("/pins/{pinId}/penalty")
+    public ApiResponse<AdminResponse.PinReportResult> processPinReport(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long pinId,
+            @RequestBody @Valid AdminReqDTO.ReportDecision request
+    ) {
+        return ApiResponse.success(
+                AdminSuccessCode.PIN_REPORT_PROCESSED,
+                adminCommandService.processPinReport(authMember.getMember().getId(), pinId,
+                        request.grantPenalty(), request.category(), request.detail(), request.memo())
+        );
+    }
+
+    @Override
+    @PostMapping("/members/{memberId}/penalty")
+    public ApiResponse<AdminResponse.ProfileReportResult> processProfileReport(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long memberId,
+            @RequestBody @Valid AdminReqDTO.ReportDecision request
+    ) {
+        return ApiResponse.success(
+                AdminSuccessCode.PROFILE_REPORT_PROCESSED,
+                adminCommandService.processProfileReport(authMember.getMember().getId(), memberId,
+                        request.grantPenalty(), request.category(), request.detail(), request.memo())
+        );
+    }
 
     @Override
     @GetMapping("/members/reports")

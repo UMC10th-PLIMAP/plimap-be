@@ -57,10 +57,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
             // grantPinSanction()으로 이전됐다. 이 API는 반려 전용으로만 남는다.
             throw new AdminException(AdminErrorCode.PENALTY_GRANT_NOT_SUPPORTED);
         }
-        pinCommandService.resetPinReportCount(pinId);
-        reportCommandService.markPinReportsReviewed(pinId);
-        // 반려는 핀을 다시 조회하지 않으므로 작성자 ID는 남기지 않는다(대상 핀 ID로 찾는다).
-        recordAction(adminId, AdminAction.PIN_REPORT_DISMISS, AdminActionTargetType.PIN, pinId, null, "신고 반려");
+        dismissPinReports(adminId, pinId, null);
     }
 
     @Override
@@ -70,10 +67,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
             // grantMemberSanction()으로 이전됐다. 이 API는 반려 전용으로만 남는다.
             throw new AdminException(AdminErrorCode.PENALTY_GRANT_NOT_SUPPORTED);
         }
-        memberCommandService.resetReportCount(memberId);
-        // 신고 누적만 0으로 되돌리고 신고 기록은 남겨 같은 신고자의 재신고를 막는다.
-        reportCommandService.markMemberReportsReviewed(memberId);
-        recordAction(adminId, AdminAction.PROFILE_REPORT_DISMISS, AdminActionTargetType.MEMBER, memberId, memberId, "신고 반려");
+        dismissProfileReports(adminId, memberId, null);
     }
 
     @Override
@@ -85,10 +79,10 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         Pin pin = pinQueryService.getActivePin(pinId);
         Long ownerId = pin.getMember().getId();
+        // processPinReport와 같이 회원 잠금을 핀 잠금보다 먼저 얻어 v1·v2 동시 처리의 교착을 막는다.
+        boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
         // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
         pinCommandService.penalizePin(pinId);
-
-        boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         // 핀 신고 기록은 핀 삭제와 함께 지워지므로 제재 근거인 사유 카테고리를 요약에 함께 남긴다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,
@@ -114,6 +108,55 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     }
 
     @Override
+    public AdminResponse.PinReportResult processPinReport(Long adminId, Long pinId, boolean grantPenalty,
+                                                          ReportCategory category, String detail, String memo) {
+        if (!grantPenalty) {
+            dismissPinReports(adminId, pinId, memo);
+            return null;
+        }
+        Long authorId = pinQueryService.getActivePin(pinId).getMember().getId();
+        // 벌점 적용(회원 잠금)을 핀 잠금보다 먼저 한다. 자동 탈퇴가 같은 회원의 다른 핀을 지울 때와
+        // 잠금 순서가 같아 교착되지 않는다.
+        boolean withdrawn = memberCommandService.applyPenalty(authorId, category, detail);
+        // 핀을 잠가 삭제하므로 같은 핀에 동시에 벌점을 부여하면 나중 요청은 404가 되고 벌점도 함께 롤백된다.
+        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5).
+        pinCommandService.penalizePin(pinId);
+
+        Member author = memberQueryService.getMemberById(authorId);
+        AdminResponse.PinReportResult result = AdminResponse.PinReportResult.of(author, withdrawn);
+        // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
+        recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, authorId,
+                penaltySummary(author, withdrawn) + " · 사유 " + categoryLabel(category), memo);
+        if (withdrawn) {
+            memberWithdrawalCommandService.withdrawByPenalty(authorId);
+        }
+        return result;
+    }
+
+    @Override
+    public AdminResponse.ProfileReportResult processProfileReport(Long adminId, Long memberId, boolean grantPenalty,
+                                                                  ReportCategory category, String detail,
+                                                                  String memo) {
+        if (!grantPenalty) {
+            dismissProfileReports(adminId, memberId, memo);
+            return null;
+        }
+        // 신고 사유와 관계없이 사진·자기소개 삭제와 닉네임 변경을 함께 한다(ADM-04 정책 2).
+        memberCommandService.penalizeProfile(memberId, memberQueryService.pickAvailablePenaltyNickname());
+        reportCommandService.markMemberReportsReviewed(memberId);
+
+        boolean withdrawn = memberCommandService.applyPenalty(memberId, category, detail);
+        Member member = memberQueryService.getMemberById(memberId);
+        AdminResponse.ProfileReportResult result = AdminResponse.ProfileReportResult.of(member, withdrawn);
+        recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
+                penaltySummary(member, withdrawn) + " · 사유 " + categoryLabel(category) + " · 프로필 초기화", memo);
+        if (withdrawn) {
+            memberWithdrawalCommandService.withdrawByPenalty(memberId);
+        }
+        return result;
+    }
+
+    @Override
     public AdminResponse.MemberDetail regenerateMemberNickname(Long adminId, Long memberId) {
         String newNickname = memberQueryService.pickAvailablePenaltyNickname();
         memberCommandService.regenerateNickname(memberId, newNickname);
@@ -124,11 +167,37 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         return AdminResponse.MemberDetail.from(updated, email);
     }
 
-    // 처리와 같은 트랜잭션에서 저장한다. 저장이 실패하면 처리도 롤백된다(ADM-08 정책 2).
+    private void dismissPinReports(Long adminId, Long pinId, String memo) {
+        pinCommandService.resetPinReportCount(pinId);
+        reportCommandService.markPinReportsReviewed(pinId);
+        // 반려는 핀을 다시 조회하지 않으므로 작성자 ID는 남기지 않는다(대상 핀 ID로 찾는다).
+        recordAction(adminId, AdminAction.PIN_REPORT_DISMISS, AdminActionTargetType.PIN, pinId, null, "신고 반려", memo);
+    }
+
+    private void dismissProfileReports(Long adminId, Long memberId, String memo) {
+        memberCommandService.resetReportCount(memberId);
+        // 신고 누적만 0으로 되돌리고 신고 기록은 남겨 같은 신고자의 재신고를 막는다.
+        reportCommandService.markMemberReportsReviewed(memberId);
+        recordAction(adminId, AdminAction.PROFILE_REPORT_DISMISS, AdminActionTargetType.MEMBER, memberId, memberId,
+                "신고 반려", memo);
+    }
+
     private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
                      Long targetMemberId, String summary) {
+        recordAction(adminId, action, targetType, targetId, targetMemberId, summary, null);
+    }
+
+    // 처리와 같은 트랜잭션에서 저장한다. 저장이 실패하면 처리도 롤백된다(ADM-08 정책 2).
+    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
+                     Long targetMemberId, String summary, String memo) {
         adminActionLogRepository.save(AdminActionLog.create(
-                adminId, action, targetType, targetId, targetMemberId, summary, currentRequestIp()));
+                adminId, action, targetType, targetId, targetMemberId, summary, memo, currentRequestIp()));
+    }
+
+    // 벌점 단계로 정한 제재를 요약한다. 예: "벌점 2점 · 3일 정지", "벌점 4점 · 자동 탈퇴"
+    private static String penaltySummary(Member member, boolean withdrawn) {
+        String point = "벌점 " + member.getPenaltyPoint() + "점 · ";
+        return withdrawn ? point + "자동 탈퇴" : point + periodLabel(member.getLastPenaltyPeriod());
     }
 
     // 상세 사유 원문(detail)은 개인정보가 섞일 수 있어 남기지 않는다(ADM-08 정책 3).
@@ -149,6 +218,10 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         if (withdrawn) {
             return "벌점 누적 자동 탈퇴";
         }
+        return periodLabel(period);
+    }
+
+    private static String periodLabel(SuspensionPeriod period) {
         return switch (period) {
             case ONE_DAY -> "1일 정지";
             case THREE_DAYS -> "3일 정지";

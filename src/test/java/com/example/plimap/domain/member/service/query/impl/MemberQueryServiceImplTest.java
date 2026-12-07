@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -91,35 +92,33 @@ class MemberQueryServiceImplTest {
     }
 
     @Test
-    void 벌점_닉네임_후보_풀에_미사용_값이_있으면_그중_하나를_반환한다() {
+    void 벌점_닉네임은_수식어와_동물을_붙여_만든다() {
         // given
         when(memberRepository.existsByNicknameIgnoreCaseAndDeletedAtIsNull(any())).thenReturn(false);
 
         // when
         String result = memberQueryService.pickAvailablePenaltyNickname();
 
-        // then
-        assertThat(result).isNotBlank();
+        // then: 닉네임 제약(2~7자, 한글·영문·숫자)을 지킨다.
+        assertThat(result).matches("^(착한|순한|쫄은|머쓱|흠칫|예쁜|슬픈|못된|멋진|참한|귀한|수려한|얌전한|조용한|순해진|뉘우친|소심한|뻘쭘한|울먹인|배고픈).+$");
+        assertThat(result).hasSizeBetween(3, 7).matches("^[가-힣]+$");
     }
 
     @Test
-    void 벌점_닉네임_후보_풀이_모두_소진되면_폴백_후보로_대체한다() {
-        // given: 접미사 없는 풀 후보는 전부 사용 중이고, 숫자 접미사가 붙은 폴백 후보만 사용 가능하다.
+    void 벌점_닉네임이_사용_중이면_사용하지_않는_조합을_고른다() {
+        // given: 남은 조합이 하나뿐이다.
         when(memberRepository.existsByNicknameIgnoreCaseAndDeletedAtIsNull(any()))
-                .thenAnswer(invocation -> {
-                    String nickname = invocation.getArgument(0);
-                    return !Character.isDigit(nickname.charAt(nickname.length() - 1));
-                });
+                .thenAnswer(invocation -> !"배고픈소".equals(invocation.getArgument(0)));
 
         // when
         String result = memberQueryService.pickAvailablePenaltyNickname();
 
         // then
-        assertThat(result).matches(".+\\d+$");
+        assertThat(result).isEqualTo("배고픈소");
     }
 
     @Test
-    void 벌점_닉네임_후보_풀과_폴백_공간이_모두_소진되면_예외가_발생한다() {
+    void 벌점_닉네임_조합이_모두_사용_중이면_예외가_발생한다() {
         // given
         when(memberRepository.existsByNicknameIgnoreCaseAndDeletedAtIsNull(any())).thenReturn(true);
 
@@ -128,6 +127,7 @@ class MemberQueryServiceImplTest {
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode())
                                 .isEqualTo(MemberErrorCode.PENALTY_NICKNAME_POOL_EXHAUSTED));
+        verify(memberRepository, times(20 * 38)).existsByNicknameIgnoreCaseAndDeletedAtIsNull(any());
     }
 
     @Test
