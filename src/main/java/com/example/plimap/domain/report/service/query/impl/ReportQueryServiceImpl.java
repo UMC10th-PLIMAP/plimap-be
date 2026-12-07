@@ -1,6 +1,7 @@
 package com.example.plimap.domain.report.service.query.impl;
 
 import com.example.plimap.domain.report.dto.MemberReportReason;
+import com.example.plimap.domain.report.dto.ReceivedReportSummary;
 import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.domain.report.exception.ReportErrorCode;
 import com.example.plimap.domain.report.exception.ReportException;
@@ -48,5 +49,14 @@ public class ReportQueryServiceImpl implements ReportQueryService {
     public ReportReason getReasonById(Long reportId) {
         return reportRepository.findReasonById(reportId)
                 .orElseThrow(() -> new ReportException(ReportErrorCode.REPORT_NOT_FOUND));
+    }
+
+    @Override
+    public ReceivedReportSummary summarizeReceivedReports(Long memberId) {
+        return new ReceivedReportSummary(
+                reportRepository.countByReportedPin_Member_IdAndReviewed(memberId, false),
+                reportRepository.countByReportedPin_Member_IdAndReviewed(memberId, true),
+                reportRepository.countByReportedMember_IdAndReviewed(memberId, false),
+                reportRepository.countByReportedMember_IdAndReviewed(memberId, true));
     }
 }

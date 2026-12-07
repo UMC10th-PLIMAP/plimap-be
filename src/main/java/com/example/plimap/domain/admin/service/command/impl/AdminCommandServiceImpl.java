@@ -2,11 +2,15 @@ package com.example.plimap.domain.admin.service.command.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.entity.AdminActionLog;
+import com.example.plimap.domain.admin.entity.PenaltyHistory;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.admin.enums.AdminActionTargetType;
+import com.example.plimap.domain.admin.enums.PenaltySanction;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.admin.exception.AdminErrorCode;
 import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
+import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
@@ -52,6 +56,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     private final ReportQueryService reportQueryService;
     private final AuthQueryService authQueryService;
     private final AdminActionLogRepository adminActionLogRepository;
+    private final PenaltyHistoryRepository penaltyHistoryRepository;
 
     @Override
     public void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty) {
@@ -86,6 +91,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
         // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
         pinCommandService.penalizePin(pinId);
+        recordPenalty(adminId, memberQueryService.getMemberById(ownerId), PenaltyTargetType.PIN, pinId,
+                PenaltySanction.bySanction(period, withdrawn), null);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         // 핀 신고 기록은 핀 삭제와 함께 지워지므로 제재 근거인 사유 카테고리를 요약에 함께 남긴다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,
@@ -103,6 +110,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         reportCommandService.markMemberReportsReviewed(memberId);
 
         boolean withdrawn = memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail);
+        recordPenalty(adminId, memberQueryService.getMemberById(memberId), PenaltyTargetType.PROFILE, memberId,
+                PenaltySanction.bySanction(period, withdrawn), null);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
                 sanctionSummary(period, withdrawn) + " · 사유 " + categoryLabel(reasonCategory) + " · 닉네임 변경");
         if (withdrawn) {
@@ -127,6 +136,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         Member author = memberQueryService.getMemberById(authorId);
         AdminResponse.PinReportResult result = AdminResponse.PinReportResult.of(author, withdrawn);
+        recordPenalty(adminId, author, PenaltyTargetType.PIN, pinId,
+                PenaltySanction.byPenalty(author.getLastPenaltyPeriod(), withdrawn), memo);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, authorId,
                 penaltySummary(author, withdrawn) + " · 사유 " + categoryLabel(category), memo);
@@ -151,6 +162,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         boolean withdrawn = memberCommandService.applyPenalty(memberId, category, detail);
         Member member = memberQueryService.getMemberById(memberId);
         AdminResponse.ProfileReportResult result = AdminResponse.ProfileReportResult.of(member, withdrawn);
+        recordPenalty(adminId, member, PenaltyTargetType.PROFILE, memberId,
+                PenaltySanction.byPenalty(member.getLastPenaltyPeriod(), withdrawn), memo);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
                 penaltySummary(member, withdrawn) + " · 사유 " + categoryLabel(category) + " · 프로필 초기화", memo);
         if (withdrawn) {
@@ -204,6 +217,13 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         reportCommandService.markMemberReportsReviewed(memberId);
         recordAction(adminId, AdminAction.PROFILE_REPORT_DISMISS, AdminActionTargetType.MEMBER, memberId, memberId,
                 "신고 반려", memo);
+    }
+
+    // 처리 후 누적 벌점을 함께 남긴다. 자동 탈퇴하면 회원 하드 삭제와 함께 DB에서 지워진다(정책 2-2).
+    private void recordPenalty(Long adminId, Member member, PenaltyTargetType targetType, Long targetId,
+                               PenaltySanction sanction, String memo) {
+        penaltyHistoryRepository.save(PenaltyHistory.create(
+                member.getId(), targetType, targetId, member.getPenaltyPoint(), sanction, adminId, memo));
     }
 
     private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,

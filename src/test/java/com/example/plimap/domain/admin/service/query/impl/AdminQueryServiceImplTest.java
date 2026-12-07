@@ -1,17 +1,27 @@
 package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.PenaltySanction;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
+import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
+import com.example.plimap.domain.auth.dto.SocialAccountSummary;
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.inquiry.service.query.InquiryQueryService;
+import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.exception.MemberErrorCode;
+import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
+import com.example.plimap.domain.report.dto.ReceivedReportSummary;
 import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.domain.report.enums.ReportCategory;
@@ -20,6 +30,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -28,6 +39,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -40,9 +52,65 @@ class AdminQueryServiceImplTest {
     private final ReportQueryService reportQueryService = mock(ReportQueryService.class);
     private final AuthQueryService authQueryService = mock(AuthQueryService.class);
     private final InquiryQueryService inquiryQueryService = mock(InquiryQueryService.class);
+    private final PenaltyHistoryRepository penaltyHistoryRepository = mock(PenaltyHistoryRepository.class);
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
             pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
-            mock(ProfileImageStorage.class));
+            mock(ProfileImageStorage.class), penaltyHistoryRepository);
+
+    @Test
+    void 회원_상세에_마스킹_이메일_활동_수_벌점_이력_받은_신고_수를_담는다() {
+        // given
+        Member member = Member.builder().nickname("회원").status(MemberStatus.SUSPENDED).build();
+        ReflectionTestUtils.setField(member, "id", 1L);
+        ReflectionTestUtils.setField(member, "penaltyPoint", 2);
+        when(memberQueryService.getMemberById(1L)).thenReturn(member);
+        when(memberQueryService.getMyProfile(1L)).thenReturn(new MemberResponse.MyProfile(
+                1L, "회원", null, "소개", "https://cdn/profile.png", 3, 4, null, 5, false,
+                MemberStatus.SUSPENDED, null, null, null, 2, null));
+        when(memberQueryService.findGenreNames(1L)).thenReturn(List.of("K-POP", "Hip-Hop/Rap"));
+        when(authQueryService.findAccountsByMemberIds(List.of(1L)))
+                .thenReturn(Map.of(1L, new SocialAccountSummary("hyerim@gmail.com", AuthProvider.KAKAO)));
+        PenaltyHistory latest = PenaltyHistory.create(
+                1L, PenaltyTargetType.PROFILE, 1L, 2, PenaltySanction.SUSPEND_3D, 900L, "홍보 계정");
+        PenaltyHistory first = PenaltyHistory.create(
+                1L, PenaltyTargetType.PIN, 10L, 1, PenaltySanction.SUSPEND_1D, 901L, null);
+        when(penaltyHistoryRepository.findByMemberIdOrderByCreatedAtDescIdDesc(1L)).thenReturn(List.of(latest, first));
+        // 901번 관리자는 계정이 지워져 닉네임이 없다.
+        when(memberQueryService.findNicknamesByIds(Set.of(900L, 901L))).thenReturn(Map.of(900L, "운영자"));
+        when(reportQueryService.summarizeReceivedReports(1L)).thenReturn(new ReceivedReportSummary(1, 2, 3, 4));
+
+        // when
+        AdminResponse.MemberDetailV2 result = adminQueryService.getMemberDetailV2(1L);
+
+        // then
+        assertThat(result.maskedEmail()).isEqualTo("hy***@gmail.com");
+        assertThat(result.provider()).isEqualTo(AuthProvider.KAKAO);
+        assertThat(result.profileImageUrl()).isEqualTo("https://cdn/profile.png");
+        assertThat(result.genres()).containsExactly("K-POP", "Hip-Hop/Rap");
+        assertThat(result.pinCount()).isEqualTo(5);
+        assertThat(result.followerCount()).isEqualTo(3);
+        assertThat(result.followingCount()).isEqualTo(4);
+        assertThat(result.penaltyPoint()).isEqualTo(2);
+        assertThat(result.penaltyHistory()).extracting(AdminResponse.PenaltyHistoryItem::sanction)
+                .containsExactly(PenaltySanction.SUSPEND_3D, PenaltySanction.SUSPEND_1D);
+        assertThat(result.penaltyHistory()).extracting(AdminResponse.PenaltyHistoryItem::adminNickname)
+                .containsExactly("운영자", null);
+        assertThat(result.penaltyHistory().get(0).memo()).isEqualTo("홍보 계정");
+        assertThat(result.reportSummary().pin()).isEqualTo(new AdminResponse.ReportCount(1, 2));
+        assertThat(result.reportSummary().profile()).isEqualTo(new AdminResponse.ReportCount(3, 4));
+    }
+
+    @Test
+    void 이전_정책으로_탈퇴한_회원의_상세는_조회할_수_없다() {
+        // given
+        Member withdrawn = Member.builder().nickname("탈퇴회원").status(MemberStatus.WITHDRAWN).build();
+        when(memberQueryService.getMemberById(1L)).thenReturn(withdrawn);
+
+        // when & then
+        assertThatThrownBy(() -> adminQueryService.getMemberDetailV2(1L))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
 
     @Test
     void 신고_누적_핀_목록에_사유와_자동숨김_여부를_함께_담는다() {

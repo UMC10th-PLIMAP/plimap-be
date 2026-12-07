@@ -2,10 +2,14 @@ package com.example.plimap.domain.admin.service.command.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.entity.AdminActionLog;
+import com.example.plimap.domain.admin.entity.PenaltyHistory;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.admin.enums.AdminActionTargetType;
+import com.example.plimap.domain.admin.enums.PenaltySanction;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
+import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
@@ -83,6 +87,9 @@ class AdminCommandServiceImplTest {
     @Mock
     private AdminActionLogRepository adminActionLogRepository;
 
+    @Mock
+    private PenaltyHistoryRepository penaltyHistoryRepository;
+
     @Test
     void 핀_신고를_반려하면_신고누적만_초기화한다() {
         adminCommandService.reviewPinReport(ADMIN_ID, PIN_ID, false);
@@ -134,6 +141,8 @@ class AdminCommandServiceImplTest {
         when(pinQueryService.getActivePin(PIN_ID)).thenReturn(pin);
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.THREE_DAYS, ReportCategory.ABUSE_OR_HATE_SPEECH, null))
                 .thenReturn(false);
+        ReflectionTestUtils.setField(owner, "penaltyPoint", 2);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(owner);
 
         adminCommandService.grantPinSanction(ADMIN_ID, PIN_ID, REPORT_ID, SuspensionPeriod.THREE_DAYS);
 
@@ -145,6 +154,14 @@ class AdminCommandServiceImplTest {
         assertThat(log.getAction()).isEqualTo(AdminAction.PIN_PENALTY);
         assertThat(log.getTargetMemberId()).isEqualTo(MEMBER_ID);
         assertThat(log.getSummary()).isEqualTo("3일 정지 · 사유 욕설·혐오 표현 · 신고 #" + REPORT_ID);
+        PenaltyHistory history = savedHistory();
+        assertThat(history.getMemberId()).isEqualTo(MEMBER_ID);
+        assertThat(history.getTargetType()).isEqualTo(PenaltyTargetType.PIN);
+        assertThat(history.getTargetId()).isEqualTo(PIN_ID);
+        assertThat(history.getPointAfter()).isEqualTo(2);
+        assertThat(history.getSanction()).isEqualTo(PenaltySanction.SUSPEND_3D);
+        assertThat(history.getAdminId()).isEqualTo(ADMIN_ID);
+        assertThat(history.getMemo()).isNull();
     }
 
     @Test
@@ -170,6 +187,7 @@ class AdminCommandServiceImplTest {
         when(pinQueryService.getActivePin(PIN_ID)).thenReturn(pin);
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.FIVE_DAYS, ReportCategory.OBSCENE_OR_HARMFUL, null))
                 .thenReturn(true);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(owner);
 
         adminCommandService.grantPinSanction(ADMIN_ID, PIN_ID, REPORT_ID, SuspensionPeriod.FIVE_DAYS);
 
@@ -181,6 +199,7 @@ class AdminCommandServiceImplTest {
         order.verify(adminActionLogRepository).save(any(AdminActionLog.class));
         order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
         assertThat(savedLog().getSummary()).isEqualTo("벌점 누적 자동 탈퇴 · 사유 음란·유해 · 신고 #" + REPORT_ID);
+        assertThat(savedHistory().getSanction()).isEqualTo(PenaltySanction.AUTO_WITHDRAW);
     }
 
     @Test
@@ -188,6 +207,7 @@ class AdminCommandServiceImplTest {
         when(memberQueryService.pickAvailablePenaltyNickname()).thenReturn("참새");
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null))
                 .thenReturn(false);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(memberWithId());
 
         adminCommandService.grantMemberSanction(ADMIN_ID, MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
 
@@ -195,6 +215,9 @@ class AdminCommandServiceImplTest {
         verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
         verify(memberCommandService).applySanction(MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
         verifyNoInteractions(memberWithdrawalCommandService, pinCommandService);
+        PenaltyHistory history = savedHistory();
+        assertThat(history.getTargetType()).isEqualTo(PenaltyTargetType.PROFILE);
+        assertThat(history.getSanction()).isEqualTo(PenaltySanction.SUSPEND_1D);
     }
 
     // 사유(category/detail) 정합성 검증은 AdminReqDTO.MemberSanctionDecision의 @AssertTrue로 이동됨
@@ -205,6 +228,7 @@ class AdminCommandServiceImplTest {
         when(memberQueryService.pickAvailablePenaltyNickname()).thenReturn("참새");
         when(memberCommandService.applySanction(MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반"))
                 .thenReturn(true);
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(memberWithId());
 
         adminCommandService.grantMemberSanction(ADMIN_ID, MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.OTHER, "심각한 위반");
 
@@ -213,6 +237,7 @@ class AdminCommandServiceImplTest {
         assertThat(log.getAction()).isEqualTo(AdminAction.PROFILE_PENALTY);
         assertThat(log.getSummary()).isEqualTo("영구 제재 · 탈퇴 · 사유 기타 · 닉네임 변경");
         assertThat(log.getSummary()).doesNotContain("심각한 위반");
+        assertThat(savedHistory().getSanction()).isEqualTo(PenaltySanction.PERMANENT_WITHDRAW);
     }
 
     @Test
@@ -273,6 +298,11 @@ class AdminCommandServiceImplTest {
         assertThat(log.getSummary()).isEqualTo("벌점 2점 · 3일 정지 · 사유 욕설·혐오 표현");
         assertThat(log.getMemo()).isEqualTo("욕설");
         verify(memberWithdrawalCommandService, never()).withdrawByPenalty(any());
+        PenaltyHistory history = savedHistory();
+        assertThat(history.getTargetType()).isEqualTo(PenaltyTargetType.PIN);
+        assertThat(history.getPointAfter()).isEqualTo(2);
+        assertThat(history.getSanction()).isEqualTo(PenaltySanction.SUSPEND_3D);
+        assertThat(history.getMemo()).isEqualTo("욕설");
     }
 
     @Test
@@ -294,6 +324,11 @@ class AdminCommandServiceImplTest {
         order.verify(adminActionLogRepository).save(any());
         order.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
         assertThat(savedLog().getSummary()).isEqualTo("벌점 4점 · 자동 탈퇴 · 사유 음란·유해");
+        // 이력은 탈퇴 전에 저장하고, 회원 하드 삭제 때 DB에서 함께 지워진다.
+        InOrder historyOrder = inOrder(penaltyHistoryRepository, memberWithdrawalCommandService);
+        historyOrder.verify(penaltyHistoryRepository).save(any());
+        historyOrder.verify(memberWithdrawalCommandService).withdrawByPenalty(MEMBER_ID);
+        assertThat(savedHistory().getSanction()).isEqualTo(PenaltySanction.AUTO_WITHDRAW);
     }
 
     @Test
@@ -320,6 +355,10 @@ class AdminCommandServiceImplTest {
         assertThat(log.getAction()).isEqualTo(AdminAction.PROFILE_PENALTY);
         assertThat(log.getSummary()).isEqualTo("벌점 1점 · 1일 정지 · 사유 상업적·홍보성 · 프로필 초기화");
         assertThat(log.getMemo()).isEqualTo("홍보 계정");
+        PenaltyHistory history = savedHistory();
+        assertThat(history.getTargetType()).isEqualTo(PenaltyTargetType.PROFILE);
+        assertThat(history.getTargetId()).isEqualTo(MEMBER_ID);
+        assertThat(history.getSanction()).isEqualTo(PenaltySanction.SUSPEND_1D);
         verify(memberWithdrawalCommandService, never()).withdrawByPenalty(any());
     }
 
@@ -383,6 +422,18 @@ class AdminCommandServiceImplTest {
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
         verifyNoInteractions(authQueryService, adminActionLogRepository);
+    }
+
+    private PenaltyHistory savedHistory() {
+        ArgumentCaptor<PenaltyHistory> captor = ArgumentCaptor.forClass(PenaltyHistory.class);
+        verify(penaltyHistoryRepository).save(captor.capture());
+        return captor.getValue();
+    }
+
+    private static Member memberWithId() {
+        Member member = Member.builder().nickname("회원").build();
+        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
+        return member;
     }
 
     private AdminActionLog savedLog() {

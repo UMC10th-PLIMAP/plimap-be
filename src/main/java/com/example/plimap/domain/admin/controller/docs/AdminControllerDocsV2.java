@@ -291,6 +291,34 @@ public interface AdminControllerDocsV2 {
     );
 
     @Operation(
+            summary = "회원 상세 조회",
+            description = """
+                    회원 상세를 조회합니다(ADM-05). 이메일은 마스킹해서 주고, 원문은 이메일 원문 조회 API로 봅니다.
+                    - 기본 정보: 프로필 사진, 닉네임, 자기소개, 장르, 가입 경로, 가입일, 최근 접속일, 내부 계정 여부
+                    - 활동: 등록 핀 수, 팔로워·팔로잉 수
+                    - 벌점 이력(penaltyHistory): 전체 이력 최신순. sanction은 SUSPEND_1D / SUSPEND_3D / SUSPEND_5D / AUTO_WITHDRAW / PERMANENT_WITHDRAW(v1 영구 제재)
+                    - 받은 신고(reportSummary): 핀·프로필 신고 수. pending은 처리 전, resolved는 처리 완료
+                    lastActiveAt은 로그인·토큰 재발급 때 갱신하며, 그 뒤로 접속하지 않은 기존 회원은 null입니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "회원이 없거나 탈퇴한 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "MEMBER_NOT_FOUND",
+                            summary = "회원 없음",
+                            value = AdminSwaggerErrorExamples.MEMBER_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.MemberDetailV2> getMemberDetail(@PathVariable Long memberId);
+
+    @Operation(
             summary = "회원 이메일 원문 조회",
             description = """
                     회원 이메일 원문을 조회합니다(ADM-05). 열람할 때마다 관리자 활동 로그에 기록합니다(원문은 기록하지 않음).

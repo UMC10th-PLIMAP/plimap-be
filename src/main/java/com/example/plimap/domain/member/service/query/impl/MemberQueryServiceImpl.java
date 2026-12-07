@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -270,6 +271,20 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .orElseThrow(() -> new MemberException(MemberErrorCode.PROFILE_NOT_VISIBLE));
     }
 
+    @Override
+    public List<String> findGenreNames(Long memberId) {
+        return getMemberGenres(List.of(memberId)).getOrDefault(memberId, List.of());
+    }
+
+    @Override
+    public Map<Long, String> findNicknamesByIds(Collection<Long> memberIds) {
+        if (memberIds.isEmpty()) {
+            return Map.of();
+        }
+        return memberRepository.findAllById(memberIds).stream()
+                .collect(Collectors.toMap(Member::getId, Member::getNickname));
+    }
+
     private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {
         QMemberGenre memberGenre = QMemberGenre.memberGenre;
 
@@ -280,6 +295,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 )
                 .from(memberGenre)
                 .where(memberGenre.member.id.in(memberIds))
+                .orderBy(memberGenre.displayOrder.asc())
                 .fetch();
 
         Map<Long, List<String>> genresMap = new HashMap<>();

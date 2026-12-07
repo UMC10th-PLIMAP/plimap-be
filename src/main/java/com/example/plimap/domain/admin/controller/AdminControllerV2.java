@@ -104,6 +104,15 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
     }
 
     @Override
+    @GetMapping("/members/{memberId}")
+    public ApiResponse<AdminResponse.MemberDetailV2> getMemberDetail(@PathVariable Long memberId) {
+        return ApiResponse.success(
+                AdminSuccessCode.MEMBER_DETAIL_FETCHED,
+                adminQueryService.getMemberDetailV2(memberId)
+        );
+    }
+
+    @Override
     @GetMapping("/members/{memberId}/email")
     public ApiResponse<AdminResponse.MemberEmail> getMemberEmail(
             @AuthenticationPrincipal AuthMember authMember,

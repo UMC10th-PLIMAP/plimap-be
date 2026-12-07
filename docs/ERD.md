@@ -6,7 +6,7 @@
 
 ---
 
-## 테이블 목록 (24개)
+## 테이블 목록 (25개)
 
 | 도메인 | 테이블 | 설명 |
 |---|---|---|
@@ -34,6 +34,7 @@
 | **notification** | notification | 팔로우·PIN 등록·PIN 좋아요에 대해 수신자에게 전달되는 알림(내소식) |
 | **inquiry** | inquiry | 로그인 여부와 무관하게 접수하는 1:1 문의(카테고리·제목·내용·답변받을 이메일) |
 | **admin** | admin_action_log | 관리자 처리 기록(관리자·액션·대상·결과 요약·메모·IP). 추가만 하고, 회원과 FK로 연결하지 않음 |
+|  | penalty_history | 핀·프로필 벌점 처리 이력(대상·처리 후 누적 벌점·결과·처리 관리자·메모). 회원 하드 삭제 시 함께 삭제 |
 
 ---
 
@@ -133,6 +134,8 @@ AdminActionTargetType: PIN, MEMBER
 | `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
 | `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성) | `admin_action_log.action`에 저장 |
 | `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
+| `PenaltyTargetType` | 벌점 처리 대상이 핀인지 프로필인지 구분 | `penalty_history.target_type`에 저장 |
+| `PenaltySanction` | 벌점 처리 결과(1·3·5일 정지, 자동 탈퇴, v1 영구 제재) | `penalty_history.sanction`에 저장 |
 | `InquiryCategory` | 계정 정지/탈퇴·로그인/인증 오류·PIN 등록/재생 오류·신고/제재 이의제기·앱 버그/오류·기타 문의 사유 | `inquiry.category`에 저장 |
 
 음악 제공자는 화면에서 특정 서비스가 확정되지 않았으므로 track.provider에 문자열로 저장하고,
@@ -176,6 +179,8 @@ CREATE TABLE member
     last_penalty_category    TEXT,
     last_penalty_detail      TEXT,
     last_penalty_period      TEXT,
+    is_internal              BOOLEAN     NOT NULL DEFAULT FALSE,
+    last_active_at           TIMESTAMPTZ,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at               TIMESTAMPTZ,
@@ -962,6 +967,31 @@ CREATE INDEX idx_admin_action_log_target ON admin_action_log (target_type, targe
 CREATE INDEX idx_admin_action_log_target_member_id ON admin_action_log (target_member_id);
 ~~~
 
+### penalty_history
+
+벌점 이력(ADM-05)이다. 핀·프로필 벌점 처리(v1 제재·v2 처리)와 같은 트랜잭션에서 한 줄씩 추가한다.
+벌점은 초기화되지 않으므로 전체 이력을 보여 준다. 회원 탈퇴는 하드 삭제라 `ON DELETE CASCADE`로 함께 지운다.
+처리 관리자 계정이 지워져도 이력은 남아야 하므로 `admin_id`에는 FK를 두지 않는다.
+
+~~~sql
+CREATE TABLE penalty_history
+(
+    id          BIGSERIAL PRIMARY KEY,
+    member_id   BIGINT      NOT NULL,
+    target_type VARCHAR(10) NOT NULL,
+    target_id   BIGINT      NOT NULL,
+    point_after INT         NOT NULL,
+    sanction    VARCHAR(20) NOT NULL,
+    admin_id    BIGINT      NOT NULL,
+    memo        VARCHAR(200),
+    created_at  TIMESTAMPTZ NOT NULL,
+    CONSTRAINT fk_penalty_history_member
+        FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_penalty_history_member_id_created_at ON penalty_history (member_id, created_at);
+~~~
+
 ---
 
 ## 변경 이력
@@ -993,3 +1023,4 @@ CREATE INDEX idx_admin_action_log_target_member_id ON admin_action_log (target_m
 | 0.14.0 | 2026-12-01 | 주간 곡 랭킹 스냅샷·순위 항목 테이블과 관계도, 기준일·스냅샷 내 순위 및 곡 유일성, CHECK 제약과 인덱스 반영 |
 | 0.14.1 | 2026-12-02 | 탈퇴 하드 삭제로 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼을 앱에서 더 이상 읽고 쓰지 않음. 무중단 배포 중 기존 revision이 이 컬럼을 쓰므로, 기존 revision이 트래픽·롤백 대상에서 빠진 뒤 후속 Migration으로 삭제 (정책 8) |
 | 0.15.0 | 2026-12-03 | 관리자 활동 로그 `admin_action_log` 테이블과 `AdminAction`·`AdminActionTargetType` Enum 추가 (ADM-08) |
+| 0.16.0 | 2026-12-07 | member에 내부 계정 `is_internal`·최근 접속 `last_active_at` 컬럼 추가, 벌점 이력 `penalty_history` 테이블과 `PenaltyTargetType`·`PenaltySanction` Enum 추가 (ADM-05) |

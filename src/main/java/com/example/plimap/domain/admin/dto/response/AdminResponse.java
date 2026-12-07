@@ -1,5 +1,8 @@
 package com.example.plimap.domain.admin.dto.response;
 
+import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.PenaltySanction;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
@@ -7,6 +10,7 @@ import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.report.dto.ReceivedReportSummary;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import java.time.Instant;
 import java.util.List;
@@ -153,9 +157,71 @@ public class AdminResponse {
     public record MemberEmail(String email) {
     }
 
+    // v2 회원 상세(ADM-05). 이메일은 마스킹해서만 내려 주고, 원문은 이메일 조회 API로 따로 본다.
+    public record MemberDetailV2(
+            Long id,
+            String nickname,
+            String profileImageUrl,
+            String introduction,
+            List<String> genres,
+            String maskedEmail,
+            AuthProvider provider,
+            Instant createdAt,
+            Instant lastActiveAt,
+            boolean isInternal,
+            long pinCount,
+            long followerCount,
+            long followingCount,
+            MemberStatus status,
+            int penaltyPoint,
+            Instant suspendedUntil,
+            List<PenaltyHistoryItem> penaltyHistory,
+            ReceivedReports reportSummary
+    ) {
+    }
+
+    // adminNickname은 처리 관리자 계정이 지워졌으면 null이다.
+    public record PenaltyHistoryItem(
+            Long id,
+            Instant createdAt,
+            PenaltyTargetType targetType,
+            Long targetId,
+            Long adminId,
+            String adminNickname,
+            int pointAfter,
+            PenaltySanction sanction,
+            String memo
+    ) {
+        public static PenaltyHistoryItem of(PenaltyHistory history, String adminNickname) {
+            return new PenaltyHistoryItem(
+                    history.getId(),
+                    history.getCreatedAt(),
+                    history.getTargetType(),
+                    history.getTargetId(),
+                    history.getAdminId(),
+                    adminNickname,
+                    history.getPointAfter(),
+                    history.getSanction(),
+                    history.getMemo()
+            );
+        }
+    }
+
+    // pending: 처리 전, resolved: 처리 완료
+    public record ReportCount(long pending, long resolved) {
+    }
+
+    public record ReceivedReports(ReportCount pin, ReportCount profile) {
+        public static ReceivedReports from(ReceivedReportSummary summary) {
+            return new ReceivedReports(
+                    new ReportCount(summary.pinPending(), summary.pinResolved()),
+                    new ReportCount(summary.profilePending(), summary.profileResolved()));
+        }
+    }
+
     // 아이디 앞 두 글자만 남긴다. 아이디가 두 글자 이하면 첫 글자만 남긴다.
     // 예: hyerim@gmail.com → hy***@gmail.com, ab@b.com → a***@b.com
-    static String maskEmail(String email) {
+    public static String maskEmail(String email) {
         if (email == null) {
             return null;
         }

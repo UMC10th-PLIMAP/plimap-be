@@ -22,4 +22,6 @@ public interface AdminQueryService {
 
     AdminResponse.MemberListPage searchMembers(String query, MemberStatus status, AuthProvider provider,
                                                boolean includeInternal, int page, int pageSize);
+
+    AdminResponse.MemberDetailV2 getMemberDetailV2(Long memberId);
 }

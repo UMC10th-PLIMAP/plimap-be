@@ -316,6 +316,26 @@ class AdminControllerV2Test {
     }
 
     @Test
+    void 관리자는_회원_상세를_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getMemberDetailV2(2L)).thenReturn(new AdminResponse.MemberDetailV2(
+                2L, "회원", null, null, List.of("K-POP"), "hy***@gmail.com", AuthProvider.KAKAO, null, null, true,
+                1, 2, 3, MemberStatus.ACTIVE, 0, null, List.of(),
+                new AdminResponse.ReceivedReports(new AdminResponse.ReportCount(1, 0), new AdminResponse.ReportCount(0, 2))));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members/2")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_DETAIL_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.maskedEmail").value("hy***@gmail.com"))
+                .andExpect(jsonPath("$.result.isInternal").value(true))
+                .andExpect(jsonPath("$.result.reportSummary.pin.pending").value(1))
+                .andExpect(jsonPath("$.result.reportSummary.profile.resolved").value(2));
+    }
+
+    @Test
     void 일반_회원은_회원_목록을_조회할_수_없다() throws Exception {
         // given
         mockLoginAs(MemberRole.USER);
