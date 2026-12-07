@@ -373,6 +373,18 @@ class AdminCommandServiceImplTest {
         verifyNoInteractions(authQueryService, adminActionLogRepository);
     }
 
+    @Test
+    void 삭제된_회원의_이메일은_조회할_수_없다() {
+        Member member = Member.builder().nickname("삭제회원").build();
+        member.delete();
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(member);
+
+        assertThatThrownBy(() -> adminCommandService.viewMemberEmail(ADMIN_ID, MEMBER_ID))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+        verifyNoInteractions(authQueryService, adminActionLogRepository);
+    }
+
     private AdminActionLog savedLog() {
         ArgumentCaptor<AdminActionLog> captor = ArgumentCaptor.forClass(AdminActionLog.class);
         verify(adminActionLogRepository).save(captor.capture());

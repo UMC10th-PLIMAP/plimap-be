@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -338,6 +339,37 @@ class AppOAuthCommandServiceImplTest {
         when(jwtUtil.getRefreshTokenExpiry()).thenReturn(Duration.ofDays(14));
         when(refreshTokenService.rotateIfMatches(1L, "current-jti", "new-jti", Duration.ofDays(14)))
                 .thenReturn(true);
+
+        // when
+        AuthResponse.AppTokenReissue result = service.reissue(new AuthReqDTO.AppReissue(refreshToken));
+
+        // then
+        assertThat(result.accessToken()).isEqualTo("new-access-token");
+        assertThat(result.refreshToken()).isEqualTo("new-refresh-token");
+        verify(memberCommandService).recordActivity(1L);
+    }
+
+    @Test
+    void 최근_접속_기록에_실패해도_회전된_새_토큰을_반환한다() {
+        // given
+        String refreshToken = "valid-refresh-token";
+        when(jwtUtil.isValid(refreshToken)).thenReturn(true);
+        when(jwtUtil.isRefreshToken(refreshToken)).thenReturn(true);
+        when(jwtUtil.getMemberId(refreshToken)).thenReturn(1L);
+        when(jwtUtil.getJti(refreshToken)).thenReturn("current-jti");
+
+        Member member = mock(Member.class);
+        when(memberRepository.findByIdAndStatusAndDeletedAtIsNull(1L, MemberStatus.ACTIVE))
+                .thenReturn(Optional.of(member));
+
+        when(jwtUtil.createAccessToken(any(AuthMember.class))).thenReturn("new-access-token");
+        when(jwtUtil.createRefreshToken(any(AuthMember.class))).thenReturn("new-refresh-token");
+        when(jwtUtil.getJti("new-refresh-token")).thenReturn("new-jti");
+        when(jwtUtil.getRefreshTokenExpiry()).thenReturn(Duration.ofDays(14));
+        when(refreshTokenService.rotateIfMatches(1L, "current-jti", "new-jti", Duration.ofDays(14)))
+                .thenReturn(true);
+
+        doThrow(new IllegalStateException("db down")).when(memberCommandService).recordActivity(1L);
 
         // when
         AuthResponse.AppTokenReissue result = service.reissue(new AuthReqDTO.AppReissue(refreshToken));

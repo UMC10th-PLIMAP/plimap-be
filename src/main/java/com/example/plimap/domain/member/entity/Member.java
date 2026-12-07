@@ -69,10 +69,12 @@ public class Member extends SoftDeleteEntity {
     @Column(name = "last_penalty_period")
     private SuspensionPeriod lastPenaltyPeriod;
 
-    @Column(name = "is_internal", nullable = false)
+    // 두 컬럼은 전용 UPDATE(MemberRepository.updateInternal·updateLastActiveAt)로만 바꾼다.
+    // updatable = false로 엔티티 저장(프로필 수정·벌점 등)이 오래된 값으로 되돌리지 않게 한다.
+    @Column(name = "is_internal", nullable = false, updatable = false)
     private boolean internal = false;
 
-    @Column(name = "last_active_at")
+    @Column(name = "last_active_at", updatable = false)
     private Instant lastActiveAt;
 
     @ManyToOne(fetch = FetchType.LAZY)

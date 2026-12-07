@@ -29,10 +29,12 @@ import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.RefreshTokenService;
 import io.jsonwebtoken.Claims;
 import java.util.Set;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
+@Slf4j
 public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
 
     static final String GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
@@ -137,7 +139,12 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
         }
-        memberCommandService.recordActivity(memberId);
+        // 토큰 회전은 이미 끝났으므로 접속 기록이 실패해도 새 토큰을 돌려준다(실패하면 재시도해도 이전 토큰이 거절된다).
+        try {
+            memberCommandService.recordActivity(memberId);
+        } catch (RuntimeException e) {
+            log.warn("최근 접속 시각 기록 실패: memberId={}", memberId, e);
+        }
 
         return new AuthResponse.AppTokenReissue(newAccessToken, newRefreshToken);
     }

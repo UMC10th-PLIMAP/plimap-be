@@ -86,6 +86,29 @@ class MemberAdminSearchRepositoryTest {
     }
 
     @Test
+    void 가입일이_같아도_페이지끼리_겹치지_않고_전체_개수를_돌려준다() {
+        // given: 가입일을 같게 맞춰 id 내림차순으로만 정렬되게 한다
+        entityManager.createQuery("update Member m set m.createdAt = :at")
+                .setParameter("at", Instant.parse("2026-01-01T00:00:00Z"))
+                .executeUpdate();
+        entityManager.clear();
+
+        // when
+        var first = memberQueryRepository.searchMembersForAdmin(null, null, null, true, PageRequest.of(0, 1));
+        var second = memberQueryRepository.searchMembersForAdmin(null, null, null, true, PageRequest.of(1, 1));
+        var third = memberQueryRepository.searchMembersForAdmin(null, null, null, true, PageRequest.of(2, 1));
+        var beyond = memberQueryRepository.searchMembersForAdmin(null, null, null, true, PageRequest.of(3, 1));
+
+        // then
+        assertThat(first.getTotalElements()).isEqualTo(3);
+        assertThat(List.of(first, second, third)).allSatisfy(page -> assertThat(page.getContent()).hasSize(1));
+        assertThat(List.of(first.getContent().get(0).getId(), second.getContent().get(0).getId(),
+                third.getContent().get(0).getId()))
+                .containsExactly(internalMember.getId(), googleSuspended.getId(), kakaoActive.getId());
+        assertThat(beyond.getContent()).isEmpty();
+    }
+
+    @Test
     void 토큰_재발급_때_최근_접속_시각을_갱신한다() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
