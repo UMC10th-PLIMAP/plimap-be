@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.service.query.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.dto.Pagination;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
@@ -228,7 +229,7 @@ class PinQueryServiceImplTest {
         when(pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(), request.latitude(), request.longitude()))
                 .thenReturn(328.98070823323764);
 
-        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(member, request);
         assertThat(result.status())
                 .isEqualTo(AvailabilityStatus.CREATABLE_NEW_PLACE);
         assertThat(result.registrable()).isTrue();
@@ -246,7 +247,7 @@ class PinQueryServiceImplTest {
         when(pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(), request.latitude(), request.longitude()))
                 .thenReturn(17838.988483971672);
 
-        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(member, request);
         assertThat(result.status())
                 .isEqualTo(AvailabilityStatus.OUT_OF_RANGE);
         assertThat(result.registrable()).isFalse();
@@ -254,6 +255,27 @@ class PinQueryServiceImplTest {
 
         verify(pinQueryRepository, never())
                 .findNearestActivePinWithin10m(anyDouble(), anyDouble());
+    }
+
+    @Test
+    void 테스터는_500m_밖에서_지도_선택을_할_수_있고_근접_검사를_적용받는다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        PinRequest.PinAvailability request = new PinRequest.PinAvailability(37.5, 127.0, 35.0, 129.0);
+        when(pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(),
+                request.latitude(), request.longitude())).thenReturn(300_000.0);
+        when(pinQueryRepository.findNearestActivePinWithin10m(request.latitude(), request.longitude()))
+                .thenReturn(Optional.empty(), Optional.of(5.0));
+
+        // when
+        PinResponse.PinAvailability available = pinQueryService.validatePinAvailability(tester, request);
+        PinResponse.PinAvailability tooClose = pinQueryService.validatePinAvailability(tester, request);
+
+        // then
+        assertThat(available.registrable()).isTrue();
+        assertThat(available.distanceFromUserMeters()).isEqualTo(300_000.0);
+        assertThat(tooClose.registrable()).isFalse();
+        assertThat(tooClose.status()).isEqualTo(AvailabilityStatus.TOO_CLOSE_TO_PIN);
     }
 
     @Test
@@ -270,7 +292,7 @@ class PinQueryServiceImplTest {
         when(pinQueryRepository.findNearestActivePinWithin10m(request.latitude(), request.longitude()))
                 .thenReturn(Optional.of(11.09875689));
 
-        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(member, request);
         assertThat(result.status())
                 .isEqualTo(AvailabilityStatus.TOO_CLOSE_TO_PIN);
         assertThat(result.registrable()).isFalse();
@@ -483,6 +505,27 @@ class PinQueryServiceImplTest {
 
         // then
         assertThat(result).isEqualTo(pagination);
+    }
+
+    @Test
+    void 테스터는_반경_밖에서_볼_수_있는_핀_목록을_조회한다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        given(placeTrackFinder.getActivePlaceTrack(1L)).willReturn(placeTrack);
+        given(pinLocationValidator.calculateDistance(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                .willReturn(700.0);
+        given(pinQueryRepository.findPinListByPlaceTrackIdAndSortType(
+                1L, null, 10, PinSortType.LATEST, 1L
+        )).willReturn(pagination);
+
+        // when
+        Pagination<PinResponse.PinDetail> result = pinQueryService.findPinListByPlaceTrackIdAndSortType(
+                tester, null, 10, PinSortType.LATEST, 1L, request, null);
+
+        // then
+        assertThat(result).isEqualTo(pagination);
+        verifyNoInteractions(placeAccessTokenRepository);
     }
 
     @Test

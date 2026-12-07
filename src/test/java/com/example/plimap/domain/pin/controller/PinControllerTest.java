@@ -4,6 +4,7 @@ import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
 import com.example.plimap.domain.auth.service.command.impl.OAuthSuccessHandler;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.pin.converter.PinConverter;
@@ -212,7 +213,11 @@ class PinControllerTest {
 
     @Test
     void 지도_선택위치_검증_등록가능시_200을_반환한다() throws Exception {
+        Member tester = Member.builder().role(MemberRole.TESTER).build();
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(tester));
         when(pinQueryService.validatePinAvailability(
+                same(tester),
                 any(PinRequest.PinAvailability.class)
         )).thenReturn(PinResponse.PinAvailability.builder()
                 .status(AvailabilityStatus.CREATABLE_NEW_PLACE)
@@ -242,6 +247,7 @@ class PinControllerTest {
     @Test
     void 지도_선택위치_검증_500m_초과시_200을_반환한다() throws Exception {
         when(pinQueryService.validatePinAvailability(
+                any(Member.class),
                 any(PinRequest.PinAvailability.class)
         )).thenReturn(PinResponse.PinAvailability.builder()
                 .status(AvailabilityStatus.OUT_OF_RANGE)
@@ -271,6 +277,7 @@ class PinControllerTest {
     @Test
     void 지도_선택위치_검증_20m_이내_핀_존재시_200을_반환한다() throws Exception {
         when(pinQueryService.validatePinAvailability(
+                any(Member.class),
                 any(PinRequest.PinAvailability.class)
         )).thenReturn(PinResponse.PinAvailability.builder()
                 .status(AvailabilityStatus.TOO_CLOSE_TO_PIN)

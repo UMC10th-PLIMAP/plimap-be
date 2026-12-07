@@ -44,6 +44,9 @@ public class Pin extends SoftDeleteEntity {
     @Column(name = "registered_on")
     private LocalDate registeredOn;
 
+    @Column(name = "daily_limit_applies", nullable = false)
+    private boolean dailyLimitApplies = true;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id")
     private Member member;
@@ -89,6 +92,7 @@ public class Pin extends SoftDeleteEntity {
                 .isFeedPublic(request.feedOpen())
                 .build();
         pin.registeredOn = registeredOn;
+        pin.dailyLimitApplies = !member.isTester();
         return pin;
     }
 

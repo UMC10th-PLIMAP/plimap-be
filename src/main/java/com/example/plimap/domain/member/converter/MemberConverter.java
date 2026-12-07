@@ -61,6 +61,7 @@ public class MemberConverter {
     }
 
     public static MemberResponse.MyProfile toMyProfile(Member member, String profileImageUrl, long followerCount, long followingCount, long pinCount, boolean pinRegisteredToday) {
+        boolean pinDistanceLimitExempt = member.isTester();
         return new MemberResponse.MyProfile(
                 member.getId(),
                 member.getNickname(),
@@ -72,6 +73,8 @@ public class MemberConverter {
                 member.getOnboardingCompletedAt(),
                 pinCount,
                 pinRegisteredToday,
+                pinDistanceLimitExempt || !pinRegisteredToday,
+                pinDistanceLimitExempt,
                 member.getStatus(),
                 member.getSuspendedUntil(),
                 member.getLastPenaltyCategory(),

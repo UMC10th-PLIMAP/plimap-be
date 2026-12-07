@@ -131,7 +131,7 @@ class MemberControllerTest {
     void 내_프로필_조회에_성공하면_200과_MY_PROFILE_FETCHED_응답을_반환한다() throws Exception {
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
                 AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L, true,
-                MemberStatus.ACTIVE, null, null, null, 0, null);
+                false, false, MemberStatus.ACTIVE, null, null, null, 0, null);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 
         mockMvc.perform(get("/api/v1/members/me")
@@ -144,6 +144,8 @@ class MemberControllerTest {
                 .andExpect(jsonPath("$.result.followingCount").value(5))
                 .andExpect(jsonPath("$.result.pinCount").value(7))
                 .andExpect(jsonPath("$.result.pinRegisteredToday").value(true))
+                .andExpect(jsonPath("$.result.canRegisterPinToday").value(false))
+                .andExpect(jsonPath("$.result.pinDistanceLimitExempt").value(false))
                 .andExpect(jsonPath("$.result.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.result.penaltyPoint").value(0))
                 .andExpect(jsonPath("$.result.lastPenaltyPeriod").value(nullValue()));
@@ -162,7 +164,7 @@ class MemberControllerTest {
 
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
                 AUTH_MEMBER_ID, "예림", "이예림", "소개", "key", 3L, 5L, Instant.parse("2026-01-01T00:00:00Z"), 7L, false,
-                MemberStatus.SUSPENDED, Instant.parse("2026-08-20T00:00:00Z"),
+                true, false, MemberStatus.SUSPENDED, Instant.parse("2026-08-20T00:00:00Z"),
                 ReportCategory.ABUSE_OR_HATE_SPEECH, "욕설 반복 신고 누적", 2, SuspensionPeriod.THREE_DAYS);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 
@@ -188,7 +190,7 @@ class MemberControllerTest {
 
         MemberResponse.MyProfile profile = new MemberResponse.MyProfile(
                 AUTH_MEMBER_ID, "플리맵사용자", null, null, null, 0L, 0L, Instant.parse("2026-01-01T00:00:00Z"), 0L, false,
-                MemberStatus.WITHDRAWN, null,
+                true, false, MemberStatus.WITHDRAWN, null,
                 ReportCategory.OBSCENE_OR_HARMFUL, "음란물 반복 게시", 4, SuspensionPeriod.PERMANENT);
         when(memberQueryService.getMyProfile(AUTH_MEMBER_ID)).thenReturn(profile);
 

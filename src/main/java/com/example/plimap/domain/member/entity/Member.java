@@ -98,6 +98,10 @@ public class Member extends SoftDeleteEntity {
         this.role = MemberRole.ADMIN;
     }
 
+    public boolean isTester() {
+        return this.role == MemberRole.TESTER;
+    }
+
     public boolean isOnboarded() {
         return onboardingCompletedAt != null;
     }

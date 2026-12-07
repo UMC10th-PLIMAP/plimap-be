@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -245,6 +246,28 @@ class PinCommandServiceImplTest {
 
         verify(placeQueryService, never()).getActivePlace(any());
         verify(pinRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 테스터는_원거리에서_같은_날_핀을_등록하고_KST_등록일을_보존한다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+        PinRequest.Create request = new PinRequest.Create(35.0, 129.0, 1L, 1L, 0, "소개", List.of(), true);
+
+        // when
+        pinCommandService.createPin(tester, request);
+
+        // then
+        ArgumentCaptor<Pin> pinCaptor = ArgumentCaptor.forClass(Pin.class);
+        verify(pinRepository).saveAndFlush(pinCaptor.capture());
+        assertThat(pinCaptor.getValue().getRegisteredOn()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(pinCaptor.getValue().isDailyLimitApplies()).isFalse();
+        verify(pinRepository, never()).existsByMember_IdAndRegisteredOn(anyLong(), any());
+        verify(pinLocationValidator, never()).validateWithin500m(anyDouble(), anyDouble(), any());
+        verify(pinRepository).existsByMemberAndPlaceAndDeletedAtIsNull(tester, place);
     }
 
     @Test

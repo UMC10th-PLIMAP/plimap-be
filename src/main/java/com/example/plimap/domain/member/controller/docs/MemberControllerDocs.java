@@ -89,7 +89,9 @@ public interface MemberControllerDocs {
             description = """
                     로그인한 회원 자신의 프로필 정보를 조회합니다. 팔로워/팔로잉 수, 내가 작성한 핀 개수(pinCount)를 함께 반환합니다. pinCount는 삭제되지 않고 피드에 공개된 핀만 집계한 값입니다.
 
-                    pinRegisteredToday는 오늘(KST) 이미 핀을 등록했는지입니다. 핀은 하루 1회만 등록할 수 있고 삭제한 핀도 횟수에 포함되므로, true면 다음 날 00:00(KST)까지 등록할 수 없습니다(등록 시 PIN_DAILY_LIMIT_EXCEEDED 429).
+                    pinRegisteredToday는 오늘(KST) 핀을 등록한 이력이 있는지이며 삭제한 핀도 포함합니다.
+                    canRegisterPinToday는 일일 한도 기준으로 오늘 핀을 더 등록할 수 있는지입니다. TESTER는 등록 이력이 있어도 true이며, 일반 계정이 한도를 넘기면 PIN_DAILY_LIMIT_EXCEEDED(429)가 반환됩니다.
+                    pinDistanceLimitExempt는 핀 등록·열람의 500m 제한이 면제되는지이며 TESTER에게 true입니다. 정지 등 회원 상태와 장소 중복 제한은 별도로 적용됩니다.
 
                     정지(SUSPENDED) 회원도 조회할 수 있으며, 이 경우 status/suspendedUntil/reasonCategory/reasonDetail로 제재 상태·해제일·사유를 함께 확인할 수 있습니다. 제재 이력이 전혀 없는 ACTIVE 회원은 suspendedUntil/reasonCategory/reasonDetail이 모두 null입니다.
 
