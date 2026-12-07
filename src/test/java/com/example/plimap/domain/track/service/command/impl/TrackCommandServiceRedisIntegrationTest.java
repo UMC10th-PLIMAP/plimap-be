@@ -7,6 +7,7 @@ import com.example.plimap.domain.place.entity.PlaceSource;
 import com.example.plimap.domain.track.dto.SelectedTrackCache;
 import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.PlaceTrack;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.support.PostgisContainerConfiguration;
@@ -68,6 +69,28 @@ class TrackCommandServiceRedisIntegrationTest {
         assertThat(result.getTrack().getAlbumImageUrl())
                 .isEqualTo("https://image.example/cover.jpg");
         assertThat(result.getPlace().getId()).isEqualTo(place.getId());
+        assertThat(result.getTrack().getItunesTrackId()).isEqualTo(ITUNES_TRACK_ID);
+        assertThat(result.getTrack().getItunesGenre()).isEqualTo("K-Pop");
+    }
+
+    @Test
+    void iTunes_정보가_없는_기존_곡은_다음_등록_때_채운다() {
+        // given: 컬럼 추가 전에 만든 곡처럼 iTunes 정보 없이 저장해 둔다
+        Track legacy = Track.create("YOUTUBE", "abcdefghijk", "밤편지", "아이유", null, null, null, null);
+        entityManager.persist(legacy);
+        entityManager.flush();
+        selectedTrackCacheRepository.save(selectedTrack());
+
+        // when
+        PlaceTrack result = trackCommandService.getOrCreatePlaceTrack(savePlace(), new TrackCommand.Create(ITUNES_TRACK_ID));
+        entityManager.flush();
+        entityManager.clear();
+
+        // then
+        Track reloaded = entityManager.find(Track.class, result.getTrack().getId());
+        assertThat(reloaded.getId()).isEqualTo(legacy.getId());
+        assertThat(reloaded.getItunesTrackId()).isEqualTo(ITUNES_TRACK_ID);
+        assertThat(reloaded.getItunesGenre()).isEqualTo("K-Pop");
     }
 
     private Place savePlace() {
@@ -93,7 +116,8 @@ class TrackCommandServiceRedisIntegrationTest {
                 "Palette",
                 "https://image.example/cover.jpg",
                 "https://audio.example/preview.m4a",
-                253000
+                253000,
+                "K-Pop"
         );
     }
 }

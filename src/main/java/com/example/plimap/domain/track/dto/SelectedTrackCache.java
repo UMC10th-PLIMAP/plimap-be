@@ -8,8 +8,18 @@ public record SelectedTrackCache(
         String albumTitle,
         String albumImageUrl,
         String previewUrl,
-        Integer durationMs
+        Integer durationMs,
+        String primaryGenreName
 ) {
+
+    // 장르가 없는 이전 캐시·테스트용
+    public SelectedTrackCache(
+            Long itunesTrackId, String youtubeVideoId, String title, String artistName,
+            String albumTitle, String albumImageUrl, String previewUrl, Integer durationMs
+    ) {
+        this(itunesTrackId, youtubeVideoId, title, artistName, albumTitle, albumImageUrl,
+                previewUrl, durationMs, null);
+    }
 
     public static SelectedTrackCache from(
             TrackMetadataCache metadata,
@@ -23,7 +33,8 @@ public record SelectedTrackCache(
                 metadata.albumTitle(),
                 metadata.albumImageUrl(),
                 metadata.previewUrl(),
-                metadata.durationMs()
+                metadata.durationMs(),
+                metadata.primaryGenreName()
         );
     }
 }

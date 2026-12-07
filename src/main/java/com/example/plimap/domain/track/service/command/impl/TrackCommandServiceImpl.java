@@ -78,8 +78,10 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 .orElseThrow(() -> new TrackException(TrackErrorCode.SELECTED_TRACK_CACHE_NOT_FOUND));
         String youtubeVideoId = getYoutubeVideoId(selectedTrack);
 
-        return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
+        Track track = trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
                 .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
+        track.recordItunesInfo(selectedTrack.itunesTrackId(), selectedTrack.primaryGenreName());
+        return track;
     }
 
     private SelectedTrackCacheReader getSelectedTrackCacheReader() {

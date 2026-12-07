@@ -520,6 +520,8 @@ CREATE TABLE track
     album_image_url   VARCHAR(1000),
     preview_url       VARCHAR(1000),
     duration_ms       INTEGER,
+    itunes_track_id   BIGINT,        -- 곡 관리(ADM-07)용, 이전에 만든 곡은 null
+    itunes_genre      VARCHAR(100),  -- iTunes primaryGenreName
     created_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_track PRIMARY KEY (id),
@@ -533,6 +535,10 @@ CREATE INDEX idx_track_title_ci
 
 CREATE INDEX idx_track_artist_ci
     ON track (lower(artist_name));
+
+-- 한 iTunes 곡이 예전에 서로 다른 영상으로 여러 곡이 됐을 수 있어 유일 제약은 두지 않는다.
+CREATE INDEX idx_track_itunes_track_id
+    ON track (itunes_track_id);
 
 CREATE TABLE place_track
 (
@@ -1066,3 +1072,4 @@ CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_reco
 | 0.16.0 | 2026-12-07 | member에 내부 계정 `is_internal`·최근 접속 `last_active_at` 컬럼 추가, 벌점 이력 `penalty_history` 테이블과 `PenaltyTargetType`·`PenaltySanction` Enum 추가 (ADM-05) |
 | 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블 추가 (ADM-01) |
 | 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |
+| 0.19.0 | 2026-12-08 | track에 iTunes 곡 ID `itunes_track_id`·장르 `itunes_genre` 컬럼 추가 (ADM-07 선행) |
