@@ -12,4 +12,7 @@ public interface PlaybackFailureCacheRepository {
     Map<Long, PlaybackFailureCache> findAllByItunesTrackIds(Collection<Long> itunesTrackIds);
 
     void save(PlaybackFailureCache playbackFailure);
+
+    // 지웠으면 true(관리자 재생 실패 캐시 초기화, ADM-07)
+    boolean deleteByItunesTrackId(Long itunesTrackId);
 }

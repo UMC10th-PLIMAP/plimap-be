@@ -463,6 +463,40 @@ class AdminControllerV2Test {
     }
 
     @Test
+    void 영상_ID가_11자_형식이_아니면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/tracks/10/youtube-video")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"youtubeVideoId\":\"https://youtu.be/x\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 관리자는_곡_영상을_교체하고_재생_실패_캐시를_초기화한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/tracks/10/youtube-video")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"youtubeVideoId\":\"dQw4w9WgXcQ\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_TRACK_VIDEO_CHANGED_SUCCESS"));
+        mockMvc.perform(delete("/api/v2/admin/tracks/10/playback-failure")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_TRACK_PLAYBACK_FAILURE_CLEARED_SUCCESS"));
+        verify(adminCommandService).changeTrackYoutubeVideo(MEMBER_ID, 10L, "dQw4w9WgXcQ");
+        verify(adminCommandService).clearTrackPlaybackFailure(MEMBER_ID, 10L);
+    }
+
+    @Test
     void 관리자는_대시보드를_조회한다() throws Exception {
         // given
         mockLoginAs(MemberRole.ADMIN);

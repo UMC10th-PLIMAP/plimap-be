@@ -15,12 +15,14 @@ import com.example.plimap.domain.track.dto.PlaybackFailureCache;
 import com.example.plimap.domain.track.dto.TrackMetadataCache;
 import com.example.plimap.domain.track.dto.request.TrackRequest;
 import com.example.plimap.domain.track.dto.response.TrackResponse;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.exception.TrackErrorCode;
 import com.example.plimap.domain.track.exception.TrackException;
 import com.example.plimap.domain.track.enums.YoutubePlaybackFailureType;
 import com.example.plimap.domain.track.repository.PlaybackFailureCacheRepository;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
 import com.example.plimap.domain.track.repository.TrackMetadataCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.global.external.youtube.YoutubeClientException;
 import com.example.plimap.global.external.youtube.YoutubeSearchClient;
 import com.example.plimap.global.external.youtube.dto.YoutubeSearchResponse;
@@ -31,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.RedisConnectionFailureException;
 
 class TrackPlaybackPreparationServiceImplTest {
@@ -46,12 +49,14 @@ class TrackPlaybackPreparationServiceImplTest {
     private final TrackMetadataCacheRepository trackMetadataCacheRepository =
             mock(TrackMetadataCacheRepository.class);
     private final YoutubeSearchClient youtubeSearchClient = mock(YoutubeSearchClient.class);
+    private final TrackRepository trackRepository = mock(TrackRepository.class);
     private final TrackPlaybackPreparationServiceImpl service =
             new TrackPlaybackPreparationServiceImpl(
                     playbackFailureCacheRepository,
                     selectedTrackCacheRepository,
                     trackMetadataCacheRepository,
-                    youtubeSearchClient
+                    youtubeSearchClient,
+                    trackRepository
             );
 
     @Test
@@ -89,6 +94,24 @@ class TrackPlaybackPreparationServiceImplTest {
                 trackMetadataCacheRepository,
                 youtubeSearchClient
         );
+    }
+
+    @Test
+    void 이미_등록된_iTunes_곡이면_저장된_영상을_쓰고_YouTube를_검색하지_않는다() {
+        // given: 관리자가 영상을 교체한 곡
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackMetadataCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(metadata()));
+        when(trackRepository.findFirstByItunesTrackIdOrderByIdAsc(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+
+        // then
+        ArgumentCaptor<SelectedTrackCache> saved = ArgumentCaptor.forClass(SelectedTrackCache.class);
+        verify(selectedTrackCacheRepository).save(saved.capture());
+        assertThat(saved.getValue().youtubeVideoId()).isEqualTo("replacedVid");
+        verifyNoInteractions(youtubeSearchClient);
     }
 
     @Test

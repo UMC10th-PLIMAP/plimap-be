@@ -213,4 +213,25 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
         adminCommandService.overrideTrackGenre(authMember.getMember().getId(), trackId, request.genreId());
         return ApiResponse.success(AdminSuccessCode.TRACK_GENRE_OVERRIDDEN, null);
     }
+
+    @Override
+    @PutMapping("/tracks/{trackId}/youtube-video")
+    public ApiResponse<Void> changeTrackYoutubeVideo(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long trackId,
+            @RequestBody @Valid AdminReqDTO.TrackYoutubeVideo request
+    ) {
+        adminCommandService.changeTrackYoutubeVideo(authMember.getMember().getId(), trackId, request.youtubeVideoId());
+        return ApiResponse.success(AdminSuccessCode.TRACK_VIDEO_CHANGED, null);
+    }
+
+    @Override
+    @DeleteMapping("/tracks/{trackId}/playback-failure")
+    public ApiResponse<Void> clearTrackPlaybackFailure(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long trackId
+    ) {
+        adminCommandService.clearTrackPlaybackFailure(authMember.getMember().getId(), trackId);
+        return ApiResponse.success(AdminSuccessCode.TRACK_PLAYBACK_FAILURE_CLEARED, null);
+    }
 }

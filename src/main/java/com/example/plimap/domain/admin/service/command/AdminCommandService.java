@@ -41,4 +41,9 @@ public interface AdminCommandService {
     void saveGenreMapping(Long adminId, String itunesGenre, Long genreId);
 
     void overrideTrackGenre(Long adminId, Long trackId, Long genreId);
+
+    // YouTube 영상 교체·재생 실패 캐시 초기화(ADM-07). 실제로 바뀐 경우에만 활동 로그에 남긴다.
+    void changeTrackYoutubeVideo(Long adminId, Long trackId, String youtubeVideoId);
+
+    void clearTrackPlaybackFailure(Long adminId, Long trackId);
 }

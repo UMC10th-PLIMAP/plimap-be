@@ -117,7 +117,8 @@ InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
 AdminAction: PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS,
              PROFILE_PENALTY, NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE,
              MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE,
-             GENRE_MAPPING_CHANGE, TRACK_GENRE_OVERRIDE
+             GENRE_MAPPING_CHANGE, TRACK_GENRE_OVERRIDE,
+             TRACK_VIDEO_CHANGE, TRACK_PLAYBACK_FAILURE_CLEAR
 AdminActionTargetType: PIN, MEMBER, TRACK, GENRE_MAPPING
 ~~~
 
@@ -1093,3 +1094,4 @@ CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_reco
 | 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |
 | 0.19.0 | 2026-12-08 | track에 iTunes 곡 ID `itunes_track_id`·장르 `itunes_genre` 컬럼 추가 (ADM-07 선행) |
 | 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |
+| 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |

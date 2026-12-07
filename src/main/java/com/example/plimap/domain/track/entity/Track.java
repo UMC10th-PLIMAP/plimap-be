@@ -31,7 +31,9 @@ public class Track extends BaseEntity {
     @Column(name = "provider", nullable = false, length = 30)
     private String provider;
 
-    @Column(name = "provider_track_id", nullable = false, length = 255)
+    // 관리자 영상 교체(ADM-07)는 TrackRepository.updateProviderTrackId로만 한다.
+    // updatable = false로 핀 등록 중 엔티티 저장이 교체를 되돌리지 않게 한다.
+    @Column(name = "provider_track_id", nullable = false, length = 255, updatable = false)
     private String providerTrackId;
 
     @Column(name = "title", nullable = false, length = 200)

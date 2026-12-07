@@ -457,6 +457,8 @@ public class AdminResponse {
             @Schema(description = "매핑 표로 정해진 장르", nullable = true) GenreOption mappedGenre,
             @Schema(description = "곡 단위로 지정한 장르", nullable = true) GenreOption genreOverride,
             @Schema(description = "최종 장르. 없으면 장르 집계에서 빠진다", nullable = true) GenreOption resolvedGenre,
+            @Schema(description = "재생 실패 캐시가 있는지(있으면 24시간 동안 이 곡을 새로 고를 수 없다)")
+            boolean playbackFailureCached,
             @Schema(description = "활성 핀 수") long pinCount
     ) {
     }

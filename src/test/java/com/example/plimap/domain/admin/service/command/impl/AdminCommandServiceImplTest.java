@@ -545,6 +545,34 @@ class AdminCommandServiceImplTest {
         assertThat(log.getSummary()).isEqualTo("곡 장르 지정: R&B/소울");
     }
 
+    @Test
+    void 영상을_교체하면_이전_영상과_함께_활동_로그에_남긴다() {
+        // given
+        when(trackManagementCommandService.changeYoutubeVideo(10L, "newVideo_01")).thenReturn("oldVideo_01");
+
+        // when
+        adminCommandService.changeTrackYoutubeVideo(ADMIN_ID, 10L, "newVideo_01");
+
+        // then
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.TRACK_VIDEO_CHANGE);
+        assertThat(log.getSummary()).isEqualTo("영상 교체: oldVideo_01 → newVideo_01");
+    }
+
+    @Test
+    void 같은_영상_교체와_지울_캐시가_없는_초기화는_활동_로그에_남기지_않는다() {
+        // given
+        when(trackManagementCommandService.changeYoutubeVideo(10L, "sameVideo01")).thenReturn("sameVideo01");
+        when(trackManagementCommandService.clearPlaybackFailure(10L)).thenReturn(false);
+
+        // when
+        adminCommandService.changeTrackYoutubeVideo(ADMIN_ID, 10L, "sameVideo01");
+        adminCommandService.clearTrackPlaybackFailure(ADMIN_ID, 10L);
+
+        // then
+        verifyNoInteractions(adminActionLogRepository);
+    }
+
     private PenaltyHistory savedHistory() {
         ArgumentCaptor<PenaltyHistory> captor = ArgumentCaptor.forClass(PenaltyHistory.class);
         verify(penaltyHistoryRepository).save(captor.capture());

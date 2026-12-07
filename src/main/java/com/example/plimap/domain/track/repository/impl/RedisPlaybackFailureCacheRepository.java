@@ -86,6 +86,11 @@ public class RedisPlaybackFailureCacheRepository implements PlaybackFailureCache
         }
     }
 
+    @Override
+    public boolean deleteByItunesTrackId(Long itunesTrackId) {
+        return Boolean.TRUE.equals(redisTemplate.delete(key(itunesTrackId)));
+    }
+
     private String key(Long itunesTrackId) {
         return KEY_PREFIX + itunesTrackId;
     }

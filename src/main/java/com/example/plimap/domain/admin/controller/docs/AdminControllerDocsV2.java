@@ -598,4 +598,86 @@ public interface AdminControllerDocsV2 {
             @PathVariable Long trackId,
             @RequestBody AdminReqDTO.TrackGenre request
     );
+
+    @Operation(
+            summary = "곡 YouTube 영상 교체",
+            description = """
+                    곡의 YouTube 영상을 바꿉니다(ADM-07). 기존 핀의 클립 시작점은 그대로 둡니다.
+                    교체하면 그 곡의 재생 실패 캐시와 선택 곡 캐시를 함께 지웁니다. 이후 같은 iTunes 곡을 고르면
+                    YouTube를 다시 검색하지 않고 교체한 영상을 씁니다(iTunes 곡 ID가 저장된 곡만).
+                    같은 영상이면 아무것도 바꾸지 않습니다. 변경은 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "영상 ID 형식 오류(11자 영문·숫자·-·_)",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "COMMON_400_VALIDATION_FAILED",
+                            summary = "요청 검증 실패",
+                            value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "곡이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "TRACK_NOT_FOUND",
+                            summary = "곡 없음",
+                            value = AdminSwaggerErrorExamples.TRACK_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "409",
+            description = "다른 곡이 이미 쓰는 영상",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "TRACK_YOUTUBE_VIDEO_ALREADY_USED",
+                            summary = "영상 중복",
+                            value = AdminSwaggerErrorExamples.YOUTUBE_VIDEO_ALREADY_USED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> changeTrackYoutubeVideo(
+            AuthMember authMember,
+            @PathVariable Long trackId,
+            @RequestBody @Valid AdminReqDTO.TrackYoutubeVideo request
+    );
+
+    @Operation(
+            summary = "곡 재생 실패 캐시 초기화",
+            description = """
+                    곡의 재생 실패 캐시(24시간)를 지워 바로 다시 고를 수 있게 합니다(ADM-07).
+                    iTunes 곡 ID가 저장되지 않은 곡이거나 캐시가 없으면 아무것도 바꾸지 않고 성공을 반환합니다.
+                    지운 경우 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "곡이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "TRACK_NOT_FOUND",
+                            summary = "곡 없음",
+                            value = AdminSwaggerErrorExamples.TRACK_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> clearTrackPlaybackFailure(
+            AuthMember authMember,
+            @PathVariable Long trackId
+    );
 }

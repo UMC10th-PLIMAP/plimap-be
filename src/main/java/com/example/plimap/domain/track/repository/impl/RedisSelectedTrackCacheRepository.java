@@ -65,6 +65,11 @@ public class RedisSelectedTrackCacheRepository
         redisTemplate.opsForValue().set(key(selectedTrack.itunesTrackId()), value, TTL);
     }
 
+    @Override
+    public void deleteByItunesTrackId(Long itunesTrackId) {
+        redisTemplate.delete(key(itunesTrackId));
+    }
+
     private String key(Long itunesTrackId) {
         return KEY_PREFIX + itunesTrackId;
     }

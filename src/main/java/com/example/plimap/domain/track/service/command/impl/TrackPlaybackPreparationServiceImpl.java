@@ -5,11 +5,13 @@ import com.example.plimap.domain.track.dto.SelectedTrackCache;
 import com.example.plimap.domain.track.dto.TrackMetadataCache;
 import com.example.plimap.domain.track.dto.request.TrackRequest;
 import com.example.plimap.domain.track.dto.response.TrackResponse;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.exception.TrackErrorCode;
 import com.example.plimap.domain.track.exception.TrackException;
 import com.example.plimap.domain.track.repository.PlaybackFailureCacheRepository;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
 import com.example.plimap.domain.track.repository.TrackMetadataCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.domain.track.service.command.TrackPlaybackPreparationService;
 import com.example.plimap.domain.track.service.command.YoutubeCandidateValidator;
 import com.example.plimap.global.external.youtube.YoutubeClientException;
@@ -33,6 +35,7 @@ public class TrackPlaybackPreparationServiceImpl
     private final SelectedTrackCacheRepository selectedTrackCacheRepository;
     private final TrackMetadataCacheRepository trackMetadataCacheRepository;
     private final YoutubeSearchClient youtubeSearchClient;
+    private final TrackRepository trackRepository;
 
     @Override
     public TrackResponse.PlaybackPreparationResult prepare(
@@ -50,7 +53,10 @@ public class TrackPlaybackPreparationServiceImpl
         }
 
         TrackMetadataCache metadata = findMetadata(request.itunesTrackId());
-        String youtubeVideoId = findVideoId(metadata);
+        // 이미 등록된 iTunes 곡이면 저장된 영상(관리자가 교체했을 수 있음)을 쓰고 YouTube를 다시 검색하지 않는다.
+        String youtubeVideoId = trackRepository.findFirstByItunesTrackIdOrderByIdAsc(request.itunesTrackId())
+                .map(Track::getProviderTrackId)
+                .orElseGet(() -> findVideoId(metadata));
         SelectedTrackCache selectedTrack = SelectedTrackCache.from(metadata, youtubeVideoId);
         saveSelection(selectedTrack);
 
