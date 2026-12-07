@@ -45,17 +45,18 @@ class MemberAdminSearchRepositoryTest {
     private Member kakaoActive;
     private Member googleSuspended;
     private Member internalMember;
+    private Member withdrawn;
 
     @BeforeEach
     void setUp() {
         kakaoActive = save("카카오회원", MemberStatus.ACTIVE, AuthProvider.KAKAO, "kakao@test.com");
         googleSuspended = save("구글정지", MemberStatus.SUSPENDED, AuthProvider.GOOGLE, "google@test.com");
         internalMember = save("내부계정", MemberStatus.ACTIVE, AuthProvider.KAKAO, "staff@test.com");
-        internalMember.changeInternal(true);
-        save("예전탈퇴", MemberStatus.WITHDRAWN, AuthProvider.KAKAO, "old@test.com");
+        withdrawn = save("예전탈퇴", MemberStatus.WITHDRAWN, AuthProvider.KAKAO, "old@test.com");
         Member softDeleted = save("삭제회원", MemberStatus.ACTIVE, AuthProvider.KAKAO, "deleted@test.com");
         softDeleted.delete();
         entityManager.flush();
+        memberRepository.updateInternal(internalMember.getId(), true);
         entityManager.clear();
     }
 
@@ -92,6 +93,26 @@ class MemberAdminSearchRepositoryTest {
 
         entityManager.clear();
         assertThat(memberRepository.findById(kakaoActive.getId()).orElseThrow().getLastActiveAt()).isEqualTo(now);
+    }
+
+    @Test
+    void 내부_계정_변경은_탈퇴_회원에게_적용되지_않고_다른_컬럼은_건드리지_않는다() {
+        // given: 다른 트랜잭션이 벌점을 준 것처럼 DB 값만 바꿔 둔다
+        entityManager.createQuery("update Member m set m.penaltyPoint = 2 where m.id = :id")
+                .setParameter("id", kakaoActive.getId())
+                .executeUpdate();
+
+        // when
+        int changed = memberRepository.updateInternal(kakaoActive.getId(), true);
+        int withdrawnChanged = memberRepository.updateInternal(withdrawn.getId(), true);
+
+        // then
+        entityManager.clear();
+        Member reloaded = memberRepository.findById(kakaoActive.getId()).orElseThrow();
+        assertThat(changed).isEqualTo(1);
+        assertThat(reloaded.isInternal()).isTrue();
+        assertThat(reloaded.getPenaltyPoint()).isEqualTo(2);
+        assertThat(withdrawnChanged).isZero();
     }
 
     private List<Long> searchIds(String query, MemberStatus status, AuthProvider provider, boolean includeInternal) {

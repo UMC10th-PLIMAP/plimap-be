@@ -100,15 +100,6 @@ public class Member extends SoftDeleteEntity {
                 .build();
     }
 
-    // 로그인·토큰 재발급 때 최근 접속 시각을 남긴다(ADM-05).
-    public void recordActivity() {
-        this.lastActiveAt = Instant.now();
-    }
-
-    public void changeInternal(boolean internal) {
-        this.internal = internal;
-    }
-
     public void grantAdmin() {
         this.role = MemberRole.ADMIN;
     }

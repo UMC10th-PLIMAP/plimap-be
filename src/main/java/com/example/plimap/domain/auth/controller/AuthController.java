@@ -32,7 +32,6 @@ import com.example.plimap.global.security.TokenResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -145,7 +144,7 @@ public class AuthController implements AuthControllerDocs {
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
         }
-        memberRepository.updateLastActiveAt(memberId, Instant.now());
+        memberCommandService.recordActivity(memberId);
 
         authCookieUtil.setCookie(response, "accessToken", newAccessToken, jwtUtil.getAccessTokenExpiry());
         authCookieUtil.setCookie(response, "refreshToken", newRefreshToken, jwtUtil.getRefreshTokenExpiry());

@@ -18,6 +18,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,6 +42,7 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     private final SocialAccountRepository socialAccountRepository;
     private final PlatformTransactionManager transactionManager;
     private final AuthQueryService authQueryService;
+    private final MemberCommandService memberCommandService;
 
     @Override
     @Transactional
@@ -130,7 +132,7 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
         // OAuthSuccessHandler는 세션이 닫힌 뒤(트랜잭션 밖)에 member.isOnboarded()를 읽으므로
         // 세션이 살아있는 지금 초기화해둔다.
         Hibernate.initialize(member);
-        member.recordActivity();
+        memberCommandService.recordActivity(member.getId());
         return member;
     }
 

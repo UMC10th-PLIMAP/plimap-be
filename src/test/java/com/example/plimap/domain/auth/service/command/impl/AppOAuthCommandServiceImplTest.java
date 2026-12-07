@@ -24,6 +24,7 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.global.external.kakao.KakaoClientException;
 import com.example.plimap.global.external.kakao.KakaoUserApiClient;
 import com.example.plimap.global.external.kakao.KakaoUserInfoResponse;
@@ -49,10 +50,11 @@ class AppOAuthCommandServiceImplTest {
     private final AppLoginNonceService appLoginNonceService = mock(AppLoginNonceService.class);
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final SocialAccountCommandService socialAccountCommandService = mock(SocialAccountCommandService.class);
+    private final MemberCommandService memberCommandService = mock(MemberCommandService.class);
 
     private final AppOAuthCommandServiceImpl service = new AppOAuthCommandServiceImpl(
             customOAuthService, kakaoUserApiClient, idTokenVerifier, jwtUtil, refreshTokenService,
-            appLoginNonceService, memberRepository, socialAccountCommandService,
+            appLoginNonceService, memberRepository, socialAccountCommandService, memberCommandService,
             "google-app-client-id", "apple-app-client-id"
     );
 
@@ -343,7 +345,7 @@ class AppOAuthCommandServiceImplTest {
         // then
         assertThat(result.accessToken()).isEqualTo("new-access-token");
         assertThat(result.refreshToken()).isEqualTo("new-refresh-token");
-        verify(memberRepository).updateLastActiveAt(eq(1L), any(Instant.class));
+        verify(memberCommandService).recordActivity(1L);
     }
 
     @Test

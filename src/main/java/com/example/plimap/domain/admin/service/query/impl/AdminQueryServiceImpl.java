@@ -1,6 +1,7 @@
 package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
@@ -96,12 +97,10 @@ public class AdminQueryServiceImpl implements AdminQueryService {
         Page<Member> memberPage = memberQueryService.searchMembersForAdmin(
                 query, status, provider, includeInternal, PageRequest.of(page - 1, pageSize));
         List<Long> memberIds = memberPage.getContent().stream().map(Member::getId).toList();
-        Map<Long, String> emails = authQueryService.findEmailsByMemberIds(memberIds);
-        Map<Long, AuthProvider> providers = authQueryService.findProvidersByMemberIds(memberIds);
+        Map<Long, SocialAccountSummary> accounts = authQueryService.findAccountsByMemberIds(memberIds);
 
         List<AdminResponse.MemberListItem> items = memberPage.getContent().stream()
-                .map(member -> AdminResponse.MemberListItem.of(
-                        member, emails.get(member.getId()), providers.get(member.getId())))
+                .map(member -> AdminResponse.MemberListItem.of(member, accounts.get(member.getId())))
                 .toList();
         return new AdminResponse.MemberListPage(items, memberPage.getTotalElements(), page, pageSize);
     }

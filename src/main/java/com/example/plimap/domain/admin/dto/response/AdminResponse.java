@@ -1,5 +1,6 @@
 package com.example.plimap.domain.admin.dto.response;
 
+import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
@@ -122,12 +123,13 @@ public class AdminResponse {
             Instant createdAt,
             boolean isInternal
     ) {
-        public static MemberListItem of(Member member, String email, AuthProvider provider) {
+        // 소셜 계정이 없으면(account == null) 이메일·가입 경로는 null이다.
+        public static MemberListItem of(Member member, SocialAccountSummary account) {
             return new MemberListItem(
                     member.getId(),
                     member.getNickname(),
-                    maskEmail(email),
-                    provider,
+                    account == null ? null : maskEmail(account.email()),
+                    account == null ? null : account.provider(),
                     member.getStatus(),
                     member.getPenaltyPoint(),
                     member.getSuspendedUntil(),
@@ -151,7 +153,8 @@ public class AdminResponse {
     public record MemberEmail(String email) {
     }
 
-    // 아이디 앞 두 글자만 남긴다. 예: hyerim@gmail.com → hy***@gmail.com, a@b.com → a***@b.com
+    // 아이디 앞 두 글자만 남긴다. 아이디가 두 글자 이하면 첫 글자만 남긴다.
+    // 예: hyerim@gmail.com → hy***@gmail.com, ab@b.com → a***@b.com
     static String maskEmail(String email) {
         if (email == null) {
             return null;
@@ -160,7 +163,8 @@ public class AdminResponse {
         if (at < 0) {
             return "***";
         }
-        return email.substring(0, Math.min(2, at)) + "***" + email.substring(at);
+        int visible = at > 2 ? 2 : Math.min(1, at);
+        return email.substring(0, visible) + "***" + email.substring(at);
     }
 
     public record MemberDetail(

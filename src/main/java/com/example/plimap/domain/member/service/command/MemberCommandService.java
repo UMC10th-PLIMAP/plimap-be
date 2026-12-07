@@ -54,4 +54,7 @@ public interface MemberCommandService {
 
     // 내부 계정 지정·해제(ADM-05). 탈퇴 회원은 대상이 아니다.
     void changeInternal(Long memberId, boolean internal);
+
+    // 로그인·토큰 재발급 때 최근 접속 시각을 남긴다(ADM-05).
+    void recordActivity(Long memberId);
 }

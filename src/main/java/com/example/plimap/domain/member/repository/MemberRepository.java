@@ -70,11 +70,19 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
                                                 @Param("newKey") String newKey,
                                                 @Param("now") Instant now);
 
-    // 토큰 재발급 때 최근 접속 시각을 갱신한다(ADM-05). 재발급 경로는 트랜잭션 밖이라 이 갱신만 짧게 처리한다.
-    @Transactional
+    // 아래 두 갱신은 해당 컬럼만 바꾼다. 엔티티 전체를 저장하면 그사이 커밋된 벌점·정지를 되돌릴 수 있다(ADM-05).
     @Modifying
     @Query("update Member m set m.lastActiveAt = :now where m.id = :memberId")
     void updateLastActiveAt(@Param("memberId") Long memberId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+        update Member m
+        set m.internal = :internal
+        where m.id = :memberId and m.deletedAt is null
+          and m.status <> com.example.plimap.domain.member.enums.MemberStatus.WITHDRAWN
+    """)
+    int updateInternal(@Param("memberId") Long memberId, @Param("internal") boolean internal);
 
     // 탈퇴 하드 삭제(정책 2-2). 팔로우·차단·소셜 계정 등은 DB의 ON DELETE CASCADE로 함께 지워진다.
     @Modifying

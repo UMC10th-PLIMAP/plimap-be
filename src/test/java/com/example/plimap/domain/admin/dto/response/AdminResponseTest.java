@@ -10,7 +10,8 @@ class AdminResponseTest {
     @ParameterizedTest
     @CsvSource(value = {
             "hyerim@gmail.com, hy***@gmail.com",
-            "ab@kakao.com, ab***@kakao.com",
+            "abc@kakao.com, ab***@kakao.com",
+            "ab@kakao.com, a***@kakao.com",
             "a@b.com, a***@b.com",
             "@b.com, ***@b.com",
             "no-at-sign, ***",

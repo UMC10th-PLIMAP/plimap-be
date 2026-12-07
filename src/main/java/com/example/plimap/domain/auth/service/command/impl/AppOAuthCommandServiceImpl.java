@@ -19,6 +19,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.global.external.kakao.KakaoClientException;
 import com.example.plimap.global.external.kakao.KakaoClientTimeoutException;
 import com.example.plimap.global.external.kakao.KakaoUserApiClient;
@@ -27,7 +28,6 @@ import com.example.plimap.global.security.AppLoginNonceService;
 import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.RefreshTokenService;
 import io.jsonwebtoken.Claims;
-import java.time.Instant;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -50,6 +50,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
     private final AppLoginNonceService appLoginNonceService;
     private final MemberRepository memberRepository;
     private final SocialAccountCommandService socialAccountCommandService;
+    private final MemberCommandService memberCommandService;
     private final String googleAppClientId;
     private final String appleAppClientId;
 
@@ -62,6 +63,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
             AppLoginNonceService appLoginNonceService,
             MemberRepository memberRepository,
             SocialAccountCommandService socialAccountCommandService,
+            MemberCommandService memberCommandService,
             @Value("${app-oauth.google.client-id}") String googleAppClientId,
             @Value("${app-oauth.apple.client-id}") String appleAppClientId
     ) {
@@ -73,6 +75,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         this.appLoginNonceService = appLoginNonceService;
         this.memberRepository = memberRepository;
         this.socialAccountCommandService = socialAccountCommandService;
+        this.memberCommandService = memberCommandService;
         this.googleAppClientId = googleAppClientId;
         this.appleAppClientId = appleAppClientId;
     }
@@ -134,7 +137,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
         }
-        memberRepository.updateLastActiveAt(memberId, Instant.now());
+        memberCommandService.recordActivity(memberId);
 
         return new AuthResponse.AppTokenReissue(newAccessToken, newRefreshToken);
     }

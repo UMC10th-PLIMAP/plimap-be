@@ -1,5 +1,6 @@
 package com.example.plimap.domain.auth.service.query.impl;
 
+import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
@@ -51,14 +52,14 @@ public class AuthQueryServiceImpl implements AuthQueryService {
     }
 
     @Override
-    public Map<Long, AuthProvider> findProvidersByMemberIds(List<Long> memberIds) {
+    public Map<Long, SocialAccountSummary> findAccountsByMemberIds(List<Long> memberIds) {
         if (memberIds.isEmpty()) {
             return Collections.emptyMap();
         }
         return socialAccountRepository.findByMember_IdInOrderByCreatedAtAsc(memberIds).stream()
                 .collect(Collectors.toMap(
                         socialAccount -> socialAccount.getMember().getId(),
-                        SocialAccount::getProvider,
+                        socialAccount -> new SocialAccountSummary(socialAccount.getEmail(), socialAccount.getProvider()),
                         (existing, replacement) -> existing
                 ));
     }
