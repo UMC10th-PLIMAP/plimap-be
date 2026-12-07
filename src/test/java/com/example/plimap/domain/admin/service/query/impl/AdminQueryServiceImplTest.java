@@ -20,6 +20,7 @@ import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.inquiry.service.query.InquiryQueryService;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -31,6 +32,9 @@ import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.dto.ReceivedReportSummary;
 import com.example.plimap.domain.report.dto.ReportReason;
+import com.example.plimap.domain.track.dto.GenreMappingSummary;
+import com.example.plimap.domain.track.dto.TrackManagementInfo;
+import com.example.plimap.domain.track.service.query.TrackManagementQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
@@ -68,10 +72,11 @@ class AdminQueryServiceImplTest {
     private final AdminActionLogQueryRepository adminActionLogQueryRepository = mock(AdminActionLogQueryRepository.class);
     // 2026-12-07 15:30 UTC = 2026-12-08 00:30 KST
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-07T15:30:00Z"), ZoneOffset.UTC);
+    private final TrackManagementQueryService trackManagementQueryService = mock(TrackManagementQueryService.class);
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
             pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
             mock(ProfileImageStorage.class), penaltyHistoryRepository, adminActionLogQueryRepository, clock,
-            mock(WeeklyTrackRankingQueryService.class));
+            mock(WeeklyTrackRankingQueryService.class), trackManagementQueryService);
 
     @Test
     void 대시보드는_KST_기준_오늘_이번_달_최근_7일로_집계한다() {
@@ -104,6 +109,44 @@ class AdminQueryServiceImplTest {
                 .containsExactly(0L, 7L, 0L, 0L, 0L, 0L, 2L);
         assertThat(result.pins().daily().get(0).date()).isEqualTo(LocalDate.of(2026, 12, 2));
         assertThat(result.generatedAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    void 장르_매핑을_정한_것과_정하지_않은_것으로_나누고_장르_이름을_붙인다() {
+        // given
+        when(memberQueryService.findActiveGenres()).thenReturn(List.of(new GenreOption(1L, "K-POP")));
+        when(trackManagementQueryService.findGenreMappingSummaries()).thenReturn(List.of(
+                new GenreMappingSummary("K-Pop", true, 1L, 5),
+                new GenreMappingSummary("Children's Music", false, null, 3),
+                new GenreMappingSummary("Spoken Word", true, null, 1)));
+
+        // when
+        AdminResponse.GenreMappings result = adminQueryService.getGenreMappings();
+
+        // then
+        assertThat(result.mappings()).containsExactly(
+                new AdminResponse.GenreMappingItem("K-Pop", new GenreOption(1L, "K-POP"), 5),
+                new AdminResponse.GenreMappingItem("Spoken Word", null, 1));
+        assertThat(result.unmappedGenres()).containsExactly(new AdminResponse.UnmappedGenre("Children's Music", 3));
+    }
+
+    @Test
+    void 곡_상세는_곡_단위_지정을_매핑보다_우선해_최종_장르로_보여준다() {
+        // given
+        when(memberQueryService.findActiveGenres())
+                .thenReturn(List.of(new GenreOption(1L, "K-POP"), new GenreOption(2L, "힙합/랩")));
+        when(trackManagementQueryService.getTrackInfo(10L)).thenReturn(new TrackManagementInfo(
+                10L, "곡", "가수", null, null, "abcdefghijk", 123L, "K-Pop", 1L, 2L));
+        when(pinQueryService.countActivePinsByTrackId(10L)).thenReturn(7L);
+
+        // when
+        AdminResponse.TrackDetail result = adminQueryService.getTrackDetail(10L);
+
+        // then
+        assertThat(result.mappedGenre()).isEqualTo(new GenreOption(1L, "K-POP"));
+        assertThat(result.genreOverride()).isEqualTo(new GenreOption(2L, "힙합/랩"));
+        assertThat(result.resolvedGenre()).isEqualTo(new GenreOption(2L, "힙합/랩"));
+        assertThat(result.pinCount()).isEqualTo(7);
     }
 
     private static <T> Page<T> pageOfTotal(long total) {

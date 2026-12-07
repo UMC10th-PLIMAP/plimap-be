@@ -9,6 +9,11 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum TrackErrorCode implements BaseErrorCode {
 
+    TRACK_NOT_FOUND(
+            HttpStatus.NOT_FOUND,
+            "TRACK_NOT_FOUND",
+            "존재하지 않는 곡입니다."
+    ),
     PLACE_TRACK_NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "TRACK_PLACE_TRACK_NOT_FOUND",

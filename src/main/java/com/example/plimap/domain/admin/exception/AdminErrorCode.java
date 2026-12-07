@@ -18,6 +18,11 @@ public enum AdminErrorCode implements BaseErrorCode {
             HttpStatus.BAD_REQUEST,
             "ADMIN_INVALID_ACTION_LOG_PERIOD",
             "조회 기간은 최대 1년이며, 시작일은 종료일보다 늦을 수 없습니다."
+    ),
+    INVALID_GENRE(
+            HttpStatus.BAD_REQUEST,
+            "ADMIN_INVALID_GENRE",
+            "선택할 수 없는 장르입니다."
     );
 
     private final HttpStatus status;

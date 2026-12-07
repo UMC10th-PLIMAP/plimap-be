@@ -7,11 +7,13 @@ import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.enums.PenaltySanction;
 import com.example.plimap.domain.admin.enums.PenaltyTargetType;
+import com.example.plimap.domain.admin.exception.AdminErrorCode;
 import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -29,7 +31,9 @@ import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.exception.ReportException;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
+import com.example.plimap.domain.track.service.command.TrackManagementCommandService;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -90,6 +94,9 @@ class AdminCommandServiceImplTest {
 
     @Mock
     private WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
+
+    @Mock
+    private TrackManagementCommandService trackManagementCommandService;
 
     @Mock
     private PenaltyHistoryRepository penaltyHistoryRepository;
@@ -480,6 +487,62 @@ class AdminCommandServiceImplTest {
 
         // then
         assertThat(savedLog().getAction()).isEqualTo(AdminAction.RANKING_TRACK_INCLUDE);
+    }
+
+    @Test
+    void 장르_매핑을_저장하고_매핑한_장르_이름을_활동_로그에_남긴다() {
+        // given
+        when(memberQueryService.findActiveGenres()).thenReturn(List.of(new GenreOption(3L, "R&B/소울")));
+
+        // when
+        adminCommandService.saveGenreMapping(ADMIN_ID, "R&B/Soul", 3L);
+
+        // then
+        verify(trackManagementCommandService).saveGenreMapping("R&B/Soul", 3L, ADMIN_ID);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.GENRE_MAPPING_CHANGE);
+        assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.GENRE_MAPPING);
+        assertThat(log.getTargetId()).isEqualTo("R&B/Soul");
+        assertThat(log.getSummary()).isEqualTo("장르 매핑: R&B/소울");
+    }
+
+    @Test
+    void 매핑_안_함과_곡_장르_지정_해제는_장르_검증_없이_저장한다() {
+        // when
+        adminCommandService.saveGenreMapping(ADMIN_ID, "Spoken Word", null);
+
+        // then
+        verify(trackManagementCommandService).saveGenreMapping("Spoken Word", null, ADMIN_ID);
+        assertThat(savedLog().getSummary()).isEqualTo("장르 매핑: 매핑 안 함");
+        verify(memberQueryService, never()).findActiveGenres();
+    }
+
+    @Test
+    void 선택지에_없는_장르는_저장하지_않고_400이다() {
+        // given
+        when(memberQueryService.findActiveGenres()).thenReturn(List.of(new GenreOption(3L, "R&B/소울")));
+
+        // when & then
+        assertThatThrownBy(() -> adminCommandService.overrideTrackGenre(ADMIN_ID, 10L, 99L))
+                .isInstanceOfSatisfying(AdminException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(AdminErrorCode.INVALID_GENRE));
+        verifyNoInteractions(trackManagementCommandService, adminActionLogRepository);
+    }
+
+    @Test
+    void 곡_장르_지정을_활동_로그에_남긴다() {
+        // given
+        when(memberQueryService.findActiveGenres()).thenReturn(List.of(new GenreOption(3L, "R&B/소울")));
+
+        // when
+        adminCommandService.overrideTrackGenre(ADMIN_ID, 10L, 3L);
+
+        // then
+        verify(trackManagementCommandService).overrideGenre(10L, 3L);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.TRACK_GENRE_OVERRIDE);
+        assertThat(log.getTargetId()).isEqualTo("10");
+        assertThat(log.getSummary()).isEqualTo("곡 장르 지정: R&B/소울");
     }
 
     private PenaltyHistory savedHistory() {

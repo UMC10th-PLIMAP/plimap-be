@@ -59,6 +59,11 @@ public class Track extends BaseEntity {
     @Column(name = "itunes_genre", length = 100)
     private String itunesGenre;
 
+    // 곡 단위 지정 장르(genre.id). 매핑 표보다 우선한다(ADM-07 정책 2).
+    // TrackRepository.updateGenreOverride로만 바꾼다. updatable = false로 핀 등록 중 엔티티 저장이 관리자 지정을 되돌리지 않게 한다.
+    @Column(name = "genre_override_id", updatable = false)
+    private Long genreOverrideId;
+
     @Builder
     private Track(
             String provider,

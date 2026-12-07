@@ -10,11 +10,13 @@ import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.report.dto.ReceivedReportSummary;
 import com.example.plimap.domain.report.enums.ReportCategory;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -417,5 +419,45 @@ public class AdminResponse {
                     withdrawn ? null : member.getSuspendedUntil()
             );
         }
+    }
+
+    // 장르 매핑(ADM-07). genres는 선택지, mappings는 정한 매핑(genre가 null이면 '매핑 안 함'),
+    // unmappedGenres는 곡에는 있지만 아직 정하지 않은 iTunes 장르다. 두 목록 모두 곡 수 많은 순이다.
+    public record GenreMappings(
+            List<GenreOption> genres,
+            List<GenreMappingItem> mappings,
+            List<UnmappedGenre> unmappedGenres
+    ) {
+    }
+
+    public record GenreMappingItem(
+            @Schema(description = "iTunes 장르명", example = "R&B/Soul") String itunesGenre,
+            @Schema(description = "매핑한 플리맵 장르. null이면 '매핑 안 함'", nullable = true) GenreOption genre,
+            @Schema(description = "이 iTunes 장르의 곡 수") long trackCount
+    ) {
+    }
+
+    public record UnmappedGenre(
+            @Schema(description = "iTunes 장르명", example = "Children's Music") String itunesGenre,
+            @Schema(description = "이 iTunes 장르의 곡 수") long trackCount
+    ) {
+    }
+
+    // 곡 상세(ADM-07). 최종 장르는 곡 단위 지정 → 매핑 표 → 없음 순으로 정한다.
+    public record TrackDetail(
+            Long trackId,
+            String title,
+            String artist,
+            @Schema(nullable = true) String albumTitle,
+            @Schema(nullable = true) String albumImageUrl,
+            @Schema(description = "YouTube 영상 ID") String youtubeVideoId,
+            @Schema(description = "iTunes 곡 ID. 이 값을 저장하기 전에 만든 곡은 다음 핀 등록 전까지 null", nullable = true)
+            Long itunesTrackId,
+            @Schema(description = "iTunes 장르명", nullable = true) String itunesGenre,
+            @Schema(description = "매핑 표로 정해진 장르", nullable = true) GenreOption mappedGenre,
+            @Schema(description = "곡 단위로 지정한 장르", nullable = true) GenreOption genreOverride,
+            @Schema(description = "최종 장르. 없으면 장르 집계에서 빠진다", nullable = true) GenreOption resolvedGenre,
+            @Schema(description = "활성 핀 수") long pinCount
+    ) {
     }
 }

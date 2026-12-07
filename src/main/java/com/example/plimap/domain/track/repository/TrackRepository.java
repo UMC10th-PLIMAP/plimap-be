@@ -22,4 +22,8 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             ON CONFLICT (provider, provider_track_id) DO NOTHING
             """, nativeQuery = true)
     int insertIfAbsent(@Param("track") Track track);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Track t set t.genreOverrideId = :genreId where t.id = :trackId")
+    int updateGenreOverride(@Param("trackId") Long trackId, @Param("genreId") Long genreId);
 }

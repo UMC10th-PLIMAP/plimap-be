@@ -2,6 +2,7 @@ package com.example.plimap.domain.member.service.query;
 
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
@@ -70,4 +71,7 @@ public interface MemberQueryService {
 
     // [from, to) 기간의 사유별 탈퇴 수(내부 계정 제외)
     long countWithdrawals(WithdrawnBanReason reason, Instant from, Instant to);
+
+    // 선택 가능한 플리맵 장르(활성, 표시 순서)
+    List<GenreOption> findActiveGenres();
 }

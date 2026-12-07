@@ -4,6 +4,7 @@ import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.member.NicknameOrder;
 import com.example.plimap.domain.member.converter.MemberConverter;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
@@ -15,6 +16,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.GenreRepository;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -75,6 +77,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     private final MemberConverter memberConverter;
     private final JPAQueryFactory queryFactory;
     private final MemberWithdrawalRecordRepository memberWithdrawalRecordRepository;
+    private final GenreRepository genreRepository;
 
     @Override
     public Member getActiveMember(Long memberId) {
@@ -329,5 +332,12 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         }
 
         return genresMap;
+    }
+
+    @Override
+    public List<GenreOption> findActiveGenres() {
+        return genreRepository.findActiveOrderByDisplayOrder().stream()
+                .map(genre -> new GenreOption(genre.getId(), genre.getName()))
+                .toList();
     }
 }

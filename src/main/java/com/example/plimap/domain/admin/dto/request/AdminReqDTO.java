@@ -5,6 +5,7 @@ import com.example.plimap.domain.report.enums.ReportCategory;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -114,6 +115,26 @@ public final class AdminReqDTO {
             @Size(max = 200, message = "제외 사유는 200자 이하로 입력해주세요.")
             @Schema(description = "제외 사유(선택, 200자 이하). 관리자 활동 로그에도 남습니다.", example = "같은 곡 반복 등록")
             String reason
+    ) {
+    }
+
+    @Schema(name = "AdminGenreMappingSaveRequest")
+    public record GenreMappingSave(
+            @NotBlank(message = "iTunes 장르를 입력해주세요.")
+            @Size(max = 100, message = "iTunes 장르는 100자 이하로 입력해주세요.")
+            @Schema(description = "iTunes 장르명(primaryGenreName)", example = "R&B/Soul")
+            String itunesGenre,
+
+            @Schema(description = "매핑할 플리맵 장르 ID. null이면 '매핑 안 함'", example = "3", nullable = true)
+            Long genreId
+    ) {
+    }
+
+    @Schema(name = "AdminTrackGenreRequest")
+    public record TrackGenre(
+            @Schema(description = "곡에 지정할 플리맵 장르 ID. null이면 지정을 해제하고 매핑 표를 따른다", example = "3",
+                    nullable = true)
+            Long genreId
     ) {
     }
 }

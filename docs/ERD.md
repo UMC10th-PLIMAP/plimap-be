@@ -21,6 +21,7 @@
 |  | place_search_history | 회원별 최근 선택 장소와 위치 스냅샷 |
 |  | place_bookmark | 회원이 저장한 장소 북마크 |
 | **track** | track | 외부 음악 제공자의 곡 메타데이터 |
+|  | genre_mapping | iTunes 장르 → 플리맵 장르 매핑(ADM-07) |
 |  | place_track | 한 장소에 PIN으로 등록된 곡 묶음과 공개 PIN·하트 수 |
 |  | place_track_like | 장소별 곡에 누른 하트 |
 | **home** | weekly_track_ranking_snapshot | 기준일별 주간 곡 랭킹 스냅샷 |
@@ -115,8 +116,9 @@ InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
                  APP_BUG_OR_ERROR, OTHER
 AdminAction: PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS,
              PROFILE_PENALTY, NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE,
-             MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE
-AdminActionTargetType: PIN, MEMBER, TRACK
+             MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE,
+             GENRE_MAPPING_CHANGE, TRACK_GENRE_OVERRIDE
+AdminActionTargetType: PIN, MEMBER, TRACK, GENRE_MAPPING
 ~~~
 
 | Enum | 표현하는 상태 | 저장 방식 |
@@ -136,7 +138,7 @@ AdminActionTargetType: PIN, MEMBER, TRACK
 | `NotificationType` | 알림이 팔로우·PIN 등록·PIN 좋아요 중 어떤 이벤트로 생성됐는지 구분 | `notification.type`에 저장 |
 | `TodaySongStatus` | 오늘의 곡 게시 상태 | `today_song.status`에 저장 |
 | `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
-| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인, 주간 랭킹 제외·해제) | `admin_action_log.action`에 저장 |
+| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인, 주간 랭킹 제외·해제, 장르 매핑·곡 장르 지정) | `admin_action_log.action`에 저장 |
 | `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
 | `PenaltyTargetType` | 벌점 처리 대상이 핀인지 프로필인지 구분 | `penalty_history.target_type`에 저장 |
 | `PenaltySanction` | 벌점 처리 결과(1·3·5일 정지, 자동 탈퇴, v1 영구 제재) | `penalty_history.sanction`에 저장 |
@@ -522,10 +524,12 @@ CREATE TABLE track
     duration_ms       INTEGER,
     itunes_track_id   BIGINT,        -- 곡 관리(ADM-07)용, 이전에 만든 곡은 null
     itunes_genre      VARCHAR(100),  -- iTunes primaryGenreName
+    genre_override_id BIGINT,        -- 곡 단위 지정 장르(genre.id), 매핑 표보다 우선
     created_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_track PRIMARY KEY (id),
     CONSTRAINT uk_track_provider_id UNIQUE (provider, provider_track_id),
+    CONSTRAINT fk_track_genre_override FOREIGN KEY (genre_override_id) REFERENCES genre (id),
     CONSTRAINT chk_track_duration
         CHECK (duration_ms IS NULL OR duration_ms >= 0)
 );
@@ -539,6 +543,21 @@ CREATE INDEX idx_track_artist_ci
 -- 한 iTunes 곡이 예전에 서로 다른 영상으로 여러 곡이 됐을 수 있어 유일 제약은 두지 않는다.
 CREATE INDEX idx_track_itunes_track_id
     ON track (itunes_track_id);
+
+CREATE INDEX idx_track_itunes_genre
+    ON track (itunes_genre);
+
+-- 곡 장르 결정 우선순위: track.genre_override_id → genre_mapping → 없음(장르 집계 제외)
+-- genre_id가 null이면 '매핑 안 함'으로 정한 장르, 행이 없으면 아직 정하지 않은 장르다.
+CREATE TABLE genre_mapping
+(
+    itunes_genre VARCHAR(100) NOT NULL,
+    genre_id     BIGINT,
+    updated_by   BIGINT       NOT NULL,
+    updated_at   TIMESTAMPTZ  NOT NULL,
+    CONSTRAINT pk_genre_mapping PRIMARY KEY (itunes_genre),
+    CONSTRAINT fk_genre_mapping_genre FOREIGN KEY (genre_id) REFERENCES genre (id)
+);
 
 CREATE TABLE place_track
 (
@@ -1073,3 +1092,4 @@ CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_reco
 | 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블 추가 (ADM-01) |
 | 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |
 | 0.19.0 | 2026-12-08 | track에 iTunes 곡 ID `itunes_track_id`·장르 `itunes_genre` 컬럼 추가 (ADM-07 선행) |
+| 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |

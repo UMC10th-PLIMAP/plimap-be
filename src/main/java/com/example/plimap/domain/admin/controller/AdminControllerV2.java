@@ -180,4 +180,37 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
         adminCommandService.includeRankingTrack(authMember.getMember().getId(), trackId);
         return ApiResponse.success(AdminSuccessCode.RANKING_TRACK_INCLUDED, null);
     }
+
+    @Override
+    @GetMapping("/genre-mappings")
+    public ApiResponse<AdminResponse.GenreMappings> getGenreMappings() {
+        return ApiResponse.success(AdminSuccessCode.GENRE_MAPPINGS_FETCHED, adminQueryService.getGenreMappings());
+    }
+
+    @Override
+    @PutMapping("/genre-mappings")
+    public ApiResponse<Void> saveGenreMapping(
+            @AuthenticationPrincipal AuthMember authMember,
+            @RequestBody @Valid AdminReqDTO.GenreMappingSave request
+    ) {
+        adminCommandService.saveGenreMapping(authMember.getMember().getId(), request.itunesGenre(), request.genreId());
+        return ApiResponse.success(AdminSuccessCode.GENRE_MAPPING_SAVED, null);
+    }
+
+    @Override
+    @GetMapping("/tracks/{trackId}")
+    public ApiResponse<AdminResponse.TrackDetail> getTrackDetail(@PathVariable Long trackId) {
+        return ApiResponse.success(AdminSuccessCode.TRACK_DETAIL_FETCHED, adminQueryService.getTrackDetail(trackId));
+    }
+
+    @Override
+    @PutMapping("/tracks/{trackId}/genre")
+    public ApiResponse<Void> overrideTrackGenre(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long trackId,
+            @RequestBody AdminReqDTO.TrackGenre request
+    ) {
+        adminCommandService.overrideTrackGenre(authMember.getMember().getId(), trackId, request.genreId());
+        return ApiResponse.success(AdminSuccessCode.TRACK_GENRE_OVERRIDDEN, null);
+    }
 }

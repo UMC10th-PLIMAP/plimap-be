@@ -76,4 +76,6 @@ public interface PinQueryService {
 
     // [from, to] 기간(KST 등록일)의 일별 핀 등록 수. 등록이 없는 날은 결과에 없다.
     Map<LocalDate, Long> countRegisteredPinsByDay(LocalDate from, LocalDate to);
+
+    long countActivePinsByTrackId(Long trackId);
 }
