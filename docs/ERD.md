@@ -2,7 +2,7 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.14.0 | 2026-12-01
+> v0.22.0 | 2026-12-08
 
 ---
 
@@ -999,3 +999,4 @@ CREATE INDEX idx_admin_action_log_target_member_id ON admin_action_log (target_m
 | 0.14.0 | 2026-12-01 | 주간 곡 랭킹 스냅샷·순위 항목 테이블과 관계도, 기준일·스냅샷 내 순위 및 곡 유일성, CHECK 제약과 인덱스 반영 |
 | 0.14.1 | 2026-12-02 | 탈퇴 하드 삭제로 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼을 앱에서 더 이상 읽고 쓰지 않음. 무중단 배포 중 기존 revision이 이 컬럼을 쓰므로, 기존 revision이 트래픽·롤백 대상에서 빠진 뒤 후속 Migration으로 삭제 (정책 8) |
 | 0.15.0 | 2026-12-03 | 관리자 활동 로그 `admin_action_log` 테이블과 `AdminAction`·`AdminActionTargetType` Enum 추가 (ADM-08) |
+| 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
