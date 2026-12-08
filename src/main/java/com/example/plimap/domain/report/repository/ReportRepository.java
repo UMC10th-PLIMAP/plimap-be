@@ -15,6 +15,8 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
     long countByReportedPin_Member_IdAndReviewed(Long memberId, boolean reviewed);
 
+    long countByReportedPin_Id(Long pinId);
+
     boolean existsByReporter_IdAndReportedMember_Id(Long reporterId, Long reportedMemberId);
 
     boolean existsByReporter_IdAndReportedPin_Id(Long reporterId, Long reportedPinId);

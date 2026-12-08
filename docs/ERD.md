@@ -34,7 +34,7 @@
 | **notification** | notification | 팔로우·PIN 등록·PIN 좋아요에 대해 수신자에게 전달되는 알림(내소식) |
 | **inquiry** | inquiry | 로그인 여부와 무관하게 접수하는 1:1 문의(카테고리·제목·내용·답변받을 이메일) |
 | **admin** | admin_action_log | 관리자 처리 기록(관리자·액션·대상·결과 요약·메모·IP). 추가만 하고, 회원과 FK로 연결하지 않음 |
-|  | penalty_history | 핀·프로필 벌점 처리 이력(대상·처리 후 누적 벌점·결과·처리 관리자·메모). 회원 하드 삭제 시 함께 삭제 |
+|  | penalty_history | 핀·프로필 벌점 처리 이력(대상·처리 후 누적 벌점·결과·처리 관리자·메모·핀 벌점으로 삭제된 신고 수). 회원 하드 삭제 시 함께 삭제 |
 
 ---
 
@@ -984,6 +984,7 @@ CREATE TABLE penalty_history
     sanction    VARCHAR(20) NOT NULL,
     admin_id    BIGINT      NOT NULL,
     memo        VARCHAR(200),
+    resolved_report_count INT NOT NULL DEFAULT 0, -- 핀 벌점으로 핀과 함께 삭제된 신고 수
     created_at  TIMESTAMPTZ NOT NULL,
     CONSTRAINT fk_penalty_history_member
         FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE

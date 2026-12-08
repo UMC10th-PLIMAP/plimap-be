@@ -55,13 +55,17 @@ public class PenaltyHistory {
     @Column(name = "memo", length = 200)
     private String memo;
 
+    // 핀 벌점으로 함께 삭제된 신고 수. 회원 상세의 처리 완료 신고 수에 더한다.
+    @Column(name = "resolved_report_count", nullable = false)
+    private int resolvedReportCount;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     @Builder
     private PenaltyHistory(Long memberId, PenaltyTargetType targetType, Long targetId, int pointAfter,
-                           PenaltySanction sanction, Long adminId, String memo) {
+                           PenaltySanction sanction, Long adminId, String memo, int resolvedReportCount) {
         this.memberId = memberId;
         this.targetType = targetType;
         this.targetId = targetId;
@@ -69,10 +73,17 @@ public class PenaltyHistory {
         this.sanction = sanction;
         this.adminId = adminId;
         this.memo = memo;
+        this.resolvedReportCount = resolvedReportCount;
     }
 
     public static PenaltyHistory create(Long memberId, PenaltyTargetType targetType, Long targetId, int pointAfter,
                                         PenaltySanction sanction, Long adminId, String memo) {
+        return create(memberId, targetType, targetId, pointAfter, sanction, adminId, memo, 0);
+    }
+
+    public static PenaltyHistory create(Long memberId, PenaltyTargetType targetType, Long targetId, int pointAfter,
+                                        PenaltySanction sanction, Long adminId, String memo,
+                                        int resolvedReportCount) {
         return PenaltyHistory.builder()
                 .memberId(memberId)
                 .targetType(targetType)
@@ -81,6 +92,7 @@ public class PenaltyHistory {
                 .sanction(sanction)
                 .adminId(adminId)
                 .memo(memo)
+                .resolvedReportCount(resolvedReportCount)
                 .build();
     }
 }

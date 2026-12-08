@@ -2,6 +2,7 @@ package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
@@ -147,8 +148,17 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                 member.getPenaltyPoint(),
                 member.getSuspendedUntil(),
                 historyItems,
-                AdminResponse.ReceivedReports.from(reportQueryService.summarizeReceivedReports(memberId))
+                AdminResponse.ReceivedReports.from(reportQueryService.summarizeReceivedReports(memberId),
+                        penalizedPinReports(histories))
         );
+    }
+
+    // 핀 벌점으로 핀과 함께 삭제된 신고도 처리 완료로 센다.
+    private static long penalizedPinReports(List<PenaltyHistory> histories) {
+        return histories.stream()
+                .filter(history -> history.getTargetType() == PenaltyTargetType.PIN)
+                .mapToLong(PenaltyHistory::getResolvedReportCount)
+                .sum();
     }
 
     @Override
