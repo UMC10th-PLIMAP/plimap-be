@@ -216,9 +216,10 @@ public class AdminResponse {
     }
 
     public record ReceivedReports(ReportCount pin, ReportCount profile) {
-        public static ReceivedReports from(ReceivedReportSummary summary) {
+        // penalizedPinReports: 핀 벌점으로 핀과 함께 삭제된 신고 수(벌점 이력에 남긴 값)
+        public static ReceivedReports from(ReceivedReportSummary summary, long penalizedPinReports) {
             return new ReceivedReports(
-                    new ReportCount(summary.pinPending(), summary.pinResolved()),
+                    new ReportCount(summary.pinPending(), summary.pinResolved() + penalizedPinReports),
                     new ReportCount(summary.profilePending(), summary.profileResolved()));
         }
     }
