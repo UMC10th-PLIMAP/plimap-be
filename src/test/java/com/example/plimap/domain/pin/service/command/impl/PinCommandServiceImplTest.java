@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -224,11 +225,32 @@ class PinCommandServiceImplTest {
         ArgumentCaptor<Pin> pinCaptor = ArgumentCaptor.forClass(Pin.class);
         verify(pinRepository).saveAndFlush(pinCaptor.capture());
         assertThat(pinCaptor.getValue().getRegisteredOn()).isEqualTo(LocalDate.of(2026, 12, 2));
+        verify(pinRepository).incrementDailyCount(LocalDate.of(2026, 12, 2));
         verify(pinTagRepository).saveAll(anyList());
 
         ArgumentCaptor<PinCreatedEvent> eventCaptor = ArgumentCaptor.forClass(PinCreatedEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
         assertThat(eventCaptor.getValue().authorId()).isEqualTo(1L);
+    }
+
+    @Test
+    void 내부_계정과_관리자의_핀은_대시보드_일별_등록_수에_더하지_않는다() {
+        // given
+        ReflectionTestUtils.setField(member, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(tagQueryService.getTagsByNames(anyList())).thenReturn(new ArrayList<>(List.of(tag1, tag2)));
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+
+        // when: 내부 계정
+        ReflectionTestUtils.setField(member, "internal", true);
+        pinCommandService.createPin(member, createRequest());
+        // when: 관리자
+        ReflectionTestUtils.setField(member, "internal", false);
+        ReflectionTestUtils.setField(member, "role", MemberRole.ADMIN);
+        pinCommandService.createPin(member, createRequest());
+
+        // then
+        verify(pinRepository, never()).incrementDailyCount(any());
     }
 
     @Test
