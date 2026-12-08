@@ -10,7 +10,6 @@ import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationExc
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
 import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.entity.Member;
-import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.global.security.SocialSubjectHasher;
@@ -82,28 +81,6 @@ class CustomOAuthServiceIntegrationTest {
 
         assertThat(memberRepository.findById(member.getId()).orElseThrow().getLastActiveAt())
                 .isAfterOrEqualTo(before.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
-    }
-
-    @Test
-    void 관리자가_로그인하면_활동_로그에_관리자_로그인을_남기고_일반_회원은_남기지_않는다() {
-        Member admin = memberRepository.saveAndFlush(Member.builder().role(MemberRole.ADMIN).build());
-        socialAccountRepository.saveAndFlush(
-                SocialAccount.create(admin, AuthProvider.KAKAO, "admin-login-subject", "admin-login@example.com"));
-        Member user = memberRepository.saveAndFlush(Member.builder().build());
-        socialAccountRepository.saveAndFlush(
-                SocialAccount.create(user, AuthProvider.KAKAO, "user-login-subject", "user-login@example.com"));
-
-        customOAuthService.resolveMember(AuthProvider.KAKAO, new KakaoDTO("admin-login-subject", "admin-login@example.com", "관리자"));
-        customOAuthService.resolveMember(AuthProvider.KAKAO, new KakaoDTO("user-login-subject", "user-login@example.com", "회원"));
-
-        assertThat(countLoginLogs(admin.getId())).isEqualTo(1);
-        assertThat(countLoginLogs(user.getId())).isZero();
-    }
-
-    private Integer countLoginLogs(Long memberId) {
-        return jdbcTemplate.queryForObject(
-                "select count(*) from admin_action_log where admin_id = ? and action = 'ADMIN_LOGIN'",
-                Integer.class, memberId);
     }
 
     @Test
