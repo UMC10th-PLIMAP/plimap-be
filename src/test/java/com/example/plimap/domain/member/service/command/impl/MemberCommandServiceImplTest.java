@@ -900,6 +900,23 @@ class MemberCommandServiceImplTest {
         verify(eventPublisher, never()).publishEvent(any());
     }
 
+    @Test
+    void 내부_계정_변경_대상이_없거나_탈퇴했으면_예외가_발생한다() {
+        when(memberRepository.updateInternal(MEMBER_ID, true)).thenReturn(0);
+
+        assertThatThrownBy(() -> memberCommandService.changeInternal(MEMBER_ID, true))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @Test
+    void 최근_접속_기록은_회원_엔티티를_읽지_않고_해당_컬럼만_갱신한다() {
+        memberCommandService.recordActivity(MEMBER_ID);
+
+        verify(memberRepository).updateLastActiveAt(eq(MEMBER_ID), any(Instant.class));
+        verify(memberRepository, never()).findById(any());
+    }
+
     private Member memberWithImage(String objectKey) {
         return Member.builder().nickname("회원").status(MemberStatus.ACTIVE).profileImageObjectKey(objectKey).build();
     }

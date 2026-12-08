@@ -10,7 +10,10 @@ import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
+import com.example.plimap.domain.member.exception.MemberErrorCode;
+import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
@@ -165,6 +168,27 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         Member updated = memberQueryService.getMemberById(memberId);
         String email = authQueryService.findEmailByMemberId(memberId).orElse(null);
         return AdminResponse.MemberDetail.from(updated, email);
+    }
+
+    @Override
+    public AdminResponse.MemberInternal changeMemberInternal(Long adminId, Long memberId, boolean internal) {
+        memberCommandService.changeInternal(memberId, internal);
+        recordAction(adminId, AdminAction.MEMBER_INTERNAL_CHANGE, AdminActionTargetType.MEMBER, memberId, memberId,
+                internal ? "내부 계정 지정" : "내부 계정 해제");
+        return new AdminResponse.MemberInternal(memberId, internal);
+    }
+
+    @Override
+    public AdminResponse.MemberEmail viewMemberEmail(Long adminId, Long memberId) {
+        Member member = memberQueryService.getMemberById(memberId);
+        if (member.getDeletedAt() != null || member.getStatus() == MemberStatus.WITHDRAWN) {
+            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
+        String email = authQueryService.findEmailByMemberId(memberId).orElse(null);
+        // 원문은 로그에 남기지 않는다(ADM-08 정책 3).
+        recordAction(adminId, AdminAction.MEMBER_EMAIL_VIEW, AdminActionTargetType.MEMBER, memberId, memberId,
+                "이메일 원문 열람");
+        return new AdminResponse.MemberEmail(email);
     }
 
     private void dismissPinReports(Long adminId, Long pinId, String memo) {

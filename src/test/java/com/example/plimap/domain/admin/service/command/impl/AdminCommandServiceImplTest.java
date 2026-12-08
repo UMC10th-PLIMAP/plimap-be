@@ -11,6 +11,8 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
+import com.example.plimap.domain.member.exception.MemberErrorCode;
+import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
@@ -331,6 +333,56 @@ class AdminCommandServiceImplTest {
         verify(reportCommandService).markMemberReportsReviewed(MEMBER_ID);
         verify(memberCommandService, never()).penalizeProfile(any(), any());
         assertThat(savedLog().getAction()).isEqualTo(AdminAction.PROFILE_REPORT_DISMISS);
+    }
+
+    @Test
+    void 내부_계정을_지정하면_회원에_반영하고_활동_로그를_남긴다() {
+        AdminResponse.MemberInternal result = adminCommandService.changeMemberInternal(ADMIN_ID, MEMBER_ID, true);
+
+        verify(memberCommandService).changeInternal(MEMBER_ID, true);
+        assertThat(result.isInternal()).isTrue();
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.MEMBER_INTERNAL_CHANGE);
+        assertThat(log.getTargetMemberId()).isEqualTo(MEMBER_ID);
+        assertThat(log.getSummary()).isEqualTo("내부 계정 지정");
+    }
+
+    @Test
+    void 이메일_원문을_조회하면_열람을_기록하고_원문은_로그에_남기지_않는다() {
+        Member member = Member.builder().nickname("회원").build();
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(member);
+        when(authQueryService.findEmailByMemberId(MEMBER_ID)).thenReturn(Optional.of("hyerim@gmail.com"));
+
+        AdminResponse.MemberEmail result = adminCommandService.viewMemberEmail(ADMIN_ID, MEMBER_ID);
+
+        assertThat(result.email()).isEqualTo("hyerim@gmail.com");
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.MEMBER_EMAIL_VIEW);
+        assertThat(log.getTargetMemberId()).isEqualTo(MEMBER_ID);
+        assertThat(log.getSummary()).doesNotContain("hyerim");
+    }
+
+    @Test
+    void 이전_정책으로_탈퇴한_회원의_이메일은_조회할_수_없다() {
+        Member member = Member.builder().nickname("탈퇴회원").status(MemberStatus.WITHDRAWN).build();
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(member);
+
+        assertThatThrownBy(() -> adminCommandService.viewMemberEmail(ADMIN_ID, MEMBER_ID))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+        verifyNoInteractions(authQueryService, adminActionLogRepository);
+    }
+
+    @Test
+    void 삭제된_회원의_이메일은_조회할_수_없다() {
+        Member member = Member.builder().nickname("삭제회원").build();
+        member.delete();
+        when(memberQueryService.getMemberById(MEMBER_ID)).thenReturn(member);
+
+        assertThatThrownBy(() -> adminCommandService.viewMemberEmail(ADMIN_ID, MEMBER_ID))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+        verifyNoInteractions(authQueryService, adminActionLogRepository);
     }
 
     private AdminActionLog savedLog() {

@@ -1,5 +1,6 @@
 package com.example.plimap.domain.member.repository.query.impl;
 
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.CursorInfo;
 import com.example.plimap.domain.member.dto.MemberSearchCursorInfo;
@@ -180,6 +181,37 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
     }
 
     @Override
+    public Page<Member> searchMembersForAdmin(String query, MemberStatus status, AuthProvider provider,
+                                              boolean includeInternal, Pageable pageable) {
+        QMember target = QMember.member;
+        // 탈퇴는 하드 삭제라 조회 대상이 아니다. 이전 정책으로 남은 WITHDRAWN·소프트 삭제 회원도 뺀다(ADM-05 정책 1).
+        BooleanExpression condition = target.deletedAt.isNull()
+                .and(target.status.ne(MemberStatus.WITHDRAWN))
+                .and(status != null ? target.status.eq(status) : null)
+                .and(includeInternal ? null : target.internal.isFalse())
+                .and(providerCondition(target, provider))
+                .and(searchQueryCondition(target, query));
+
+        List<Member> content = queryFactory
+                .selectFrom(target)
+                .where(condition)
+                .orderBy(target.createdAt.desc(), target.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        long total = Optional.ofNullable(
+                queryFactory
+                        .select(target.count())
+                        .from(target)
+                        .where(condition)
+                        .fetchOne()
+        ).orElse(0L);
+
+        return new PageImpl<>(content, pageable, total);
+    }
+
+    @Override
     public Page<Member> findReportedMembers(PinReportFilter filter, Pageable pageable) {
         QMember target = QMember.member;
         // 관리자가 검토해야 하므로 신고 누적으로 숨겨진 프로필도 그대로 보여 준다(노출 규칙 미적용).
@@ -328,6 +360,18 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                 )
                 .limit(8)
                 .fetch();
+    }
+
+    private BooleanExpression providerCondition(QMember target, AuthProvider provider) {
+        if (provider == null) {
+            return null;
+        }
+        QSocialAccount socialAccount = QSocialAccount.socialAccount;
+        return JPAExpressions
+                .selectOne()
+                .from(socialAccount)
+                .where(socialAccount.member.id.eq(target.id), socialAccount.provider.eq(provider))
+                .exists();
     }
 
     private BooleanExpression searchQueryCondition(QMember target, String query) {

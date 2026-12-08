@@ -4,6 +4,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
 import com.example.plimap.domain.auth.service.command.impl.OAuthSuccessHandler;
@@ -225,6 +227,104 @@ class AdminControllerV2Test {
                 .andExpect(jsonPath("$.code").value("ADMIN_PROFILE_REPORT_PROCESSED_SUCCESS"))
                 .andExpect(jsonPath("$.result").doesNotExist());
         verify(adminCommandService).processProfileReport(MEMBER_ID, 2L, false, null, null, null);
+    }
+
+    @Test
+    void 회원_목록은_필터를_서비스에_넘기고_마스킹된_이메일을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        AdminResponse.MemberListItem item = new AdminResponse.MemberListItem(
+                2L, "회원", "hy***@gmail.com", AuthProvider.GOOGLE, MemberStatus.SUSPENDED, 1,
+                Instant.parse("2026-12-10T00:00:00Z"), Instant.parse("2026-11-01T00:00:00Z"), true);
+        when(adminQueryService.searchMembers("hy", MemberStatus.SUSPENDED, AuthProvider.GOOGLE, true, 1, 20))
+                .thenReturn(new AdminResponse.MemberListPage(List.of(item), 1, 1, 20));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members")
+                        .param("query", "hy")
+                        .param("status", "SUSPENDED")
+                        .param("provider", "GOOGLE")
+                        .param("includeInternal", "true")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBERS_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.items[0].maskedEmail").value("hy***@gmail.com"))
+                .andExpect(jsonPath("$.result.items[0].provider").value("GOOGLE"))
+                .andExpect(jsonPath("$.result.items[0].isInternal").value(true));
+    }
+
+    @Test
+    void 회원_목록_필터를_생략하면_내부_계정_제외와_20개가_기본이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.searchMembers(null, null, null, false, 1, 20))
+                .thenReturn(new AdminResponse.MemberListPage(List.of(), 0, 1, 20));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.total").value(0));
+        verify(adminQueryService).searchMembers(null, null, null, false, 1, 20);
+    }
+
+    @Test
+    void 내부_계정_변경_요청에_isInternal이_없으면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(patch("/api/v2/admin/members/2/internal")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 내부_계정을_지정하면_변경_결과를_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminCommandService.changeMemberInternal(MEMBER_ID, 2L, true))
+                .thenReturn(new AdminResponse.MemberInternal(2L, true));
+
+        // when & then
+        mockMvc.perform(patch("/api/v2/admin/members/2/internal")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isInternal\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_INTERNAL_CHANGED_SUCCESS"))
+                .andExpect(jsonPath("$.result.memberId").value(2))
+                .andExpect(jsonPath("$.result.isInternal").value(true));
+    }
+
+    @Test
+    void 이메일_원문_조회는_요청한_관리자_ID로_서비스를_호출한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminCommandService.viewMemberEmail(MEMBER_ID, 2L))
+                .thenReturn(new AdminResponse.MemberEmail("hyerim@gmail.com"));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members/2/email")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_EMAIL_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.email").value("hyerim@gmail.com"));
+    }
+
+    @Test
+    void 일반_회원은_회원_목록을_조회할_수_없다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.USER);
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(adminQueryService);
     }
 
     private void mockLoginAs(MemberRole role) {

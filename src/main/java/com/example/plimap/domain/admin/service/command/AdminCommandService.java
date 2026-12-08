@@ -23,4 +23,9 @@ public interface AdminCommandService {
                                                            ReportCategory category, String detail, String memo);
 
     AdminResponse.MemberDetail regenerateMemberNickname(Long adminId, Long memberId);
+
+    AdminResponse.MemberInternal changeMemberInternal(Long adminId, Long memberId, boolean internal);
+
+    // 이메일 원문을 돌려주고 열람을 활동 로그에 남긴다(ADM-05 정책 2).
+    AdminResponse.MemberEmail viewMemberEmail(Long adminId, Long memberId);
 }

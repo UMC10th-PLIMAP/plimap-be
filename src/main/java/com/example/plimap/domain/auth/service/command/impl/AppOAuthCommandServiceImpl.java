@@ -19,6 +19,7 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.global.external.kakao.KakaoClientException;
 import com.example.plimap.global.external.kakao.KakaoClientTimeoutException;
 import com.example.plimap.global.external.kakao.KakaoUserApiClient;
@@ -28,10 +29,12 @@ import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.RefreshTokenService;
 import io.jsonwebtoken.Claims;
 import java.util.Set;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
+@Slf4j
 public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
 
     static final String GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
@@ -49,6 +52,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
     private final AppLoginNonceService appLoginNonceService;
     private final MemberRepository memberRepository;
     private final SocialAccountCommandService socialAccountCommandService;
+    private final MemberCommandService memberCommandService;
     private final String googleAppClientId;
     private final String appleAppClientId;
 
@@ -61,6 +65,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
             AppLoginNonceService appLoginNonceService,
             MemberRepository memberRepository,
             SocialAccountCommandService socialAccountCommandService,
+            MemberCommandService memberCommandService,
             @Value("${app-oauth.google.client-id}") String googleAppClientId,
             @Value("${app-oauth.apple.client-id}") String appleAppClientId
     ) {
@@ -72,6 +77,7 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         this.appLoginNonceService = appLoginNonceService;
         this.memberRepository = memberRepository;
         this.socialAccountCommandService = socialAccountCommandService;
+        this.memberCommandService = memberCommandService;
         this.googleAppClientId = googleAppClientId;
         this.appleAppClientId = appleAppClientId;
     }
@@ -132,6 +138,12 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         );
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
+        }
+        // 토큰 회전은 이미 끝났으므로 접속 기록이 실패해도 새 토큰을 돌려준다(실패하면 재시도해도 이전 토큰이 거절된다).
+        try {
+            memberCommandService.recordActivity(memberId);
+        } catch (RuntimeException e) {
+            log.warn("최근 접속 시각 기록 실패: memberId={}", memberId, e);
         }
 
         return new AuthResponse.AppTokenReissue(newAccessToken, newRefreshToken);

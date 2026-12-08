@@ -1,5 +1,7 @@
 package com.example.plimap.domain.admin.dto.response;
 
+import com.example.plimap.domain.auth.dto.SocialAccountSummary;
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.member.entity.Member;
@@ -107,6 +109,62 @@ public class AdminResponse {
             int page,
             int pageSize
     ) {
+    }
+
+    // v2 회원 목록 행(ADM-05). 이메일은 마스킹해서만 내려 준다.
+    public record MemberListItem(
+            Long id,
+            String nickname,
+            String maskedEmail,
+            AuthProvider provider,
+            MemberStatus status,
+            int penaltyPoint,
+            Instant suspendedUntil,
+            Instant createdAt,
+            boolean isInternal
+    ) {
+        // 소셜 계정이 없으면(account == null) 이메일·가입 경로는 null이다.
+        public static MemberListItem of(Member member, SocialAccountSummary account) {
+            return new MemberListItem(
+                    member.getId(),
+                    member.getNickname(),
+                    account == null ? null : maskEmail(account.email()),
+                    account == null ? null : account.provider(),
+                    member.getStatus(),
+                    member.getPenaltyPoint(),
+                    member.getSuspendedUntil(),
+                    member.getCreatedAt(),
+                    member.isInternal()
+            );
+        }
+    }
+
+    public record MemberListPage(
+            List<MemberListItem> items,
+            long total,
+            int page,
+            int pageSize
+    ) {
+    }
+
+    public record MemberInternal(Long memberId, boolean isInternal) {
+    }
+
+    public record MemberEmail(String email) {
+    }
+
+    // 아이디 앞 두 글자만 남긴다. 아이디가 두 글자 이하면 첫 글자만 남긴다.
+    // 예: hyerim@gmail.com → hy***@gmail.com, ab@b.com → a***@b.com
+    static String maskEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        int at = email.indexOf('@');
+        if (at < 0) {
+            return "***";
+        }
+        int visible = at > 2 ? 2 : Math.min(1, at);
+        return email.substring(0, visible) + "***" + email.substring(at);
     }
 
     public record MemberDetail(
