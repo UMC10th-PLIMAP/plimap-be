@@ -2,8 +2,9 @@
 -- 등록할 때 날짜별로 1씩 더해 따로 남긴다. 내부 계정·관리자의 핀은 더하지 않는다.
 CREATE TABLE pin_daily_count
 (
-    registered_on DATE PRIMARY KEY,
-    pin_count     INT NOT NULL,
+    registered_on DATE NOT NULL,
+    pin_count     INT  NOT NULL,
+    CONSTRAINT pk_pin_daily_count PRIMARY KEY (registered_on),
     CONSTRAINT chk_pin_daily_count_pin_count CHECK (pin_count >= 0)
 );
 
