@@ -18,4 +18,7 @@ public interface ReportQueryService {
 
     // 회원 본인(프로필)과 회원이 쓴 핀이 받은 신고 수
     ReceivedReportSummary summarizeReceivedReports(Long memberId);
+
+    // 핀 벌점으로 핀과 함께 삭제될 신고 수(ADM-05 처리 완료 집계)
+    long countPinReports(Long pinId);
 }

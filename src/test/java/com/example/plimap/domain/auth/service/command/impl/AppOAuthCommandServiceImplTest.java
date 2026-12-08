@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,11 +18,13 @@ import com.example.plimap.domain.auth.dto.request.AuthReqDTO;
 import com.example.plimap.domain.auth.dto.response.AuthResponse;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.auth.event.AdminLoggedInEvent;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.auth.exception.AuthException;
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
 import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -40,6 +43,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 
 class AppOAuthCommandServiceImplTest {
 
@@ -52,11 +57,12 @@ class AppOAuthCommandServiceImplTest {
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final SocialAccountCommandService socialAccountCommandService = mock(SocialAccountCommandService.class);
     private final MemberCommandService memberCommandService = mock(MemberCommandService.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
     private final AppOAuthCommandServiceImpl service = new AppOAuthCommandServiceImpl(
             customOAuthService, kakaoUserApiClient, idTokenVerifier, jwtUtil, refreshTokenService,
             appLoginNonceService, memberRepository, socialAccountCommandService, memberCommandService,
-            "google-app-client-id", "apple-app-client-id"
+            eventPublisher, "google-app-client-id", "apple-app-client-id"
     );
 
     @Test
@@ -92,6 +98,29 @@ class AppOAuthCommandServiceImplTest {
         assertThat(dtoCaptor.getValue().getProviderSubject()).isEqualTo("12345");
         assertThat(dtoCaptor.getValue().getEmail()).isEqualTo("user@kakao.com");
         verify(refreshTokenService).save(1L, "jti-1", Duration.ofDays(14));
+    }
+
+    @Test
+    void 앱_관리자_로그인은_갱신_토큰을_저장한_뒤에_기록한다() {
+        // given
+        when(kakaoUserApiClient.getUserInfo("kakao-access-token")).thenReturn(new KakaoUserInfoResponse(
+                12345L, new KakaoUserInfoResponse.KakaoAccount("admin@kakao.com", true,
+                        new KakaoUserInfoResponse.KakaoAccount.Profile("관리자"))));
+        Member admin = mock(Member.class);
+        when(admin.getId()).thenReturn(1L);
+        when(admin.getRole()).thenReturn(MemberRole.ADMIN);
+        when(customOAuthService.resolveMember(eq(AuthProvider.KAKAO), any())).thenReturn(admin);
+        when(jwtUtil.createRefreshToken(any())).thenReturn("refresh-token");
+        when(jwtUtil.getJti("refresh-token")).thenReturn("jti-1");
+        when(jwtUtil.getRefreshTokenExpiry()).thenReturn(Duration.ofDays(14));
+
+        // when
+        service.login(new AuthReqDTO.AppLogin(AuthProvider.KAKAO, "kakao-access-token", null));
+
+        // then
+        InOrder inOrder = inOrder(refreshTokenService, eventPublisher);
+        inOrder.verify(refreshTokenService).save(1L, "jti-1", Duration.ofDays(14));
+        inOrder.verify(eventPublisher).publishEvent(new AdminLoggedInEvent(1L));
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.example.plimap.domain.admin.entity.PenaltyHistory;
 import com.example.plimap.domain.admin.enums.PenaltySanction;
 import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
+import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -40,6 +41,9 @@ class AdminMemberDetailIntegrationTest {
 
     @Autowired
     private AdminQueryService adminQueryService;
+
+    @Autowired
+    private AdminCommandService adminCommandService;
 
     @Autowired
     private PenaltyHistoryRepository penaltyHistoryRepository;
@@ -102,6 +106,49 @@ class AdminMemberDetailIntegrationTest {
 
         // then
         assertThat(penaltyHistoryRepository.findByMemberIdOrderByCreatedAtDescIdDesc(member.getId())).isEmpty();
+    }
+
+    @Test
+    void 핀_벌점으로_함께_삭제된_신고도_처리_완료로_센다() {
+        // given: 처리 전 핀 신고 2건
+        Member admin = saveMember();
+        Member member = saveMember();
+        Pin pin = savePin(member);
+        saveReport(Report.createPinReport(saveMember(), pin, ReportCategory.OTHER, "사유"), false);
+        saveReport(Report.createPinReport(saveMember(), pin, ReportCategory.OTHER, "사유"), false);
+        entityManager.flush();
+        assertThat(adminQueryService.getMemberDetailV2(member.getId()).reportSummary().pin())
+                .isEqualTo(new AdminResponse.ReportCount(2, 0));
+
+        // when: 실제 벌점 처리 경로(핀과 그 신고가 삭제된다)
+        adminCommandService.processPinReport(admin.getId(), pin.getId(), true, ReportCategory.OTHER, "사유", null);
+        entityManager.flush();
+        entityManager.clear();
+
+        // then
+        assertThat(adminQueryService.getMemberDetailV2(member.getId()).reportSummary().pin())
+                .isEqualTo(new AdminResponse.ReportCount(0, 2));
+    }
+
+    @Test
+    void 닉네임이_없는_관리자가_남긴_벌점_이력도_조회한다() {
+        // given: 온보딩 전이라 닉네임이 없는 관리자
+        Member member = saveMember();
+        Member adminWithoutNickname = Member.builder().build();
+        entityManager.persist(adminWithoutNickname);
+        penaltyHistoryRepository.save(PenaltyHistory.create(member.getId(), PenaltyTargetType.PROFILE, member.getId(),
+                1, PenaltySanction.SUSPEND_1D, adminWithoutNickname.getId(), null));
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        AdminResponse.MemberDetailV2 result = adminQueryService.getMemberDetailV2(member.getId());
+
+        // then
+        assertThat(result.penaltyHistory()).singleElement().satisfies(item -> {
+            assertThat(item.adminId()).isEqualTo(adminWithoutNickname.getId());
+            assertThat(item.adminNickname()).isNull();
+        });
     }
 
     private void saveReport(Report report, boolean reviewed) {
