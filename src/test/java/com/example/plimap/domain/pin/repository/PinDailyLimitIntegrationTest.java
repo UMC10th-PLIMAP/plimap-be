@@ -1,7 +1,6 @@
 package com.example.plimap.domain.pin.repository;
 
 import com.example.plimap.domain.member.entity.Member;
-import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.track.entity.PlaceTrack;
@@ -81,28 +80,22 @@ class PinDailyLimitIntegrationTest {
     }
 
     @Test
-    void 대시보드_일별_등록_수는_삭제된_핀을_세고_내부_관리자_핀은_뺀다() {
+    void 대시보드_일별_등록_수는_핀_행과_별도로_더해_두어_핀이_하드_삭제돼도_줄지_않는다() {
         // given: 다른 데이터와 겹치지 않게 먼 과거 날짜를 쓴다
         LocalDate day = LocalDate.of(2001, 1, 1);
-        Pin deleted = savePin(saveMember(), day);
-        deleted.delete();
-        savePin(saveMember(), day.plusDays(1));
-        // is_internal은 updatable = false라 저장 전에 값을 넣는다
-        Member internal = Member.builder().nickname("내부" + (seq++)).build();
-        ReflectionTestUtils.setField(internal, "internal", true);
-        entityManager.persist(internal);
-        savePin(internal, day);
-        Member admin = Member.builder().nickname("관리자" + (seq++)).role(MemberRole.ADMIN).build();
-        entityManager.persist(admin);
-        savePin(admin, day);
-        entityManager.flush();
+        Member member = saveMember();
+        savePin(member, day);
+        pinRepository.incrementDailyCount(day);
+        pinRepository.incrementDailyCount(day);
+        pinRepository.incrementDailyCount(day.plusDays(1));
 
-        // when
+        // when: 회원 탈퇴로 그 핀이 하드 삭제된다
+        pinRepository.deleteByMemberId(member.getId());
         List<Object[]> rows = pinRepository.countRegisteredByDay(day, day.plusDays(1));
 
         // then
-        assertThat(rows).extracting(row -> row[0], row -> row[1])
-                .containsExactlyInAnyOrder(tuple(day, 1L), tuple(day.plusDays(1), 1L));
+        assertThat(rows).extracting(row -> row[0].toString(), row -> ((Number) row[1]).longValue())
+                .containsExactlyInAnyOrder(tuple("2001-01-01", 2L), tuple("2001-01-02", 1L));
     }
 
     private Member saveMember() {

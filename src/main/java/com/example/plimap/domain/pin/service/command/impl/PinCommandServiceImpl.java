@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.pin.converter.PinConverter;
 import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
@@ -91,6 +92,10 @@ public class PinCommandServiceImpl implements PinCommandService {
                 throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED, e);
             }
             throw e;
+        }
+        // 대시보드 일별 등록 수(ADM-01). 내부 계정·관리자의 핀은 통계에서 뺀다.
+        if (!currentMember.isInternal() && currentMember.getRole() != MemberRole.ADMIN) {
+            pinRepository.incrementDailyCount(today);
         }
 
         // 핀 태그 등록
