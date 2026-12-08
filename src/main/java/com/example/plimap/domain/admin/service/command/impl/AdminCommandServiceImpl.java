@@ -91,10 +91,11 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         Long ownerId = pin.getMember().getId();
         // processPinReport와 같이 회원 잠금을 핀 잠금보다 먼저 얻어 v1·v2 동시 처리의 교착을 막는다.
         boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
-        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
+        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시 대신 신고 수를 이력에 남긴다.
+        int resolvedReports = (int) reportQueryService.countPinReports(pinId);
         pinCommandService.penalizePin(pinId);
         recordPenalty(adminId, memberQueryService.getMemberById(ownerId), PenaltyTargetType.PIN, pinId,
-                PenaltySanction.bySanction(period, withdrawn), null);
+                PenaltySanction.bySanction(period, withdrawn), null, resolvedReports);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         // 핀 신고 기록은 핀 삭제와 함께 지워지므로 제재 근거인 사유 카테고리를 요약에 함께 남긴다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,
@@ -113,7 +114,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
         boolean withdrawn = memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail);
         recordPenalty(adminId, memberQueryService.getMemberById(memberId), PenaltyTargetType.PROFILE, memberId,
-                PenaltySanction.bySanction(period, withdrawn), null);
+                PenaltySanction.bySanction(period, withdrawn), null, 0);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
                 sanctionSummary(period, withdrawn) + " · 사유 " + categoryLabel(reasonCategory) + " · 닉네임 변경");
         if (withdrawn) {
@@ -133,13 +134,14 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         // 잠금 순서가 같아 교착되지 않는다.
         boolean withdrawn = memberCommandService.applyPenalty(authorId, category, detail);
         // 핀을 잠가 삭제하므로 같은 핀에 동시에 벌점을 부여하면 나중 요청은 404가 되고 벌점도 함께 롤백된다.
-        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5).
+        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 집계를 위해 신고 수를 이력에 남긴다.
+        int resolvedReports = (int) reportQueryService.countPinReports(pinId);
         pinCommandService.penalizePin(pinId);
 
         Member author = memberQueryService.getMemberById(authorId);
         AdminResponse.PinReportResult result = AdminResponse.PinReportResult.of(author, withdrawn);
         recordPenalty(adminId, author, PenaltyTargetType.PIN, pinId,
-                PenaltySanction.byPenalty(author.getLastPenaltyPeriod(), withdrawn), memo);
+                PenaltySanction.byPenalty(author.getLastPenaltyPeriod(), withdrawn), memo, resolvedReports);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, authorId,
                 penaltySummary(author, withdrawn) + " · 사유 " + categoryLabel(category), memo);
@@ -165,7 +167,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         Member member = memberQueryService.getMemberById(memberId);
         AdminResponse.ProfileReportResult result = AdminResponse.ProfileReportResult.of(member, withdrawn);
         recordPenalty(adminId, member, PenaltyTargetType.PROFILE, memberId,
-                PenaltySanction.byPenalty(member.getLastPenaltyPeriod(), withdrawn), memo);
+                PenaltySanction.byPenalty(member.getLastPenaltyPeriod(), withdrawn), memo, 0);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
                 penaltySummary(member, withdrawn) + " · 사유 " + categoryLabel(category) + " · 프로필 초기화", memo);
         if (withdrawn) {
@@ -245,9 +247,9 @@ public class AdminCommandServiceImpl implements AdminCommandService {
 
     // 처리 후 누적 벌점을 함께 남긴다. 자동 탈퇴하면 회원 하드 삭제와 함께 DB에서 지워진다(정책 2-2).
     private void recordPenalty(Long adminId, Member member, PenaltyTargetType targetType, Long targetId,
-                               PenaltySanction sanction, String memo) {
-        penaltyHistoryRepository.save(PenaltyHistory.create(
-                member.getId(), targetType, targetId, member.getPenaltyPoint(), sanction, adminId, memo));
+                               PenaltySanction sanction, String memo, int resolvedReportCount) {
+        penaltyHistoryRepository.save(PenaltyHistory.create(member.getId(), targetType, targetId,
+                member.getPenaltyPoint(), sanction, adminId, memo, resolvedReportCount));
     }
 
     private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,

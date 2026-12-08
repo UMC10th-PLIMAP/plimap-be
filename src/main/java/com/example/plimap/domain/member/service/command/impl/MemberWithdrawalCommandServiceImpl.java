@@ -5,6 +5,7 @@ import com.example.plimap.domain.auth.service.command.SocialAccountCommandServic
 import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberWithdrawalRecord;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
@@ -79,10 +80,10 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
         hardDelete(member);
     }
 
-    // 대시보드 탈퇴 통계(ADM-01). 내부 계정은 통계에서 빼므로(정책 1) 남기지 않는다.
+    // 대시보드 탈퇴 통계(ADM-01). 내부 계정·관리자는 통계에서 빼므로(정책 1) 남기지 않는다.
     // 이전 정책 탈퇴자 정리(purgeLegacyWithdrawn)는 이미 지난 탈퇴라 남기지 않는다.
     private void recordWithdrawal(Member member, WithdrawnBanReason reason) {
-        if (!member.isInternal()) {
+        if (!member.isInternal() && member.getRole() != MemberRole.ADMIN) {
             memberWithdrawalRecordRepository.save(MemberWithdrawalRecord.create(reason, Instant.now()));
         }
     }

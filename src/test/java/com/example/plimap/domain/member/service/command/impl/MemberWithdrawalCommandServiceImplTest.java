@@ -7,6 +7,7 @@ import com.example.plimap.domain.auth.service.command.SocialAccountCommandServic
 import com.example.plimap.domain.auth.service.command.WithdrawnBanCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberWithdrawalRecord;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
@@ -139,6 +140,18 @@ class MemberWithdrawalCommandServiceImplTest {
         ArgumentCaptor<MemberWithdrawalRecord> record = ArgumentCaptor.forClass(MemberWithdrawalRecord.class);
         verify(memberWithdrawalRecordRepository).save(record.capture());
         assertThat(record.getValue().getReason()).isEqualTo(WithdrawnBanReason.PENALTY);
+    }
+
+    @Test
+    void 관리자의_탈퇴는_탈퇴_통계에_남기지_않는다() {
+        Member admin = member(null);
+        ReflectionTestUtils.setField(admin, "role", MemberRole.ADMIN);
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(admin));
+
+        withdrawalService.withdrawByPenalty(MEMBER_ID);
+
+        verify(memberRepository).hardDeleteById(MEMBER_ID);
+        verifyNoInteractions(memberWithdrawalRecordRepository);
     }
 
     @Test

@@ -1,8 +1,10 @@
 package com.example.plimap.domain.auth.service.command.impl;
 
 import com.example.plimap.domain.auth.entity.OAuthMember;
+import com.example.plimap.domain.auth.event.AdminLoggedInEvent;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.global.config.OAuthProperties;
 import com.example.plimap.global.security.AuthCookieUtil;
 import com.example.plimap.global.security.JwtUtil;
@@ -14,6 +16,8 @@ import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
@@ -25,10 +29,14 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class OAuthSuccessHandlerTest {
@@ -39,6 +47,7 @@ class OAuthSuccessHandlerTest {
     private final OAuth2AuthorizedClientRepository authorizedClientRepository =
             mock(OAuth2AuthorizedClientRepository.class);
     private final SocialAccountCommandService socialAccountCommandService = mock(SocialAccountCommandService.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
     private OAuthFrontendRedirectCookieRepository redirectCookieRepository;
     private OAuthSuccessHandler handler;
@@ -185,6 +194,40 @@ class OAuthSuccessHandlerTest {
         verify(authorizedClientRepository).removeAuthorizedClient("google", authentication, request, response);
     }
 
+    @Test
+    void 관리자_로그인은_갱신_토큰을_저장한_뒤에_기록하고_일반_회원은_기록하지_않는다() throws Exception {
+        // given
+        setUpTokenMocks();
+        Authentication admin = authentication(true);
+        when(((OAuthMember) admin.getPrincipal()).getMember().getRole()).thenReturn(MemberRole.ADMIN);
+
+        // when
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), new MockHttpServletResponse(), admin);
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), new MockHttpServletResponse(),
+                authentication(true));
+
+        // then
+        InOrder inOrder = inOrder(refreshTokenService, eventPublisher);
+        inOrder.verify(refreshTokenService).save(1L, "refresh-token-jti", Duration.ofDays(14));
+        inOrder.verify(eventPublisher).publishEvent(new AdminLoggedInEvent(1L));
+        verify(eventPublisher, times(1)).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void 갱신_토큰_저장이_실패하면_관리자_로그인을_기록하지_않는다() {
+        // given
+        setUpTokenMocks();
+        Authentication admin = authentication(true);
+        when(((OAuthMember) admin.getPrincipal()).getMember().getRole()).thenReturn(MemberRole.ADMIN);
+        doThrow(new IllegalStateException("redis down")).when(refreshTokenService).save(any(), any(), any());
+
+        // when & then
+        assertThatThrownBy(() -> handler.onAuthenticationSuccess(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), admin))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(eventPublisher);
+    }
+
     private void setUpHandler(String redirectUri) {
         OAuthProperties properties = new OAuthProperties(
                 redirectUri,
@@ -198,7 +241,8 @@ class OAuthSuccessHandlerTest {
                 authCookieUtil,
                 redirectCookieRepository,
                 authorizedClientRepository,
-                socialAccountCommandService
+                socialAccountCommandService,
+                eventPublisher
         );
     }
 
