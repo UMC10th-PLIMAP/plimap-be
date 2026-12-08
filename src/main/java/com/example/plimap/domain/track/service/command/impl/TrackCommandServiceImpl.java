@@ -79,7 +79,7 @@ public class TrackCommandServiceImpl implements TrackCommandService {
         String youtubeVideoId = getYoutubeVideoId(selectedTrack);
 
         // 같은 iTunes 곡이 이미 있으면 그 곡을 쓴다. 관리자가 영상을 교체한 곡이 선택 캐시의 옛 영상으로 갈라지지 않게 한다.
-        Track track = trackRepository.findFirstByItunesTrackIdOrderByIdAsc(selectedTrack.itunesTrackId())
+        Track track = trackRepository.findByItunesTrackId(selectedTrack.itunesTrackId())
                 .or(() -> trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId))
                 .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
         track.recordItunesGenre(selectedTrack.primaryGenreName());

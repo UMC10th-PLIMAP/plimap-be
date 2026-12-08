@@ -43,24 +43,37 @@ public class TrackPlaybackPreparationServiceImpl
     ) {
         Objects.requireNonNull(request, "request must not be null");
 
-        if (findPlaybackFailure(request.itunesTrackId()).isPresent()) {
+        // 이미 등록된 iTunes 곡이면 저장된 영상(관리자가 바꿨을 수 있음)이 기준이다. YouTube를 다시 검색하지 않는다.
+        // 캐시는 이 영상과 같을 때만 믿는다. 교체 전에 저장된 선택·실패 캐시가 새 영상을 막거나 되살리지 않게 한다.
+        Optional<String> storedVideoId = trackRepository.findByItunesTrackId(request.itunesTrackId())
+                .map(Track::getProviderTrackId);
+
+        Optional<PlaybackFailureCache> failure = findPlaybackFailure(request.itunesTrackId());
+        if (failure.isPresent() && matchesStored(storedVideoId, failure.get().youtubeVideoId())) {
             throw new TrackException(TrackErrorCode.PLAYBACK_UNAVAILABLE);
         }
 
         Optional<SelectedTrackCache> cachedSelection = findSelection(request.itunesTrackId());
         if (cachedSelection.isPresent()) {
-            return TrackResponse.PlaybackPreparationResult.from(cachedSelection.get());
+            if (matchesStored(storedVideoId, cachedSelection.get().youtubeVideoId())) {
+                return TrackResponse.PlaybackPreparationResult.from(cachedSelection.get());
+            }
+            SelectedTrackCache replaced = cachedSelection.get().withYoutubeVideoId(storedVideoId.get());
+            saveSelection(replaced);
+            return TrackResponse.PlaybackPreparationResult.from(replaced);
         }
 
         TrackMetadataCache metadata = findMetadata(request.itunesTrackId());
-        // 이미 등록된 iTunes 곡이면 저장된 영상(관리자가 교체했을 수 있음)을 쓰고 YouTube를 다시 검색하지 않는다.
-        String youtubeVideoId = trackRepository.findFirstByItunesTrackIdOrderByIdAsc(request.itunesTrackId())
-                .map(Track::getProviderTrackId)
-                .orElseGet(() -> findVideoId(metadata));
+        String youtubeVideoId = storedVideoId.orElseGet(() -> findVideoId(metadata));
         SelectedTrackCache selectedTrack = SelectedTrackCache.from(metadata, youtubeVideoId);
         saveSelection(selectedTrack);
 
         return TrackResponse.PlaybackPreparationResult.from(selectedTrack);
+    }
+
+    // 등록 전 곡은 비교할 영상이 없어 캐시를 그대로 믿는다.
+    private static boolean matchesStored(Optional<String> storedVideoId, String cachedVideoId) {
+        return storedVideoId.map(stored -> stored.equals(cachedVideoId)).orElse(true);
     }
 
     private Optional<PlaybackFailureCache> findPlaybackFailure(Long itunesTrackId) {

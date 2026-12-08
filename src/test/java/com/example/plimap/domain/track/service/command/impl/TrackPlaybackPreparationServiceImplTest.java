@@ -102,7 +102,7 @@ class TrackPlaybackPreparationServiceImplTest {
         Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
         when(trackMetadataCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
                 .thenReturn(Optional.of(metadata()));
-        when(trackRepository.findFirstByItunesTrackIdOrderByIdAsc(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
 
         // when
         TrackResponse.PlaybackPreparationResult result = service.prepare(request());
@@ -112,6 +112,52 @@ class TrackPlaybackPreparationServiceImplTest {
         verify(selectedTrackCacheRepository).save(saved.capture());
         assertThat(saved.getValue().youtubeVideoId()).isEqualTo("replacedVid");
         verifyNoInteractions(youtubeSearchClient);
+    }
+
+    @Test
+    void 선택_캐시가_교체_전_영상이면_저장된_영상으로_바꿔_돌려준다() {
+        // given: 영상 교체 전에 시작한 재생 준비가 옛 영상을 선택 캐시에 남겼다
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(selectedTrackCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(selectedTrack()));
+
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+
+        // then
+        assertThat(result).isEqualTo(TrackResponse.PlaybackPreparationResult.from(
+                selectedTrack().withYoutubeVideoId("replacedVid")));
+        verify(selectedTrackCacheRepository).save(selectedTrack().withYoutubeVideoId("replacedVid"));
+        verifyNoInteractions(trackMetadataCacheRepository, youtubeSearchClient);
+    }
+
+    @Test
+    void 교체_전_영상의_재생_실패는_새_영상을_막지_않는다() {
+        // given
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(playbackFailureCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(
+                PlaybackFailureCache.create(ITUNES_TRACK_ID, "abcdefghijk", 101, YoutubePlaybackFailureType.EMBED_BLOCKED)));
+        when(trackMetadataCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(metadata()));
+
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+
+        // then
+        assertThat(result.youtubeVideoId()).isEqualTo("replacedVid");
+    }
+
+    @Test
+    void 지금_영상의_재생_실패는_재생_불가로_처리한다() {
+        // given
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(playbackFailureCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(
+                PlaybackFailureCache.create(ITUNES_TRACK_ID, "replacedVid", 101, YoutubePlaybackFailureType.EMBED_BLOCKED)));
+
+        // when & then
+        assertTrackError(() -> service.prepare(request()), TrackErrorCode.PLAYBACK_UNAVAILABLE);
     }
 
     @Test

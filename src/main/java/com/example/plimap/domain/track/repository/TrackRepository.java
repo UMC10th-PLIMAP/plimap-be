@@ -1,7 +1,9 @@
 package com.example.plimap.domain.track.repository;
 
 import com.example.plimap.domain.track.entity.Track;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,8 +17,17 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
 
     boolean existsByProviderAndProviderTrackId(String provider, String providerTrackId);
 
-    // 같은 iTunes 곡의 기존 곡. 예전에 서로 다른 영상으로 여러 곡이 됐다면 가장 먼저 만든 곡을 쓴다.
-    Optional<Track> findFirstByItunesTrackIdOrderByIdAsc(Long itunesTrackId);
+    // iTunes 곡 ID가 연결된 곡(ADM-07). 곡 하나에만 연결되므로 많아야 하나다.
+    @Query(value = """
+            SELECT t.* FROM track t JOIN track_itunes_link l ON l.track_id = t.id
+            WHERE l.itunes_track_id = :itunesTrackId
+            """, nativeQuery = true)
+    Optional<Track> findByItunesTrackId(@Param("itunesTrackId") Long itunesTrackId);
+
+    // 같은 곡을 동시에 바꾸는 관리자 요청을 순서대로 처리한다(영상 교체).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Track t where t.id = :trackId")
+    Optional<Track> findByIdForUpdate(@Param("trackId") Long trackId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Track t set t.providerTrackId = :videoId where t.id = :trackId")

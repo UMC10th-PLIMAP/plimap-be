@@ -37,4 +37,10 @@ public record SelectedTrackCache(
                 metadata.primaryGenreName()
         );
     }
+
+    // 관리자가 영상을 바꾼 곡은 메타데이터는 그대로 두고 영상만 바꾼다.
+    public SelectedTrackCache withYoutubeVideoId(String videoId) {
+        return new SelectedTrackCache(itunesTrackId, videoId, title, artistName, albumTitle, albumImageUrl,
+                previewUrl, durationMs, primaryGenreName);
+    }
 }

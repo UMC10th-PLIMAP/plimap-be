@@ -122,9 +122,9 @@ class TrackCommandServiceRedisIntegrationTest {
     void 같은_iTunes_곡이_있으면_선택_캐시의_영상이_달라도_그_곡을_쓴다() {
         // given: 관리자가 영상을 교체해 DB 곡의 영상과 선택 캐시의 옛 영상이 다르다
         Track replaced = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
-        replaced.recordItunesInfo(ITUNES_TRACK_ID, "K-Pop");
         entityManager.persist(replaced);
         entityManager.flush();
+        trackRepository.linkItunesTrack(ITUNES_TRACK_ID, replaced.getId());
         selectedTrackCacheRepository.save(selectedTrack());
 
         // when

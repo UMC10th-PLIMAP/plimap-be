@@ -8,6 +8,4 @@ public interface SelectedTrackCacheRepository {
     Optional<SelectedTrackCache> findByItunesTrackId(Long itunesTrackId);
 
     void save(SelectedTrackCache selectedTrack);
-
-    void deleteByItunesTrackId(Long itunesTrackId);
 }
