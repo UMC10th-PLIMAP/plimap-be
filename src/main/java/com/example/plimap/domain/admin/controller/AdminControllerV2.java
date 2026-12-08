@@ -208,7 +208,7 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
     public ApiResponse<Void> overrideTrackGenre(
             @AuthenticationPrincipal AuthMember authMember,
             @PathVariable Long trackId,
-            @RequestBody AdminReqDTO.TrackGenre request
+            @RequestBody @Valid AdminReqDTO.TrackGenre request
     ) {
         adminCommandService.overrideTrackGenre(authMember.getMember().getId(), trackId, request.genreId());
         return ApiResponse.success(AdminSuccessCode.TRACK_GENRE_OVERRIDDEN, null);

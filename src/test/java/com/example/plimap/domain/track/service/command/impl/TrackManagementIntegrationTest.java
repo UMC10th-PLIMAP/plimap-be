@@ -113,7 +113,7 @@ class TrackManagementIntegrationTest {
 
     private Track saveTrack(String itunesGenre) {
         Track track = Track.create("YOUTUBE", "genre-test-" + (seq++), "곡", "가수", null, null, null, null);
-        track.recordItunesInfo(1000L + seq, itunesGenre);
+        track.recordItunesGenre(itunesGenre);
         entityManager.persist(track);
         entityManager.flush();
         return track;

@@ -136,7 +136,7 @@ class AdminQueryServiceImplTest {
         when(memberQueryService.findActiveGenres())
                 .thenReturn(List.of(new GenreOption(1L, "K-POP"), new GenreOption(2L, "힙합/랩")));
         when(trackManagementQueryService.getTrackInfo(10L)).thenReturn(new TrackManagementInfo(
-                10L, "곡", "가수", null, null, "abcdefghijk", 123L, "K-Pop", 1L, 2L));
+                10L, "곡", "가수", null, null, "abcdefghijk", List.of(123L, 124L), "K-Pop", 1L, 2L));
         when(pinQueryService.countActivePinsByTrackId(10L)).thenReturn(7L);
 
         // when
@@ -147,6 +147,7 @@ class AdminQueryServiceImplTest {
         assertThat(result.genreOverride()).isEqualTo(new GenreOption(2L, "힙합/랩"));
         assertThat(result.resolvedGenre()).isEqualTo(new GenreOption(2L, "힙합/랩"));
         assertThat(result.pinCount()).isEqualTo(7);
+        assertThat(result.itunesTrackIds()).containsExactly(123L, 124L);
     }
 
     private static <T> Page<T> pageOfTotal(long total) {

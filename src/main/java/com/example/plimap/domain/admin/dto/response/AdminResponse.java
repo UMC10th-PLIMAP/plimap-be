@@ -452,8 +452,8 @@ public class AdminResponse {
             @Schema(nullable = true) String albumTitle,
             @Schema(nullable = true) String albumImageUrl,
             @Schema(description = "YouTube 영상 ID") String youtubeVideoId,
-            @Schema(description = "iTunes 곡 ID. 이 값을 저장하기 전에 만든 곡은 다음 핀 등록 전까지 null", nullable = true)
-            Long itunesTrackId,
+            @Schema(description = "곡에 연결된 iTunes 곡 ID(오름차순). 저장을 시작하기 전에 만든 곡은 다음 핀 등록 전까지 빈 목록")
+            List<Long> itunesTrackIds,
             @Schema(description = "iTunes 장르명", nullable = true) String itunesGenre,
             @Schema(description = "매핑 표로 정해진 장르", nullable = true) GenreOption mappedGenre,
             @Schema(description = "곡 단위로 지정한 장르", nullable = true) GenreOption genreOverride,

@@ -30,7 +30,7 @@ public class TrackManagementQueryServiceImpl implements TrackManagementQueryServ
     public TrackManagementInfo getTrackInfo(Long trackId) {
         Track track = trackRepository.findById(trackId)
                 .orElseThrow(() -> new TrackException(TrackErrorCode.TRACK_NOT_FOUND));
-        return TrackManagementInfo.of(track,
+        return TrackManagementInfo.of(track, trackRepository.findItunesTrackIdsByTrackId(trackId),
                 genreMappingRepository.findMappedGenreId(track.getItunesGenre()).orElse(null));
     }
 }
