@@ -22,6 +22,7 @@
 |  | place_bookmark | 회원이 저장한 장소 북마크 |
 | **track** | track | 외부 음악 제공자의 곡 메타데이터 |
 |  | place_track | 한 장소에 PIN으로 등록된 곡 묶음과 공개 PIN·하트 수 |
+|  | track_itunes_link | 곡에 연결된 iTunes 곡 ID(싱글·앨범판처럼 여러 개일 수 있음, ADM-07) |
 |  | place_track_like | 장소별 곡에 누른 하트 |
 | **home** | weekly_track_ranking_snapshot | 기준일별 주간 곡 랭킹 스냅샷 |
 |  | weekly_track_ranking_item | 스냅샷별 곡 순위·PIN 수·장소 수·대표 지역·재생 시작 구간 |
@@ -521,8 +522,7 @@ CREATE TABLE track
     album_image_url   VARCHAR(1000),
     preview_url       VARCHAR(1000),
     duration_ms       INTEGER,
-    itunes_track_id   BIGINT,        -- 곡 관리(ADM-07)용, 이전에 만든 곡은 null
-    itunes_genre      VARCHAR(100),  -- iTunes primaryGenreName
+    itunes_genre      VARCHAR(100),  -- 곡 관리(ADM-07)용 iTunes primaryGenreName, 이전에 만든 곡은 null
     created_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_track PRIMARY KEY (id),
@@ -537,9 +537,19 @@ CREATE INDEX idx_track_title_ci
 CREATE INDEX idx_track_artist_ci
     ON track (lower(artist_name));
 
--- 한 iTunes 곡이 예전에 서로 다른 영상으로 여러 곡이 됐을 수 있어 유일 제약은 두지 않는다.
-CREATE INDEX idx_track_itunes_track_id
-    ON track (itunes_track_id);
+-- 곡에 연결된 iTunes 곡 ID(ADM-07). 싱글판·앨범판처럼 ID가 달라도 같은 영상이면 한 곡이 되므로 모두 남긴다.
+-- iTunes 곡 ID 하나는 곡 하나에만 연결한다(먼저 연결된 곡 유지).
+CREATE TABLE track_itunes_link
+(
+    itunes_track_id BIGINT      NOT NULL,
+    track_id        BIGINT      NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_track_itunes_link PRIMARY KEY (itunes_track_id),
+    CONSTRAINT fk_track_itunes_link_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_track_itunes_link_track_id
+    ON track_itunes_link (track_id);
 
 CREATE TABLE place_track
 (
@@ -1089,4 +1099,4 @@ CREATE TABLE pin_daily_count
 | 0.16.0 | 2026-12-07 | member에 내부 계정 `is_internal`·최근 접속 `last_active_at` 컬럼 추가, 벌점 이력 `penalty_history` 테이블과 `PenaltyTargetType`·`PenaltySanction` Enum 추가 (ADM-05) |
 | 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블, 일별 핀 등록 수 `pin_daily_count` 테이블 추가 (ADM-01) |
 | 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |
-| 0.19.0 | 2026-12-08 | track에 iTunes 곡 ID `itunes_track_id`·장르 `itunes_genre` 컬럼 추가 (ADM-07 선행) |
+| 0.19.0 | 2026-12-08 | track에 iTunes 장르 `itunes_genre` 컬럼, 곡별 iTunes 곡 ID 연결 `track_itunes_link` 테이블 추가 (ADM-07 선행) |
