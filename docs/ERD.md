@@ -23,6 +23,7 @@
 | **track** | track | 외부 음악 제공자의 곡 메타데이터 |
 |  | genre_mapping | iTunes 장르 → 플리맵 장르 매핑(ADM-07) |
 |  | place_track | 한 장소에 PIN으로 등록된 곡 묶음과 공개 PIN·하트 수 |
+|  | track_itunes_link | 곡에 연결된 iTunes 곡 ID(싱글·앨범판처럼 여러 개일 수 있음, ADM-07) |
 |  | place_track_like | 장소별 곡에 누른 하트 |
 | **home** | weekly_track_ranking_snapshot | 기준일별 주간 곡 랭킹 스냅샷 |
 |  | weekly_track_ranking_item | 스냅샷별 곡 순위·PIN 수·장소 수·대표 지역·재생 시작 구간 |
@@ -36,8 +37,9 @@
 | **notification** | notification | 팔로우·PIN 등록·PIN 좋아요에 대해 수신자에게 전달되는 알림(내소식) |
 | **inquiry** | inquiry | 로그인 여부와 무관하게 접수하는 1:1 문의(카테고리·제목·내용·답변받을 이메일) |
 | **admin** | admin_action_log | 관리자 처리 기록(관리자·액션·대상·결과 요약·메모·IP). 추가만 하고, 회원과 FK로 연결하지 않음 |
-|  | penalty_history | 핀·프로필 벌점 처리 이력(대상·처리 후 누적 벌점·결과·처리 관리자·메모). 회원 하드 삭제 시 함께 삭제 |
+|  | penalty_history | 핀·프로필 벌점 처리 이력(대상·처리 후 누적 벌점·결과·처리 관리자·메모·핀 벌점으로 삭제된 신고 수). 회원 하드 삭제 시 함께 삭제 |
 |  | member_withdrawal_record | 대시보드 탈퇴 통계용 탈퇴 기록(사유·시각만 저장, 회원과 연결 없음) |
+| **pin** | pin_daily_count | 대시보드 일별 핀 등록 수 집계(핀 하드 삭제와 무관하게 유지) |
 
 ---
 
@@ -522,8 +524,7 @@ CREATE TABLE track
     album_image_url   VARCHAR(1000),
     preview_url       VARCHAR(1000),
     duration_ms       INTEGER,
-    itunes_track_id   BIGINT,        -- 곡 관리(ADM-07)용, 이전에 만든 곡은 null
-    itunes_genre      VARCHAR(100),  -- iTunes primaryGenreName
+    itunes_genre      VARCHAR(100),  -- 곡 관리(ADM-07)용 iTunes primaryGenreName, 이전에 만든 곡은 null
     genre_override_id BIGINT,        -- 곡 단위 지정 장르(genre.id), 매핑 표보다 우선
     created_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -540,9 +541,19 @@ CREATE INDEX idx_track_title_ci
 CREATE INDEX idx_track_artist_ci
     ON track (lower(artist_name));
 
--- 한 iTunes 곡이 예전에 서로 다른 영상으로 여러 곡이 됐을 수 있어 유일 제약은 두지 않는다.
-CREATE INDEX idx_track_itunes_track_id
-    ON track (itunes_track_id);
+-- 곡에 연결된 iTunes 곡 ID(ADM-07). 싱글판·앨범판처럼 ID가 달라도 같은 영상이면 한 곡이 되므로 모두 남긴다.
+-- iTunes 곡 ID 하나는 곡 하나에만 연결한다(먼저 연결된 곡 유지).
+CREATE TABLE track_itunes_link
+(
+    itunes_track_id BIGINT      NOT NULL,
+    track_id        BIGINT      NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_track_itunes_link PRIMARY KEY (itunes_track_id),
+    CONSTRAINT fk_track_itunes_link_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_track_itunes_link_track_id
+    ON track_itunes_link (track_id);
 
 CREATE INDEX idx_track_itunes_genre
     ON track (itunes_genre);
@@ -1031,6 +1042,7 @@ CREATE TABLE penalty_history
     sanction    VARCHAR(20) NOT NULL,
     admin_id    BIGINT      NOT NULL,
     memo        VARCHAR(200),
+    resolved_report_count INT NOT NULL DEFAULT 0, -- 핀 벌점으로 핀과 함께 삭제된 신고 수
     created_at  TIMESTAMPTZ NOT NULL,
     CONSTRAINT fk_penalty_history_member
         FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE
@@ -1043,7 +1055,7 @@ CREATE INDEX idx_penalty_history_member_id_created_at ON penalty_history (member
 
 대시보드의 이번 달 탈퇴 수(ADM-01)를 위한 기록이다. `withdrawn_ban`은 14일 뒤 지워지므로 따로 남긴다.
 자발적 탈퇴·벌점 자동 탈퇴 때 회원 하드 삭제와 같은 트랜잭션에서 한 줄씩 추가한다.
-회원을 특정할 수 있는 값은 저장하지 않고 사유(`WithdrawnBanReason`)와 시각만 둔다. 내부 계정의 탈퇴는 남기지 않는다.
+회원을 특정할 수 있는 값은 저장하지 않고 사유(`WithdrawnBanReason`)와 시각만 둔다. 내부 계정·관리자의 탈퇴는 남기지 않는다.
 
 ~~~sql
 CREATE TABLE member_withdrawal_record
@@ -1055,6 +1067,21 @@ CREATE TABLE member_withdrawal_record
 );
 
 CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_record (withdrawn_at);
+~~~
+
+### pin_daily_count
+
+대시보드 일별 핀 등록 수(ADM-01)를 위한 집계다. 회원 탈퇴는 핀을 하드 삭제하므로 핀 행을 세면 지난 날짜의 수가 줄어든다.
+핀을 등록할 때 같은 트랜잭션에서 등록일(KST) 행에 1을 더한다. 내부 계정·관리자의 핀은 더하지 않는다.
+처음 만들 때 남아 있는 핀(삭제된 핀 포함)으로 지난 날짜를 채웠다.
+
+~~~sql
+CREATE TABLE pin_daily_count
+(
+    registered_on DATE PRIMARY KEY,
+    pin_count     INT NOT NULL,
+    CONSTRAINT chk_pin_daily_count_pin_count CHECK (pin_count >= 0)
+);
 ~~~
 
 ---
@@ -1089,7 +1116,7 @@ CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_reco
 | 0.14.1 | 2026-12-02 | 탈퇴 하드 삭제로 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼을 앱에서 더 이상 읽고 쓰지 않음. 무중단 배포 중 기존 revision이 이 컬럼을 쓰므로, 기존 revision이 트래픽·롤백 대상에서 빠진 뒤 후속 Migration으로 삭제 (정책 8) |
 | 0.15.0 | 2026-12-03 | 관리자 활동 로그 `admin_action_log` 테이블과 `AdminAction`·`AdminActionTargetType` Enum 추가 (ADM-08) |
 | 0.16.0 | 2026-12-07 | member에 내부 계정 `is_internal`·최근 접속 `last_active_at` 컬럼 추가, 벌점 이력 `penalty_history` 테이블과 `PenaltyTargetType`·`PenaltySanction` Enum 추가 (ADM-05) |
-| 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블 추가 (ADM-01) |
+| 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블, 일별 핀 등록 수 `pin_daily_count` 테이블 추가 (ADM-01) |
 | 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |
-| 0.19.0 | 2026-12-08 | track에 iTunes 곡 ID `itunes_track_id`·장르 `itunes_genre` 컬럼 추가 (ADM-07 선행) |
+| 0.19.0 | 2026-12-08 | track에 iTunes 장르 `itunes_genre` 컬럼, 곡별 iTunes 곡 ID 연결 `track_itunes_link` 테이블 추가 (ADM-07 선행) |
 | 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |

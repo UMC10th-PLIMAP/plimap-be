@@ -11,6 +11,8 @@ CREATE TABLE penalty_history
     sanction    VARCHAR(20) NOT NULL,
     admin_id    BIGINT      NOT NULL,
     memo        VARCHAR(200),
+    -- 핀 벌점은 핀과 함께 그 핀의 신고가 삭제되므로(정책 1-5) 처리한 신고 수를 여기 남긴다.
+    resolved_report_count INT NOT NULL DEFAULT 0,
     created_at  TIMESTAMPTZ NOT NULL,
     CONSTRAINT fk_penalty_history_member
         FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE
