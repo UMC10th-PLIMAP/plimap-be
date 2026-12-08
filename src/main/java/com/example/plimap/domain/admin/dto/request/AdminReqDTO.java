@@ -3,6 +3,7 @@ package com.example.plimap.domain.admin.dto.request;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
@@ -126,15 +127,22 @@ public final class AdminReqDTO {
             @Schema(description = "iTunes 장르명(primaryGenreName)", example = "R&B/Soul")
             String itunesGenre,
 
-            @Schema(description = "매핑할 플리맵 장르 ID. null이면 '매핑 안 함'", example = "3", nullable = true)
+            // 필드를 빠뜨리면 본문 해석 단계에서 400. 명시적인 null만 '매핑 안 함'으로 본다.
+            @JsonProperty(required = true)
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "매핑할 플리맵 장르 ID. null이면 '매핑 안 함'. 필드는 반드시 보내야 한다",
+                    example = "3", nullable = true)
             Long genreId
     ) {
     }
 
     @Schema(name = "AdminTrackGenreRequest")
     public record TrackGenre(
-            @Schema(description = "곡에 지정할 플리맵 장르 ID. null이면 지정을 해제하고 매핑 표를 따른다", example = "3",
-                    nullable = true)
+            // 필드를 빠뜨리면 본문 해석 단계에서 400. 명시적인 null만 지정 해제로 본다.
+            @JsonProperty(required = true)
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "곡에 지정할 플리맵 장르 ID. null이면 지정을 해제하고 매핑 표를 따른다. 필드는 반드시 보내야 한다",
+                    example = "3", nullable = true)
             Long genreId
     ) {
     }

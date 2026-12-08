@@ -32,9 +32,12 @@ public class TrackManagementQueryServiceImpl implements TrackManagementQueryServ
     public TrackManagementInfo getTrackInfo(Long trackId) {
         Track track = trackRepository.findById(trackId)
                 .orElseThrow(() -> new TrackException(TrackErrorCode.TRACK_NOT_FOUND));
-        boolean playbackFailureCached = track.getItunesTrackId() != null
-                && playbackFailureCacheRepository.findByItunesTrackId(track.getItunesTrackId()).isPresent();
-        return TrackManagementInfo.of(track,
+        List<Long> itunesTrackIds = trackRepository.findItunesTrackIdsByTrackId(trackId);
+        // 지금 영상의 실패만 센다. 교체 전 영상의 실패는 재생 준비에서도 무시한다.
+        boolean playbackFailureCached = !itunesTrackIds.isEmpty()
+                && playbackFailureCacheRepository.findAllByItunesTrackIds(itunesTrackIds).values().stream()
+                .anyMatch(failure -> track.getProviderTrackId().equals(failure.youtubeVideoId()));
+        return TrackManagementInfo.of(track, itunesTrackIds,
                 genreMappingRepository.findMappedGenreId(track.getItunesGenre()).orElse(null), playbackFailureCached);
     }
 }

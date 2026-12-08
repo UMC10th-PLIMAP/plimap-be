@@ -425,7 +425,7 @@ public interface AdminControllerDocsV2 {
             summary = "주간 랭킹 현황 조회",
             description = """
                     홈 '이번 주 많이 꽂힌 곡'의 현재 스냅샷과 랭킹 제외 곡을 조회합니다(ADM-06).
-                    - baseDate / aggregatedAt: 현재 스냅샷 기준일과 마지막 집계 시각. baseDate가 오늘(KST)이 아니면 오늘 배치가 아직 돌지 않았거나 실패한 것입니다.
+                    - baseDate / aggregatedAt: 현재 스냅샷 기준일과 마지막 집계 시각. baseDate는 집계한 마지막 날(배치 실행일의 전날, KST)입니다. 매일 0시 배치가 정상이면 baseDate는 어제(KST)이고, 그보다 이전이면 오늘 배치가 아직 돌지 않았거나 실패한 것입니다.
                     - tracks: 순위 오름차순. excluded가 true인 곡은 이미 제외했지만 다음 배치 전이라 남아 있는 곡입니다.
                     - excludedTracks: 제외 곡(최근 제외순)
                     """
@@ -510,13 +510,14 @@ public interface AdminControllerDocsV2 {
             summary = "장르 매핑 저장",
             description = """
                     iTunes 장르의 매핑을 저장합니다(ADM-07). 이미 있으면 덮어씁니다. genreId가 null이면 '매핑 안 함'입니다.
+                    genreId 필드는 반드시 보내야 합니다. 빠뜨리면 기존 매핑을 덮지 않고 400을 줍니다.
                     iTunes 장르명에 '/'가 들어가는 경우(R&B/Soul 등)가 있어 경로가 아닌 본문으로 받습니다.
                     바꾼 매핑은 이후 조회·배치부터 반영됩니다. 변경은 관리자 활동 로그에 남습니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "400",
-            description = "iTunes 장르 누락·100자 초과, 또는 선택지에 없는 장르",
+            description = "iTunes 장르 누락·100자 초과, genreId 필드 누락, 또는 선택지에 없는 장르",
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = ErrorApiResponse.class),
@@ -539,7 +540,8 @@ public interface AdminControllerDocsV2 {
             description = """
                     곡 관리 화면의 곡 상세를 조회합니다(ADM-07). 최종 장르(resolvedGenre)는
                     곡 단위 지정 → 매핑 표 → 없음 순으로 정합니다.
-                    iTunes 정보(itunesTrackId·itunesGenre)는 저장을 시작하기 전에 만든 곡이면 다음 핀 등록 전까지 null입니다.
+                    iTunes 정보는 저장을 시작하기 전에 만든 곡이면 다음 핀 등록 전까지 비어 있습니다(itunesTrackIds는 빈 목록, itunesGenre는 null).
+                    싱글판·앨범판처럼 다른 iTunes 곡이 같은 영상으로 한 곡이 되면 itunesTrackIds에 모두 담깁니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -563,12 +565,13 @@ public interface AdminControllerDocsV2 {
             summary = "곡 장르 지정·해제",
             description = """
                     곡 단위로 장르를 지정합니다(ADM-07). 매핑 표보다 우선합니다. genreId가 null이면 지정을 해제하고 매핑 표를 따릅니다.
+                    genreId 필드는 반드시 보내야 합니다. 빠뜨리면(예: 빈 본문 {}) 지정을 해제하지 않고 400을 줍니다.
                     변경은 관리자 활동 로그에 남습니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "400",
-            description = "선택지에 없는 장르",
+            description = "genreId 필드 누락, 또는 선택지에 없는 장르",
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = ErrorApiResponse.class),
@@ -596,7 +599,7 @@ public interface AdminControllerDocsV2 {
     ApiResponse<Void> overrideTrackGenre(
             AuthMember authMember,
             @PathVariable Long trackId,
-            @RequestBody AdminReqDTO.TrackGenre request
+            @RequestBody @Valid AdminReqDTO.TrackGenre request
     );
 
     @Operation(

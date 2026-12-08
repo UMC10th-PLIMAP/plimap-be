@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface TrackRepository extends JpaRepository<Track, Long> {
@@ -35,4 +36,17 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Track t set t.genreOverrideId = :genreId where t.id = :trackId")
     int updateGenreOverride(@Param("trackId") Long trackId, @Param("genreId") Long genreId);
+
+    // 곡에 iTunes 곡 ID를 연결한다. 이미 연결된 ID는 먼저 연결된 곡을 유지한다(ADM-07).
+    @Modifying
+    @Query(value = """
+            INSERT INTO track_itunes_link (itunes_track_id, track_id) VALUES (:itunesTrackId, :trackId)
+            ON CONFLICT (itunes_track_id) DO NOTHING
+            """, nativeQuery = true)
+    void linkItunesTrack(@Param("itunesTrackId") Long itunesTrackId, @Param("trackId") Long trackId);
+
+    @Query(value = """
+            SELECT itunes_track_id FROM track_itunes_link WHERE track_id = :trackId ORDER BY itunes_track_id
+            """, nativeQuery = true)
+    List<Long> findItunesTrackIdsByTrackId(@Param("trackId") Long trackId);
 }

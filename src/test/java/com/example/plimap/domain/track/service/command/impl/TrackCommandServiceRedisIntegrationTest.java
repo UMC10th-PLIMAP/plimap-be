@@ -9,6 +9,7 @@ import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 class TrackCommandServiceRedisIntegrationTest {
 
     private static final Long ITUNES_TRACK_ID = 987654321L;
+    private static final Long ALBUM_ITUNES_TRACK_ID = 987654322L;
     private static final String KEY = "track:selection:" + ITUNES_TRACK_ID;
 
     @Autowired
@@ -47,9 +49,13 @@ class TrackCommandServiceRedisIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private TrackRepository trackRepository;
+
     @AfterEach
     void clearSelectionCache() {
         redisTemplate.delete(KEY);
+        redisTemplate.delete("track:selection:" + ALBUM_ITUNES_TRACK_ID);
     }
 
     @Test
@@ -69,8 +75,27 @@ class TrackCommandServiceRedisIntegrationTest {
         assertThat(result.getTrack().getAlbumImageUrl())
                 .isEqualTo("https://image.example/cover.jpg");
         assertThat(result.getPlace().getId()).isEqualTo(place.getId());
-        assertThat(result.getTrack().getItunesTrackId()).isEqualTo(ITUNES_TRACK_ID);
+        assertThat(trackRepository.findItunesTrackIdsByTrackId(result.getTrack().getId()))
+                .containsExactly(ITUNES_TRACK_ID);
         assertThat(result.getTrack().getItunesGenre()).isEqualTo("K-Pop");
+    }
+
+    @Test
+    void 다른_iTunes_곡이_같은_영상으로_한_곡이_되면_iTunes_곡_ID를_모두_연결한다() {
+        // given: 싱글판과 앨범판이 같은 영상으로 선택됐다
+        selectedTrackCacheRepository.save(selectedTrack());
+        selectedTrackCacheRepository.save(new SelectedTrackCache(ALBUM_ITUNES_TRACK_ID, "abcdefghijk", "밤편지",
+                "아이유", "Palette", null, null, 253000, "K-Pop"));
+
+        // when
+        PlaceTrack single = trackCommandService.getOrCreatePlaceTrack(savePlace(), new TrackCommand.Create(ITUNES_TRACK_ID));
+        PlaceTrack album = trackCommandService.getOrCreatePlaceTrack(savePlace(),
+                new TrackCommand.Create(ALBUM_ITUNES_TRACK_ID));
+
+        // then
+        assertThat(album.getTrack().getId()).isEqualTo(single.getTrack().getId());
+        assertThat(trackRepository.findItunesTrackIdsByTrackId(single.getTrack().getId()))
+                .containsExactly(ITUNES_TRACK_ID, ALBUM_ITUNES_TRACK_ID);
     }
 
     @Test
@@ -89,7 +114,7 @@ class TrackCommandServiceRedisIntegrationTest {
         // then
         Track reloaded = entityManager.find(Track.class, result.getTrack().getId());
         assertThat(reloaded.getId()).isEqualTo(legacy.getId());
-        assertThat(reloaded.getItunesTrackId()).isEqualTo(ITUNES_TRACK_ID);
+        assertThat(trackRepository.findItunesTrackIdsByTrackId(legacy.getId())).containsExactly(ITUNES_TRACK_ID);
         assertThat(reloaded.getItunesGenre()).isEqualTo("K-Pop");
     }
 

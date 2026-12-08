@@ -84,15 +84,19 @@ public interface PinRepository extends JpaRepository<Pin, Long> {
     """)
     Integer findLikeCountById(Long pinId);
 
-    // 대시보드 일별 핀 등록 수(ADM-01). 등록 하루 1회 기준과 같이 삭제된 핀도 그날 등록으로 센다.
-    // 내부 계정·관리자의 핀은 뺀다. 결과는 [등록일, 수] 쌍이다.
-    @Query("""
-            select p.registeredOn, count(p) from Pin p
-            where p.registeredOn between :from and :to
-              and p.member.internal = false
-              and p.member.role <> com.example.plimap.domain.member.enums.MemberRole.ADMIN
-            group by p.registeredOn
-            """)
+    // 대시보드 일별 핀 등록 수(ADM-01). 핀이 삭제(탈퇴 시 하드 삭제)돼도 줄지 않게 등록할 때 따로 더한다.
+    @Modifying
+    @Query(value = """
+            INSERT INTO pin_daily_count (registered_on, pin_count) VALUES (:day, 1)
+            ON CONFLICT (registered_on) DO UPDATE SET pin_count = pin_daily_count.pin_count + 1
+            """, nativeQuery = true)
+    void incrementDailyCount(@Param("day") LocalDate day);
+
+    // 결과는 [등록일, 수] 쌍이다.
+    @Query(value = """
+            SELECT registered_on, pin_count FROM pin_daily_count
+            WHERE registered_on BETWEEN :from AND :to
+            """, nativeQuery = true)
     List<Object[]> countRegisteredByDay(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     // 곡의 활성 핀 수(ADM-07 곡 상세)

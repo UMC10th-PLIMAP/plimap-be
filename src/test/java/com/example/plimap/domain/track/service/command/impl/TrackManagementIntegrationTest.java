@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,7 @@ class TrackManagementIntegrationTest {
     @Autowired private PlaybackFailureCacheRepository playbackFailureCacheRepository;
     @Autowired private SelectedTrackCacheRepository selectedTrackCacheRepository;
     @Autowired private TrackRepository trackRepository;
+    @Autowired private StringRedisTemplate redisTemplate;
     private int seq = 0;
 
     @Test
@@ -112,10 +114,10 @@ class TrackManagementIntegrationTest {
     }
 
     @Test
-    void 영상을_교체하면_재생_실패와_선택_캐시를_지운다() {
+    void 영상을_교체하면_커밋_후_재생_실패_캐시를_지우고_선택_캐시는_남긴다() {
         // given
         Track track = saveTrack("테스트장르E");
-        Long itunesTrackId = track.getItunesTrackId();
+        Long itunesTrackId = linkItunes(track);
         playbackFailureCacheRepository.save(PlaybackFailureCache.create(
                 itunesTrackId, track.getProviderTrackId(), 101, YoutubePlaybackFailureType.EMBED_BLOCKED));
         selectedTrackCacheRepository.save(new SelectedTrackCache(
@@ -125,19 +127,35 @@ class TrackManagementIntegrationTest {
         // when
         String previous = commandService.changeYoutubeVideo(track.getId(), "newVideo_01");
 
-        // then: 캐시는 커밋 후에 지운다
+        // then: 커밋 전에는 지우지 않는다
         assertThat(previous).isEqualTo(track.getProviderTrackId());
-        assertThat(selectedTrackCacheRepository.findByItunesTrackId(itunesTrackId)).isPresent();
+        assertThat(playbackFailureCacheRepository.findByItunesTrackId(itunesTrackId)).isPresent();
         TestTransaction.flagForCommit();
         TestTransaction.end();
         try {
             TrackManagementInfo info = queryService.getTrackInfo(track.getId());
             assertThat(info.youtubeVideoId()).isEqualTo("newVideo_01");
-            assertThat(info.playbackFailureCached()).isFalse();
-            assertThat(selectedTrackCacheRepository.findByItunesTrackId(itunesTrackId)).isEmpty();
+            assertThat(info.itunesTrackIds()).containsExactly(itunesTrackId);
+            assertThat(playbackFailureCacheRepository.findByItunesTrackId(itunesTrackId)).isEmpty();
+            // 곡을 고른 뒤 핀 등록 전인 사용자를 위해 선택 캐시는 남긴다(재생 준비가 지금 영상으로 바꾼다).
+            assertThat(selectedTrackCacheRepository.findByItunesTrackId(itunesTrackId)).isPresent();
         } finally {
             trackRepository.deleteById(track.getId());
+            redisTemplate.delete("track:selection:" + itunesTrackId);
         }
+    }
+
+    @Test
+    void 지금_영상이_아닌_재생_실패는_곡_상세에서_재생_실패로_보지_않는다() {
+        // given
+        Track track = saveTrack("테스트장르H");
+        Long itunesTrackId = linkItunes(track);
+        playbackFailureCacheRepository.save(PlaybackFailureCache.create(
+                itunesTrackId, "oldVideo_01", 101, YoutubePlaybackFailureType.EMBED_BLOCKED));
+
+        // when & then
+        assertThat(queryService.getTrackInfo(track.getId()).playbackFailureCached()).isFalse();
+        playbackFailureCacheRepository.deleteByItunesTrackId(itunesTrackId);
     }
 
     @Test
@@ -153,15 +171,36 @@ class TrackManagementIntegrationTest {
     }
 
     @Test
-    void 재생_실패_캐시가_있을_때만_초기화했다고_돌려준다() {
-        // given
+    void 재생_실패_캐시_초기화는_연결된_모든_iTunes_곡의_캐시를_커밋_후에_지운다() {
+        // given: 싱글판·앨범판 두 iTunes 곡이 한 곡에 연결돼 있다
         Track track = saveTrack("테스트장르G");
+        Long single = linkItunes(track);
+        Long album = linkItunes(track);
         playbackFailureCacheRepository.save(PlaybackFailureCache.create(
-                track.getItunesTrackId(), track.getProviderTrackId(), 100, YoutubePlaybackFailureType.VIDEO_UNAVAILABLE));
+                album, track.getProviderTrackId(), 100, YoutubePlaybackFailureType.VIDEO_UNAVAILABLE));
 
-        // when & then
-        assertThat(commandService.clearPlaybackFailure(track.getId())).isTrue();
-        assertThat(commandService.clearPlaybackFailure(track.getId())).isFalse();
+        // when
+        boolean cleared = commandService.clearPlaybackFailure(track.getId());
+
+        // then
+        assertThat(cleared).isTrue();
+        assertThat(playbackFailureCacheRepository.findByItunesTrackId(album)).isPresent();
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        try {
+            assertThat(playbackFailureCacheRepository.findByItunesTrackId(album)).isEmpty();
+            assertThat(commandService.clearPlaybackFailure(track.getId())).isFalse();
+            assertThat(trackRepository.findItunesTrackIdsByTrackId(track.getId())).containsExactly(single, album);
+        } finally {
+            trackRepository.deleteById(track.getId());
+        }
+    }
+
+    // Redis는 롤백되지 않아 다른 실행과 키가 겹치지 않게 큰 임의 값을 쓴다.
+    private Long linkItunes(Track track) {
+        long itunesTrackId = System.nanoTime();
+        trackRepository.linkItunesTrack(itunesTrackId, track.getId());
+        return itunesTrackId;
     }
 
     private GenreMappingSummary summary(String itunesGenre) {
@@ -177,8 +216,7 @@ class TrackManagementIntegrationTest {
     private Track saveTrack(String itunesGenre) {
         Track track = Track.create("YOUTUBE", "genre-test-" + System.nanoTime() + "-" + (seq++), "곡", "가수",
                 null, null, null, null);
-        // Redis는 롤백되지 않아 다른 실행과 키가 겹치지 않게 큰 임의 값을 쓴다.
-        track.recordItunesInfo(System.nanoTime(), itunesGenre);
+        track.recordItunesGenre(itunesGenre);
         entityManager.persist(track);
         entityManager.flush();
         return track;

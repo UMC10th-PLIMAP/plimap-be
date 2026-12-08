@@ -2,7 +2,10 @@ package com.example.plimap.domain.auth.service.command.impl;
 
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.entity.OAuthMember;
+import com.example.plimap.domain.auth.event.AdminLoggedInEvent;
 import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
+import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.global.security.AuthCookieUtil;
 import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.OAuthFrontendRedirectCookieRepository;
@@ -12,6 +15,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -32,6 +36,7 @@ public class OAuthSuccessHandler implements AuthenticationSuccessHandler {
     private final OAuthFrontendRedirectCookieRepository redirectCookieRepository;
     private final OAuth2AuthorizedClientRepository authorizedClientRepository;
     private final SocialAccountCommandService socialAccountCommandService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request,
@@ -48,6 +53,7 @@ public class OAuthSuccessHandler implements AuthenticationSuccessHandler {
                 jwtUtil.getJti(refreshToken),
                 jwtUtil.getRefreshTokenExpiry()
         );
+        publishAdminLogin(oAuthMember.getMember());
         authCookieUtil.setCookie(response, "accessToken", accessToken, jwtUtil.getAccessTokenExpiry());
         authCookieUtil.setCookie(response, "refreshToken", refreshToken, jwtUtil.getRefreshTokenExpiry());
 
@@ -92,5 +98,12 @@ public class OAuthSuccessHandler implements AuthenticationSuccessHandler {
             log.warn("웹 구글 refresh token 저장 실패 memberId={}", memberId, exception);
         }
         authorizedClientRepository.removeAuthorizedClient(registrationId, authentication, request, response);
+    }
+
+    // 세션(갱신 토큰 저장)이 만들어진 뒤에 남긴다. auth가 admin 도메인에 직접 의존하지 않도록 이벤트로 넘긴다(ADM-08).
+    private void publishAdminLogin(Member member) {
+        if (member.getRole() == MemberRole.ADMIN) {
+            eventPublisher.publishEvent(new AdminLoggedInEvent(member.getId()));
+        }
     }
 }

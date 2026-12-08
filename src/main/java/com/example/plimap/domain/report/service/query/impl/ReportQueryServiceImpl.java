@@ -59,4 +59,9 @@ public class ReportQueryServiceImpl implements ReportQueryService {
                 reportRepository.countByReportedMember_IdAndReviewed(memberId, false),
                 reportRepository.countByReportedMember_IdAndReviewed(memberId, true));
     }
+
+    @Override
+    public long countPinReports(Long pinId) {
+        return reportRepository.countByReportedPin_Id(pinId);
+    }
 }
