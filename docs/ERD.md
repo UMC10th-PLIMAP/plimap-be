@@ -1079,8 +1079,9 @@ CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_reco
 ~~~sql
 CREATE TABLE pin_daily_count
 (
-    registered_on DATE PRIMARY KEY,
-    pin_count     INT NOT NULL,
+    registered_on DATE NOT NULL,
+    pin_count     INT  NOT NULL,
+    CONSTRAINT pk_pin_daily_count PRIMARY KEY (registered_on),
     CONSTRAINT chk_pin_daily_count_pin_count CHECK (pin_count >= 0)
 );
 ~~~
