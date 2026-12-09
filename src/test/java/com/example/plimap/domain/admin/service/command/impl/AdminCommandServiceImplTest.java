@@ -424,6 +424,18 @@ class AdminCommandServiceImplTest {
         verifyNoInteractions(authQueryService, adminActionLogRepository);
     }
 
+    @Test
+    void 관리자_로그인을_활동_로그에_남긴다() {
+        adminCommandService.recordAdminLogin(ADMIN_ID);
+
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.ADMIN_LOGIN);
+        assertThat(log.getAdminId()).isEqualTo(ADMIN_ID);
+        assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.MEMBER);
+        assertThat(log.getTargetId()).isEqualTo(String.valueOf(ADMIN_ID));
+        assertThat(log.getTargetMemberId()).isNull();
+    }
+
     private PenaltyHistory savedHistory() {
         ArgumentCaptor<PenaltyHistory> captor = ArgumentCaptor.forClass(PenaltyHistory.class);
         verify(penaltyHistoryRepository).save(captor.capture());

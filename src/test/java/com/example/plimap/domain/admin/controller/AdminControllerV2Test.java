@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.enums.AuthProvider;
@@ -31,6 +33,7 @@ import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.SecurityErrorResponseHandler;
 import com.example.plimap.global.security.TokenBlacklistService;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -333,6 +336,44 @@ class AdminControllerV2Test {
                 .andExpect(jsonPath("$.result.isInternal").value(true))
                 .andExpect(jsonPath("$.result.reportSummary.pin.pending").value(1))
                 .andExpect(jsonPath("$.result.reportSummary.profile.resolved").value(2));
+    }
+
+    @Test
+    void 관리자는_활동_로그를_필터로_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.searchActionLogs(
+                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 900L, AdminAction.PIN_PENALTY, 2L, 1, 50))
+                .thenReturn(new AdminResponse.ActionLogPage(List.of(new AdminResponse.ActionLogItem(
+                        1L, null, 900L, "운영자", AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, "10", 2L,
+                        "벌점 1점 · 1일 정지", "메모")), 1, 1, 50, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/action-logs")
+                        .param("from", "2026-11-01")
+                        .param("to", "2026-11-30")
+                        .param("adminId", "900")
+                        .param("action", "PIN_PENALTY")
+                        .param("targetMemberId", "2")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_ACTION_LOGS_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.items[0].adminNickname").value("운영자"))
+                .andExpect(jsonPath("$.result.items[0].targetId").value("10"))
+                .andExpect(jsonPath("$.result.from").value("2026-11-01"));
+    }
+
+    @Test
+    void 활동_로그_페이지_크기가_범위를_벗어나면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/action-logs")
+                        .param("pageSize", "101")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminQueryService);
     }
 
     @Test

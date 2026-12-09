@@ -32,6 +32,12 @@ final class AdminSwaggerErrorExamples {
                     + "벌점 부여용 닉네임 후보를 찾지 못했습니다."
                     + JSON_SUFFIX;
 
+    static final String INVALID_ACTION_LOG_PERIOD =
+            JSON_PREFIX + "ADMIN_INVALID_ACTION_LOG_PERIOD"
+                    + JSON_MESSAGE_SEPARATOR
+                    + "조회 기간은 최대 1년이며, 시작일은 종료일보다 늦을 수 없습니다."
+                    + JSON_SUFFIX;
+
     private AdminSwaggerErrorExamples() {
     }
 }

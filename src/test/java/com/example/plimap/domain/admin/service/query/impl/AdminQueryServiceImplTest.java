@@ -1,10 +1,16 @@
 package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.entity.AdminActionLog;
 import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.enums.PenaltySanction;
 import com.example.plimap.domain.admin.enums.PenaltyTargetType;
+import com.example.plimap.domain.admin.exception.AdminErrorCode;
+import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
+import com.example.plimap.domain.admin.repository.query.AdminActionLogQueryRepository;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
@@ -26,7 +32,10 @@ import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AdminQueryServiceImplTest {
@@ -53,9 +63,50 @@ class AdminQueryServiceImplTest {
     private final AuthQueryService authQueryService = mock(AuthQueryService.class);
     private final InquiryQueryService inquiryQueryService = mock(InquiryQueryService.class);
     private final PenaltyHistoryRepository penaltyHistoryRepository = mock(PenaltyHistoryRepository.class);
+    private final AdminActionLogQueryRepository adminActionLogQueryRepository = mock(AdminActionLogQueryRepository.class);
+    // 2026-12-07 15:30 UTC = 2026-12-08 00:30 KST
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-07T15:30:00Z"), ZoneOffset.UTC);
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
             pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
-            mock(ProfileImageStorage.class), penaltyHistoryRepository);
+            mock(ProfileImageStorage.class), penaltyHistoryRepository, adminActionLogQueryRepository, clock);
+
+    @Test
+    void 활동_로그_기간을_생략하면_KST_오늘까지_최근_30일을_조회한다() {
+        // given
+        AdminActionLog log = AdminActionLog.create(
+                900L, AdminAction.MEMBER_EMAIL_VIEW, AdminActionTargetType.MEMBER, 1L, 1L, "이메일 원문 열람", null, null);
+        when(adminActionLogQueryRepository.searchLogs(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(log), PageRequest.of(0, 50), 1));
+        when(memberQueryService.findNicknamesByIds(Set.of(900L))).thenReturn(Map.of(900L, "운영자"));
+
+        // when
+        AdminResponse.ActionLogPage result = adminQueryService.searchActionLogs(null, null, null, null, null, 1, 50);
+
+        // then: KST 2026-11-09 00:00 ~ 2026-12-09 00:00(미포함)
+        assertThat(result.from()).isEqualTo(LocalDate.of(2026, 11, 9));
+        assertThat(result.to()).isEqualTo(LocalDate.of(2026, 12, 8));
+        verify(adminActionLogQueryRepository).searchLogs(
+                Instant.parse("2026-11-08T15:00:00Z"), Instant.parse("2026-12-08T15:00:00Z"),
+                null, null, null, PageRequest.of(0, 50));
+        assertThat(result.items()).hasSize(1);
+        assertThat(result.items().get(0).adminNickname()).isEqualTo("운영자");
+        assertThat(result.items().get(0).summary()).isEqualTo("이메일 원문 열람");
+    }
+
+    @Test
+    void 활동_로그_조회_기간이_1년을_넘거나_시작일이_종료일보다_늦으면_거부한다() {
+        LocalDate to = LocalDate.of(2026, 12, 8);
+
+        assertThatThrownBy(() -> adminQueryService.searchActionLogs(to.minusYears(1).minusDays(1), to, null, null, null, 1, 50))
+                .isInstanceOfSatisfying(AdminException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(AdminErrorCode.INVALID_ACTION_LOG_PERIOD));
+        assertThatThrownBy(() -> adminQueryService.searchActionLogs(to.plusDays(1), to, null, null, null, 1, 50))
+                .isInstanceOf(AdminException.class);
+        // 딱 1년은 허용한다.
+        when(adminActionLogQueryRepository.searchLogs(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 50), 0));
+        assertThat(adminQueryService.searchActionLogs(to.minusYears(1), to, null, null, null, 1, 50).total()).isZero();
+    }
 
     @Test
     void 회원_상세에_마스킹_이메일_활동_수_벌점_이력_받은_신고_수를_담는다() {
