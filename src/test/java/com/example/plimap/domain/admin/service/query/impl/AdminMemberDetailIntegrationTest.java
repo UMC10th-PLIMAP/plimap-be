@@ -151,6 +151,27 @@ class AdminMemberDetailIntegrationTest {
         });
     }
 
+    @Test
+    void 삭제된_관리자의_닉네임은_벌점_이력에_내려주지_않는다() {
+        // given: 이전 정책으로 소프트 삭제된 채 남은 관리자
+        Member member = saveMember();
+        Member deletedAdmin = saveMember();
+        deletedAdmin.delete();
+        penaltyHistoryRepository.save(PenaltyHistory.create(member.getId(), PenaltyTargetType.PROFILE, member.getId(),
+                1, PenaltySanction.SUSPEND_1D, deletedAdmin.getId(), null));
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        AdminResponse.MemberDetailV2 result = adminQueryService.getMemberDetailV2(member.getId());
+
+        // then
+        assertThat(result.penaltyHistory()).singleElement().satisfies(item -> {
+            assertThat(item.adminId()).isEqualTo(deletedAdmin.getId());
+            assertThat(item.adminNickname()).isNull();
+        });
+    }
+
     private void saveReport(Report report, boolean reviewed) {
         ReflectionTestUtils.setField(report, "reviewed", reviewed);
         entityManager.persist(report);
