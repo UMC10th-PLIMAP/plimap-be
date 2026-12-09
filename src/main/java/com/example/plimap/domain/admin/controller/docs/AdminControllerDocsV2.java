@@ -108,7 +108,7 @@ public interface AdminControllerDocsV2 {
                       정지 기간은 벌점으로 정해집니다: 1점 1일, 2점 3일, 3점 5일 정지, 4점 자동 탈퇴.
                       result에 처리 후 작성자 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 authorStatus는 WITHDRAWN입니다.
 
-                    memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
+                    memo(선택, 200자)는 관리자 활동 로그에 남고, 벌점을 준 경우 벌점 이력(회원 상세 penaltyHistory[].memo)에도 남습니다.
                     같은 핀에 동시에 벌점을 부여하면 먼저 끝난 처리만 반영되고, 나중 요청은 404입니다.
                     """
     )
@@ -159,7 +159,7 @@ public interface AdminControllerDocsV2 {
                       정지 기간은 벌점으로 정해집니다: 1점 1일, 2점 3일, 3점 5일 정지, 4점 자동 탈퇴.
                       result에 새 닉네임과 처리 후 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 status는 WITHDRAWN입니다.
 
-                    memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
+                    memo(선택, 200자)는 관리자 활동 로그에 남고, 벌점을 준 경우 벌점 이력(회원 상세 penaltyHistory[].memo)에도 남습니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(

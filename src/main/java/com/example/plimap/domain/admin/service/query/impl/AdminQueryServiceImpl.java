@@ -41,6 +41,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -125,7 +126,9 @@ public class AdminQueryServiceImpl implements AdminQueryService {
         return new AdminResponse.MemberListPage(items, memberPage.getTotalElements(), page, pageSize);
     }
 
+    // 벌점 이력과 신고 요약을 한 시점에서 읽는다. 사이에 핀 벌점이 커밋되면 삭제된 신고가 양쪽에서 모두 빠질 수 있다.
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminResponse.MemberDetailV2 getMemberDetailV2(Long memberId) {
         Member member = memberQueryService.getMemberById(memberId);
         // 탈퇴는 하드 삭제라 조회할 수 없다(ADM-05 정책 1). 이전 정책으로 남은 탈퇴·삭제 회원도 뺀다.
