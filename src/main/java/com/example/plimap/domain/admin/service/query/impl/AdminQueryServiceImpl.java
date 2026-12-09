@@ -1,6 +1,9 @@
 package com.example.plimap.domain.admin.service.query.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.entity.PenaltyHistory;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
+import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
@@ -8,8 +11,11 @@ import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.inquiry.service.query.InquiryQueryService;
+import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.exception.MemberErrorCode;
+import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
@@ -21,11 +27,13 @@ import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -45,6 +53,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private final AuthQueryService authQueryService;
     private final InquiryQueryService inquiryQueryService;
     private final ProfileImageStorage profileImageStorage;
+    private final PenaltyHistoryRepository penaltyHistoryRepository;
 
     @Override
     public AdminResponse.ReportedPinPage getReportedPins(PinReportFilter filter, int page, int pageSize) {
@@ -103,6 +112,56 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                 .map(member -> AdminResponse.MemberListItem.of(member, accounts.get(member.getId())))
                 .toList();
         return new AdminResponse.MemberListPage(items, memberPage.getTotalElements(), page, pageSize);
+    }
+
+    // 벌점 이력과 신고 요약을 한 시점에서 읽는다. 사이에 핀 벌점이 커밋되면 삭제된 신고가 양쪽에서 모두 빠질 수 있다.
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminResponse.MemberDetailV2 getMemberDetailV2(Long memberId) {
+        Member member = memberQueryService.getMemberById(memberId);
+        // 탈퇴는 하드 삭제라 조회할 수 없다(ADM-05 정책 1). 이전 정책으로 남은 탈퇴·삭제 회원도 뺀다.
+        if (member.getDeletedAt() != null || member.getStatus() == MemberStatus.WITHDRAWN) {
+            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
+        MemberResponse.MyProfile profile = memberQueryService.getMyProfile(memberId);
+        SocialAccountSummary account = authQueryService.findAccountsByMemberIds(List.of(memberId)).get(memberId);
+
+        List<PenaltyHistory> histories = penaltyHistoryRepository.findByMemberIdOrderByCreatedAtDescIdDesc(memberId);
+        Map<Long, String> adminNicknames = memberQueryService.findNicknamesByIds(
+                histories.stream().map(PenaltyHistory::getAdminId).collect(Collectors.toSet()));
+        List<AdminResponse.PenaltyHistoryItem> historyItems = histories.stream()
+                .map(history -> AdminResponse.PenaltyHistoryItem.of(history, adminNicknames.get(history.getAdminId())))
+                .toList();
+
+        return new AdminResponse.MemberDetailV2(
+                member.getId(),
+                member.getNickname(),
+                profile.profileImageUrl(),
+                member.getIntroduction(),
+                memberQueryService.findGenreNames(memberId),
+                account == null ? null : AdminResponse.maskEmail(account.email()),
+                account == null ? null : account.provider(),
+                member.getCreatedAt(),
+                member.getLastActiveAt(),
+                member.isInternal(),
+                profile.pinCount(),
+                profile.followerCount(),
+                profile.followingCount(),
+                member.getStatus(),
+                member.getPenaltyPoint(),
+                member.getSuspendedUntil(),
+                historyItems,
+                AdminResponse.ReceivedReports.from(reportQueryService.summarizeReceivedReports(memberId),
+                        penalizedPinReports(histories))
+        );
+    }
+
+    // 핀 벌점으로 핀과 함께 삭제된 신고도 처리 완료로 센다.
+    private static long penalizedPinReports(List<PenaltyHistory> histories) {
+        return histories.stream()
+                .filter(history -> history.getTargetType() == PenaltyTargetType.PIN)
+                .mapToLong(PenaltyHistory::getResolvedReportCount)
+                .sum();
     }
 
     @Override

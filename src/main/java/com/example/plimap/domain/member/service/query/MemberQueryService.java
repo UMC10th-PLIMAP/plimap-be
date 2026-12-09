@@ -7,7 +7,9 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -52,4 +54,10 @@ public interface MemberQueryService {
     Pagination<MemberResponse.SearchItem> searchActiveMembers(Long viewerId, String keyword, String cursor, Integer pageSize);
 
     List<MemberResponse.MemberRecommend> getRecommendMembers(Long memberId);
+
+    // 회원이 고른 장르 이름(표시 순서대로)
+    List<String> findGenreNames(Long memberId);
+
+    // 회원 ID별 닉네임. 없는(탈퇴한) 회원은 결과에 넣지 않는다.
+    Map<Long, String> findNicknamesByIds(Collection<Long> memberIds);
 }

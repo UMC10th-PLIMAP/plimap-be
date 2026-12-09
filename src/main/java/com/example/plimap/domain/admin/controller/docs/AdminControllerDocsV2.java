@@ -106,7 +106,7 @@ public interface AdminControllerDocsV2 {
                       정지 기간은 벌점으로 정해집니다: 1점 1일, 2점 3일, 3점 5일 정지, 4점 자동 탈퇴.
                       result에 처리 후 작성자 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 authorStatus는 WITHDRAWN입니다.
 
-                    memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
+                    memo(선택, 200자)는 관리자 활동 로그에 남고, 벌점을 준 경우 벌점 이력(회원 상세 penaltyHistory[].memo)에도 남습니다.
                     같은 핀에 동시에 벌점을 부여하면 먼저 끝난 처리만 반영되고, 나중 요청은 404입니다.
                     """
     )
@@ -157,7 +157,7 @@ public interface AdminControllerDocsV2 {
                       정지 기간은 벌점으로 정해집니다: 1점 1일, 2점 3일, 3점 5일 정지, 4점 자동 탈퇴.
                       result에 새 닉네임과 처리 후 벌점·상태·정지 해제 일시를 담습니다. 자동 탈퇴면 status는 WITHDRAWN입니다.
 
-                    memo(선택, 200자)는 관리자 활동 로그에만 남습니다.
+                    memo(선택, 200자)는 관리자 활동 로그에 남고, 벌점을 준 경우 벌점 이력(회원 상세 penaltyHistory[].memo)에도 남습니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -289,6 +289,34 @@ public interface AdminControllerDocsV2 {
             @PathVariable Long memberId,
             @RequestBody @Valid AdminReqDTO.ChangeInternal request
     );
+
+    @Operation(
+            summary = "회원 상세 조회",
+            description = """
+                    회원 상세를 조회합니다(ADM-05). 이메일은 마스킹해서 주고, 원문은 이메일 원문 조회 API로 봅니다.
+                    - 기본 정보: 프로필 사진, 닉네임, 자기소개, 장르, 가입 경로, 가입일, 최근 접속일, 내부 계정 여부
+                    - 활동: 등록 핀 수, 팔로워·팔로잉 수
+                    - 벌점 이력(penaltyHistory): 전체 이력 최신순. sanction은 SUSPEND_1D / SUSPEND_3D / SUSPEND_5D / AUTO_WITHDRAW / PERMANENT_WITHDRAW(v1 영구 제재)
+                    - 받은 신고(reportSummary): 핀·프로필 신고 수. pending은 처리 전, resolved는 처리 완료
+                    lastActiveAt은 로그인·토큰 재발급 때 갱신하며, 그 뒤로 접속하지 않은 기존 회원은 null입니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "회원이 없거나 탈퇴한 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "MEMBER_NOT_FOUND",
+                            summary = "회원 없음",
+                            value = AdminSwaggerErrorExamples.MEMBER_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.MemberDetailV2> getMemberDetail(@PathVariable Long memberId);
 
     @Operation(
             summary = "회원 이메일 원문 조회",
