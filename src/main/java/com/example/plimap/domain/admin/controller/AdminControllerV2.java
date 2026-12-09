@@ -9,6 +9,7 @@ import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.global.apiPayload.ApiResponse;
@@ -18,10 +19,12 @@ import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -148,5 +151,33 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
     @GetMapping("/dashboard")
     public ApiResponse<AdminResponse.Dashboard> getDashboard() {
         return ApiResponse.success(AdminSuccessCode.DASHBOARD_FETCHED, adminQueryService.getDashboard());
+    }
+
+    @Override
+    @GetMapping("/home/weekly-top-tracks")
+    public ApiResponse<WeeklyRankingOverview> getWeeklyRanking() {
+        return ApiResponse.success(AdminSuccessCode.WEEKLY_RANKING_FETCHED, adminQueryService.getWeeklyRanking());
+    }
+
+    @Override
+    @PutMapping("/home/weekly-top-tracks/excluded/{trackId}")
+    public ApiResponse<Void> excludeRankingTrack(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long trackId,
+            @RequestBody(required = false) @Valid AdminReqDTO.RankingExclusion request
+    ) {
+        adminCommandService.excludeRankingTrack(authMember.getMember().getId(), trackId,
+                request == null ? null : request.reason());
+        return ApiResponse.success(AdminSuccessCode.RANKING_TRACK_EXCLUDED, null);
+    }
+
+    @Override
+    @DeleteMapping("/home/weekly-top-tracks/excluded/{trackId}")
+    public ApiResponse<Void> includeRankingTrack(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long trackId
+    ) {
+        adminCommandService.includeRankingTrack(authMember.getMember().getId(), trackId);
+        return ApiResponse.success(AdminSuccessCode.RANKING_TRACK_INCLUDED, null);
     }
 }

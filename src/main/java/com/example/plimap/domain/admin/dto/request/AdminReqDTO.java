@@ -108,4 +108,12 @@ public final class AdminReqDTO {
             Boolean isInternal
     ) {
     }
+
+    @Schema(name = "AdminRankingExclusionRequest")
+    public record RankingExclusion(
+            @Size(max = 200, message = "제외 사유는 200자 이하로 입력해주세요.")
+            @Schema(description = "제외 사유(선택, 200자 이하). 관리자 활동 로그에도 남습니다.", example = "같은 곡 반복 등록")
+            String reason
+    ) {
+    }
 }

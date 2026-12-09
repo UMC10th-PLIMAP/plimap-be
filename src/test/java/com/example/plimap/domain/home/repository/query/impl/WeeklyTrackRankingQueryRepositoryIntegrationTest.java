@@ -100,6 +100,20 @@ class WeeklyTrackRankingQueryRepositoryIntegrationTest {
     }
 
     @Test
+    void 랭킹_제외_곡은_집계에서_빠진다() {
+        // given
+        long excluded = fixture.track();
+        long kept = fixture.track();
+        fixture.pin(excluded, fixture.place("01", "제외동"), TIME, 0, 0);
+        fixture.pin(excluded, fixture.place("02", "제외동"), TIME, 0, 0);
+        fixture.pin(kept, fixture.place("03", "정상동"), TIME, 0, 0);
+        jdbc.update("INSERT INTO ranking_excluded_track(track_id, admin_id, created_at) VALUES (?, 1, now())", excluded);
+
+        // when & then
+        assertThat(repository.aggregate(PERIOD)).extracting(WeeklyTrackRankingAggregate::trackId).containsExactly(kept);
+    }
+
+    @Test
     void 정지회원과_비공개핀은_포함하고_누적_장소곡_카운터는_사용하지_않는다() {
         // given
         long pin = fixture.pin(fixture.track(), fixture.place("01", "정상동"), TIME, 0, 0);

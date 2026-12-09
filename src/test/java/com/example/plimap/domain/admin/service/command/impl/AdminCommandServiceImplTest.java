@@ -11,6 +11,7 @@ import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -86,6 +87,9 @@ class AdminCommandServiceImplTest {
 
     @Mock
     private AdminActionLogRepository adminActionLogRepository;
+
+    @Mock
+    private WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
 
     @Mock
     private PenaltyHistoryRepository penaltyHistoryRepository;
@@ -434,6 +438,48 @@ class AdminCommandServiceImplTest {
         assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.MEMBER);
         assertThat(log.getTargetId()).isEqualTo(String.valueOf(ADMIN_ID));
         assertThat(log.getTargetMemberId()).isNull();
+    }
+
+    @Test
+    void 랭킹_제외는_새로_제외했을_때만_활동_로그에_남긴다() {
+        // given
+        when(weeklyTrackRankingCommandService.excludeTrack(10L, ADMIN_ID, "반복 등록")).thenReturn(true);
+
+        // when
+        adminCommandService.excludeRankingTrack(ADMIN_ID, 10L, "반복 등록");
+
+        // then
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.RANKING_TRACK_EXCLUDE);
+        assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.TRACK);
+        assertThat(log.getTargetId()).isEqualTo("10");
+        assertThat(log.getMemo()).isEqualTo("반복 등록");
+    }
+
+    @Test
+    void 이미_제외된_곡이나_제외되지_않은_곡의_해제는_활동_로그에_남기지_않는다() {
+        // given
+        when(weeklyTrackRankingCommandService.excludeTrack(10L, ADMIN_ID, null)).thenReturn(false);
+        when(weeklyTrackRankingCommandService.includeTrack(11L)).thenReturn(false);
+
+        // when
+        adminCommandService.excludeRankingTrack(ADMIN_ID, 10L, null);
+        adminCommandService.includeRankingTrack(ADMIN_ID, 11L);
+
+        // then
+        verifyNoInteractions(adminActionLogRepository);
+    }
+
+    @Test
+    void 랭킹_제외_해제를_활동_로그에_남긴다() {
+        // given
+        when(weeklyTrackRankingCommandService.includeTrack(10L)).thenReturn(true);
+
+        // when
+        adminCommandService.includeRankingTrack(ADMIN_ID, 10L);
+
+        // then
+        assertThat(savedLog().getAction()).isEqualTo(AdminAction.RANKING_TRACK_INCLUDE);
     }
 
     private PenaltyHistory savedHistory() {

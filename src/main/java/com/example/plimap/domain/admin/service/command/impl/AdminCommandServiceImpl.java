@@ -13,6 +13,7 @@ import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
@@ -57,6 +58,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     private final AuthQueryService authQueryService;
     private final AdminActionLogRepository adminActionLogRepository;
     private final PenaltyHistoryRepository penaltyHistoryRepository;
+    private final WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
 
     @Override
     public void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty) {
@@ -225,6 +227,22 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         reportCommandService.markMemberReportsReviewed(memberId);
         recordAction(adminId, AdminAction.PROFILE_REPORT_DISMISS, AdminActionTargetType.MEMBER, memberId, memberId,
                 "신고 반려", memo);
+    }
+
+    @Override
+    public void excludeRankingTrack(Long adminId, Long trackId, String reason) {
+        if (weeklyTrackRankingCommandService.excludeTrack(trackId, adminId, reason)) {
+            recordAction(adminId, AdminAction.RANKING_TRACK_EXCLUDE, AdminActionTargetType.TRACK, trackId, null,
+                    "주간 랭킹 제외", reason);
+        }
+    }
+
+    @Override
+    public void includeRankingTrack(Long adminId, Long trackId) {
+        if (weeklyTrackRankingCommandService.includeTrack(trackId)) {
+            recordAction(adminId, AdminAction.RANKING_TRACK_INCLUDE, AdminActionTargetType.TRACK, trackId, null,
+                    "주간 랭킹 제외 해제");
+        }
     }
 
     // 처리 후 누적 벌점을 함께 남긴다. 자동 탈퇴하면 회원 하드 삭제와 함께 DB에서 지워진다(정책 2-2).
