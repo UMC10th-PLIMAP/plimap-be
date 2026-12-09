@@ -143,4 +143,10 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
                 adminQueryService.searchActionLogs(from, to, adminId, action, targetMemberId, page, pageSize)
         );
     }
+
+    @Override
+    @GetMapping("/dashboard")
+    public ApiResponse<AdminResponse.Dashboard> getDashboard() {
+        return ApiResponse.success(AdminSuccessCode.DASHBOARD_FETCHED, adminQueryService.getDashboard());
+    }
 }

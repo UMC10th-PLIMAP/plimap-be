@@ -88,4 +88,26 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     @Modifying
     @Query("delete from Member m where m.id = :memberId")
     void hardDeleteById(Long memberId);
+
+    // 대시보드 실사용자 수(ADM-01): 탈퇴·삭제·내부 계정·관리자를 뺀다. 전체는 joinedFrom에 아주 이른 시각을 준다.
+    @Query("""
+            select count(m) from Member m
+            where m.deletedAt is null
+              and m.status <> com.example.plimap.domain.member.enums.MemberStatus.WITHDRAWN
+              and m.internal = false
+              and m.role <> com.example.plimap.domain.member.enums.MemberRole.ADMIN
+              and m.createdAt >= :joinedFrom
+            """)
+    long countRealMembersJoinedSince(@Param("joinedFrom") Instant joinedFrom);
+
+    // 지금 정지 중인 실사용자 수. 정지가 끝났지만 아직 풀리지 않은(다음 요청 때 풀리는) 회원은 뺀다.
+    @Query("""
+            select count(m) from Member m
+            where m.deletedAt is null
+              and m.status = com.example.plimap.domain.member.enums.MemberStatus.SUSPENDED
+              and m.suspendedUntil > :now
+              and m.internal = false
+              and m.role <> com.example.plimap.domain.member.enums.MemberRole.ADMIN
+            """)
+    long countSuspendedRealMembers(@Param("now") Instant now);
 }

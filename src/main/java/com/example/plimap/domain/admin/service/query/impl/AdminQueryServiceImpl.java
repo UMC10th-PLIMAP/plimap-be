@@ -11,6 +11,7 @@ import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.repository.query.AdminActionLogQueryRepository;
 import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
@@ -31,6 +32,7 @@ import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -56,6 +58,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private static final int REPORT_HIDE_THRESHOLD = 10;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int DEFAULT_LOG_PERIOD_DAYS = 30;
+    private static final int DASHBOARD_DAYS = 7;
 
     private final PinQueryService pinQueryService;
     private final MemberQueryService memberQueryService;
@@ -174,6 +177,49 @@ public class AdminQueryServiceImpl implements AdminQueryService {
                 .filter(history -> history.getTargetType() == PenaltyTargetType.PIN)
                 .mapToLong(PenaltyHistory::getResolvedReportCount)
                 .sum();
+    }
+
+    @Override
+    public AdminResponse.Dashboard getDashboard() {
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, KST);
+        Instant todayStart = today.atStartOfDay(KST).toInstant();
+        Instant monthStart = today.withDayOfMonth(1).atStartOfDay(KST).toInstant();
+        Instant nextMonthStart = today.withDayOfMonth(1).plusMonths(1).atStartOfDay(KST).toInstant();
+
+        // 신고 지표는 목록 API와 같은 조건으로 세어 숫자가 어긋나지 않게 한다.
+        AdminResponse.TargetCount pendingReports = new AdminResponse.TargetCount(
+                countReportedPins(PinReportFilter.ALL), countReportedMembers(PinReportFilter.ALL));
+        AdminResponse.TargetCount autoHidden = new AdminResponse.TargetCount(
+                countReportedPins(PinReportFilter.AUTO_HIDDEN), countReportedMembers(PinReportFilter.AUTO_HIDDEN));
+
+        LocalDate weekStart = today.minusDays(DASHBOARD_DAYS - 1);
+        Map<LocalDate, Long> pinsByDay = pinQueryService.countRegisteredPinsByDay(weekStart, today);
+        List<AdminResponse.DailyCount> daily = weekStart.datesUntil(today.plusDays(1))
+                .map(date -> new AdminResponse.DailyCount(date, pinsByDay.getOrDefault(date, 0L)))
+                .toList();
+
+        return new AdminResponse.Dashboard(
+                pendingReports,
+                autoHidden,
+                new AdminResponse.MemberCount(
+                        memberQueryService.countRealMembersJoinedSince(Instant.EPOCH),
+                        memberQueryService.countRealMembersJoinedSince(todayStart)),
+                new AdminResponse.PinActivity(pinsByDay.getOrDefault(today, 0L), daily),
+                memberQueryService.countSuspendedRealMembers(now),
+                new AdminResponse.WithdrawalCount(
+                        memberQueryService.countWithdrawals(WithdrawnBanReason.VOLUNTARY, monthStart, nextMonthStart),
+                        memberQueryService.countWithdrawals(WithdrawnBanReason.PENALTY, monthStart, nextMonthStart)),
+                now
+        );
+    }
+
+    private long countReportedPins(PinReportFilter filter) {
+        return pinQueryService.findReportedPins(filter, PageRequest.of(0, 1)).getTotalElements();
+    }
+
+    private long countReportedMembers(PinReportFilter filter) {
+        return memberQueryService.findReportedMembers(filter, PageRequest.of(0, 1)).getTotalElements();
     }
 
     @Override

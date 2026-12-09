@@ -40,10 +40,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -246,5 +248,16 @@ public class PinQueryServiceImpl implements PinQueryService {
     @Override
     public Pagination<PinResponse.Feed> getHomeRecentPinList(Long memberId, String cursor, Integer pageSize, PinRequest.UserLocation request, Boolean within500m) {
         return pinQueryRepository.getHomeRecentPinList(memberId, cursor, pageSize, request, within500m);
+    }
+
+    @Override
+    public Map<LocalDate, Long> countRegisteredPinsByDay(LocalDate from, LocalDate to) {
+        return pinRepository.countRegisteredByDay(from, to).stream()
+                .collect(Collectors.toMap(row -> toLocalDate(row[0]), row -> ((Number) row[1]).longValue()));
+    }
+
+    // 네이티브 조회의 DATE는 드라이버 설정에 따라 java.sql.Date로 올 수 있다.
+    private static LocalDate toLocalDate(Object value) {
+        return value instanceof java.sql.Date date ? date.toLocalDate() : (LocalDate) value;
     }
 }

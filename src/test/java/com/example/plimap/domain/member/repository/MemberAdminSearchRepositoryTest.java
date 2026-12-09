@@ -4,6 +4,7 @@ import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.support.PostgisContainerConfiguration;
@@ -136,6 +137,28 @@ class MemberAdminSearchRepositoryTest {
         assertThat(reloaded.isInternal()).isTrue();
         assertThat(reloaded.getPenaltyPoint()).isEqualTo(2);
         assertThat(withdrawnChanged).isZero();
+    }
+
+    @Test
+    void 대시보드_회원_수는_내부_관리자_탈퇴_삭제_계정을_빼고_센다() {
+        // given: 관리자 1명과, 정지 기간이 남은 정지 회원·끝난 정지 회원을 둔다
+        memberRepository.save(Member.create(MemberRole.ADMIN));
+        Instant now = Instant.now();
+        entityManager.createQuery("update Member m set m.suspendedUntil = :until where m.id = :id")
+                .setParameter("until", now.plus(1, ChronoUnit.DAYS))
+                .setParameter("id", googleSuspended.getId())
+                .executeUpdate();
+        Member expired = save("정지만료", MemberStatus.SUSPENDED, AuthProvider.KAKAO, "expired@test.com");
+        entityManager.createQuery("update Member m set m.suspendedUntil = :until where m.id = :id")
+                .setParameter("until", now.minus(1, ChronoUnit.DAYS))
+                .setParameter("id", expired.getId())
+                .executeUpdate();
+        entityManager.clear();
+
+        // when & then
+        assertThat(memberRepository.countRealMembersJoinedSince(Instant.EPOCH)).isEqualTo(3);
+        assertThat(memberRepository.countRealMembersJoinedSince(now.plus(1, ChronoUnit.HOURS))).isZero();
+        assertThat(memberRepository.countSuspendedRealMembers(now)).isEqualTo(1);
     }
 
     private List<Long> searchIds(String query, MemberStatus status, AuthProvider provider, boolean includeInternal) {

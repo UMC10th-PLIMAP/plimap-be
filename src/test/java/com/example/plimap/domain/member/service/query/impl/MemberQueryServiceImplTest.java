@@ -13,6 +13,7 @@ import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.repository.MemberWithdrawalRecordRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
@@ -48,7 +49,8 @@ class MemberQueryServiceImplTest {
     private final JPAQueryFactory jpaQueryFactory = mock(JPAQueryFactory.class);
     private final MemberQueryServiceImpl memberQueryService =
             new MemberQueryServiceImpl(memberRepository, memberFollowRepository, mock(MemberBlockRepository.class), memberQueryRepository,
-                    profileImageStorage, pinQueryService, mock(ReportQueryService.class), memberConverter, jpaQueryFactory);
+                    profileImageStorage, pinQueryService, mock(ReportQueryService.class), memberConverter, jpaQueryFactory,
+                    mock(MemberWithdrawalRecordRepository.class));
 
     @Test
     void 활성_회원을_조회한다() {
