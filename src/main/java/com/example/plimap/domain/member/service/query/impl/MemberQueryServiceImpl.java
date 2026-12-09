@@ -285,9 +285,10 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         if (memberIds.isEmpty()) {
             return Map.of();
         }
-        // 온보딩 전(닉네임 없음) 회원은 빼서 호출부가 닉네임을 null로 받게 한다. toMap은 null 값을 받지 않는다.
+        // 온보딩 전(닉네임 없음)·삭제·탈퇴 회원은 빼서 호출부가 닉네임을 null로 받게 한다. toMap은 null 값을 받지 않는다.
         return memberRepository.findAllById(memberIds).stream()
                 .filter(member -> member.getNickname() != null)
+                .filter(member -> member.getDeletedAt() == null && member.getStatus() != MemberStatus.WITHDRAWN)
                 .collect(Collectors.toMap(Member::getId, Member::getNickname));
     }
 
