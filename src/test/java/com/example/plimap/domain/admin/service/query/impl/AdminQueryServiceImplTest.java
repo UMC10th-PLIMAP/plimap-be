@@ -227,7 +227,7 @@ class AdminQueryServiceImplTest {
         ReflectionTestUtils.setField(member, "penaltyPoint", 2);
         when(memberQueryService.getMemberById(1L)).thenReturn(member);
         when(memberQueryService.getMyProfile(1L)).thenReturn(new MemberResponse.MyProfile(
-                1L, "회원", null, "소개", "https://cdn/profile.png", 3, 4, null, 5, false,
+                1L, "회원", null, "소개", "https://cdn/profile.png", 3, 4, null, 5, false, true, false,
                 MemberStatus.SUSPENDED, null, null, null, 2, null));
         when(memberQueryService.findGenreNames(1L)).thenReturn(List.of("K-POP", "Hip-Hop/Rap"));
         when(authQueryService.findAccountsByMemberIds(List.of(1L)))
