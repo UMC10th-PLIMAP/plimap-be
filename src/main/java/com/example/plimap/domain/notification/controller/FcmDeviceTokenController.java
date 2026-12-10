@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v2/notifications/device-token")
+@RequestMapping("/api/v1/notifications/device-token")
 public class FcmDeviceTokenController implements FcmDeviceTokenControllerDocs {
 
     private final FcmSessionCommandService sessions;

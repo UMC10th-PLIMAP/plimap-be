@@ -4,7 +4,7 @@
 
 ## 등록과 갱신
 
-로그인과 알림 권한 승인 뒤, 그리고 Firebase SDK의 토큰 갱신 콜백에서 `PUT /api/v2/notifications/device-token`을 호출합니다. 기존 Bearer Access Token을 사용합니다. 현재 계정의 등록 호출을 직렬화하고 SDK의 최신 토큰을 보냅니다.
+로그인과 알림 권한 승인 뒤, 그리고 Firebase SDK의 토큰 갱신 콜백에서 `PUT /api/v1/notifications/device-token`을 호출합니다. 기존 Bearer Access Token을 사용합니다. 현재 계정의 등록 호출을 직렬화하고 SDK의 최신 토큰을 보냅니다.
 
 ```json
 {"token":"example-fcm-token"}
@@ -14,7 +14,7 @@
 {"isSuccess":true,"code":"NOTIFICATION_DEVICE_TOKEN_REGISTERED_SUCCESS","message":"FCM 토큰을 등록했습니다.","result":null}
 ```
 
-`DELETE /api/v2/notifications/device-token`은 Bearer Access Token만 필요합니다. 본문 없이 현재 세션의 등록을 삭제합니다. 등록이 없으면 같은 성공 응답을 반환합니다. 정지 중에도 현재 세션의 수신 해제는 가능합니다.
+`DELETE /api/v1/notifications/device-token`은 Bearer Access Token만 필요합니다. 본문 없이 현재 세션의 등록을 삭제합니다. 등록이 없으면 같은 성공 응답을 반환합니다. 정지 중에도 현재 세션의 수신 해제는 가능합니다.
 
 ```json
 {"isSuccess":true,"code":"NOTIFICATION_DEVICE_TOKEN_DELETED_SUCCESS","message":"FCM 토큰을 삭제했습니다.","result":null}

@@ -30,7 +30,7 @@ public class MemberStatusInterceptor implements HandlerInterceptor {
     private static final Set<AllowedRequest> ALLOWED_DURING_RESTRICTION = Set.of(
             new AllowedRequest(HttpMethod.GET, "/api/v1/auth/csrf"),
             new AllowedRequest(HttpMethod.DELETE, "/api/v1/auth/logout"),
-            new AllowedRequest(HttpMethod.DELETE, "/api/v2/notifications/device-token"),
+            new AllowedRequest(HttpMethod.DELETE, "/api/v1/notifications/device-token"),
             new AllowedRequest(HttpMethod.GET, "/api/v1/members/me"),
             new AllowedRequest(HttpMethod.DELETE, "/api/v1/members/me"),
             // 정지/탈퇴 회원도 제재 이의제기 등 문의는 남길 수 있어야 한다.

@@ -215,7 +215,7 @@ class SecurityIntegrationTest {
 
     @Test
     void 미인증_토큰_등록_요청은_거부한다() throws Exception {
-        mockMvc.perform(put("/api/v2/notifications/device-token")
+        mockMvc.perform(put("/api/v1/notifications/device-token")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token")
                         .contentType("application/json")
                         .content("{\"token\":\"test-fcm-token\"}"))
@@ -225,7 +225,7 @@ class SecurityIntegrationTest {
 
     @Test
     void 기존_JWT의_v2_토큰_등록에는_재로그인_오류를_반환한다() throws Exception {
-        mockMvc.perform(put("/api/v2/notifications/device-token")
+        mockMvc.perform(put("/api/v1/notifications/device-token")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
                         .contentType("application/json")
                         .content("{\"token\":\"test-fcm-token\"}"))
@@ -237,13 +237,13 @@ class SecurityIntegrationTest {
     void 서명된_세션으로_등록하고_본문_없이_삭제한다() throws Exception {
         var sessionId = java.util.UUID.randomUUID();
         when(jwtUtil.getFcmSessionId(ACCESS_TOKEN)).thenReturn(sessionId);
-        mockMvc.perform(put("/api/v2/notifications/device-token")
+        mockMvc.perform(put("/api/v1/notifications/device-token")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
                         .contentType("application/json")
                         .content("{\"token\":\"test-fcm-token\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("NOTIFICATION_DEVICE_TOKEN_REGISTERED_SUCCESS"));
-        mockMvc.perform(delete("/api/v2/notifications/device-token")
+        mockMvc.perform(delete("/api/v1/notifications/device-token")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("NOTIFICATION_DEVICE_TOKEN_DELETED_SUCCESS"));
