@@ -67,9 +67,10 @@ public class PinCommandServiceImpl implements PinCommandService {
     @Override
     public PinResponse.Summary createPin(Member currentMember, PinRequest.Create request) {
 
-        // 하루 1회 등록 제한(정책 2-4). 동시 요청은 uk_pin_member_registered_on이 최종으로 막는다.
+        // 일반 등록의 동시 요청은 uk_pin_member_registered_on이 최종으로 막는다.
+        boolean tester = currentMember.isTester();
         LocalDate today = PinRegistrationDay.today(clock);
-        if (pinRepository.existsByMember_IdAndRegisteredOn(currentMember.getId(), today)) {
+        if (!tester && pinRepository.existsByMember_IdAndRegisteredOn(currentMember.getId(), today)) {
             throw new PinException(PinErrorCode.PIN_DAILY_LIMIT_EXCEEDED);
         }
 
@@ -77,7 +78,9 @@ public class PinCommandServiceImpl implements PinCommandService {
         Place place = placeQueryService.getActivePlace(request.placeId());
 
         // 현위치와 장소 사이 거리가 500m 이하인지 검증
-        pinLocationValidator.validateWithin500m(request.userLatitude(), request.userLongitude(), place);
+        if (!tester) {
+            pinLocationValidator.validateWithin500m(request.userLatitude(), request.userLongitude(), place);
+        }
 
         // 노래 등록/조회
         PlaceTrack placeTrack = trackCommandService.getOrCreatePlaceTrack(place, TrackCommand.Create.builder().itunesTrackId(request.itunesTrackId()).build());

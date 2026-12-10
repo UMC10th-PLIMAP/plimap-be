@@ -77,10 +77,10 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
-    public PinResponse.PinAvailability validatePinAvailability(PinRequest.PinAvailability request) {
+    public PinResponse.PinAvailability validatePinAvailability(Member member, PinRequest.PinAvailability request) {
         // 현위치와 장소 사이 거리가 500m 이하인지 검증
         double distanceFromUserMeters = pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(), request.latitude(), request.longitude());
-        if (distanceFromUserMeters > 500) {
+        if (!member.isTester() && distanceFromUserMeters > 500) {
             return PinConverter.toPinAvailability(AvailabilityStatus.OUT_OF_RANGE, false, distanceFromUserMeters, null);
         }
 
@@ -123,7 +123,7 @@ public class PinQueryServiceImpl implements PinQueryService {
         double distance = pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(),
                 place.getLocation().getY(), place.getLocation().getX());
 
-        boolean hasDistanceAccess = distance <= 500;
+        boolean hasDistanceAccess = member.isTester() || distance <= 500;
         boolean hasMyPinAccess = validatePlacePinAccessByMember(member, place);
         boolean hasLikeAccess = placeTrackLikeQueryService.existsActivePlaceTrackLikedByMemberAtPlace(member.getId(), place.getId());
 

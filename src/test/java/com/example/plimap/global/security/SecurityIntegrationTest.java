@@ -371,6 +371,18 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void 관리자_전용_경로는_테스터이면_거부한다() throws Exception {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(tester));
+
+        // when, then
+        mockMvc.perform(get(ADMIN_PATH)
+                        .cookie(new Cookie("accessToken", ACCESS_TOKEN)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void 관리자_전용_경로는_관리자_회원이면_허용한다() throws Exception {
         Member admin = Member.builder().role(MemberRole.ADMIN).build();
         when(memberRepository.findById(1L)).thenReturn(Optional.of(admin));

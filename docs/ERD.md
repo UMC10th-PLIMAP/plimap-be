@@ -2,7 +2,7 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.14.0 | 2026-12-01
+> v0.22.0 | 2026-12-08
 
 ---
 
@@ -97,7 +97,7 @@ pin ─── 1:N ─ notification (PIN 등록·좋아요 알림, nullable)
 
 ~~~java
 MemberStatus: ACTIVE, SUSPENDED, WITHDRAWN
-MemberRole: USER, ADMIN
+MemberRole: USER, ADMIN, TESTER
 WithdrawalReason: VOLUNTARY, PENALTY
 AuthProvider: KAKAO, GOOGLE, APPLE
 TermsType: SERVICE, PRIVACY, LOCATION, MARKETING
@@ -132,7 +132,7 @@ AdminActionTargetType: PIN, MEMBER, TRACK, GENRE_MAPPING
 | `PlaceTrackSort` | 장소의 곡 목록을 인기순·최신순 중 어떤 기준으로 조회할지 표현 | API 요청용, DB에 저장하지 않음 |
 | `AvailabilityStatus` | 현재 위치와 장소·기존 PIN 상태를 바탕으로 PIN 등록 가능 여부와 불가 사유를 표현 | API 응답용 계산값, DB에 저장하지 않음 |
 | `NicknameCheckFailReason` | 닉네임 사용 불가 사유를 길이·형식·금칙어·중복 기준으로 표현 | API 응답용 계산값, DB에 저장하지 않음 |
-| `MemberRole` | 회원이 일반 사용자인지 관리자인지 구분 | `member.role`에 저장 |
+| `MemberRole` | 일반 회원, 관리자, 핀 등록·열람 예외를 가진 테스트 회원 | `member.role`에 저장 |
 | `WithdrawalReason` | (사용 중단) 이전 정책의 탈퇴 사유. 앱 코드에서 제거했고 컬럼은 후속 Migration에서 삭제 | `member.withdrawal_reason`(사용 중단) |
 | `AuthProvider` | 회원이 인증한 소셜 로그인 제공자 | `social_account.provider`에 저장 (`member.join_provider`는 사용 중단, 후속 Migration에서 삭제) |
 | `TermsType` | 약관이 서비스 이용약관인지 개인정보 처리방침인지 구분 | `terms.type`에 저장 |
@@ -219,7 +219,7 @@ CREATE TABLE member
     CONSTRAINT chk_member_suspended_until_status
         CHECK (suspended_until IS NULL OR status = 'SUSPENDED'),
     CONSTRAINT chk_member_role
-        CHECK (role IN ('USER', 'ADMIN')),
+        CHECK (role IN ('USER', 'ADMIN', 'TESTER')),
     CONSTRAINT chk_member_report_count
         CHECK (report_count >= 0),
     CONSTRAINT chk_member_last_penalty_category
@@ -641,7 +641,8 @@ CREATE TABLE pin
     is_feed_public BOOLEAN      NOT NULL DEFAULT TRUE,
     like_count     INTEGER      NOT NULL DEFAULT 0,
     report_count   INTEGER      NOT NULL DEFAULT 0,
-    registered_on  DATE,         -- 등록일(KST), 하루 1회 등록 제한 기준. 제한 도입 전 핀은 NULL
+    registered_on  DATE,         -- 등록일(KST). 제한 도입 전 핀은 NULL
+    daily_limit_applies BOOLEAN NOT NULL DEFAULT TRUE, -- 등록 당시 하루 1회 한도 적용 여부
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at     TIMESTAMPTZ,
@@ -665,9 +666,14 @@ CREATE UNIQUE INDEX uk_pin_member_place_active
     ON pin (member_id, place_id)
     WHERE deleted_at IS NULL;
 
--- 하루 1회 등록 제한. 삭제된 핀도 그날 등록으로 세므로 deleted_at 조건이 없다.
+-- 일반 등록에 하루 1회 한도를 적용한다. 삭제된 핀도 그날 등록으로 센다.
 CREATE UNIQUE INDEX uk_pin_member_registered_on
-    ON pin (member_id, registered_on);
+    ON pin (member_id, registered_on)
+    WHERE daily_limit_applies;
+
+CREATE INDEX idx_pin_member_registered_on
+    ON pin (member_id, registered_on)
+    WHERE registered_on IS NOT NULL;
 
 CREATE INDEX idx_pin_place_created
     ON pin (place_id, created_at DESC)
@@ -1124,3 +1130,4 @@ CREATE TABLE pin_daily_count
 | 0.19.0 | 2026-12-08 | track에 iTunes 장르 `itunes_genre` 컬럼, 곡별 iTunes 곡 ID 연결 `track_itunes_link` 테이블 추가 (ADM-07 선행) |
 | 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |
 | 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |
+| 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |

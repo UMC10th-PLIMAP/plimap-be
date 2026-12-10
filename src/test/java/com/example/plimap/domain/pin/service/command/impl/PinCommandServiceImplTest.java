@@ -270,6 +270,28 @@ class PinCommandServiceImplTest {
     }
 
     @Test
+    void 테스터는_원거리에서_같은_날_핀을_등록하고_KST_등록일을_보존한다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+        PinRequest.Create request = new PinRequest.Create(35.0, 129.0, 1L, 1L, 0, "소개", List.of(), true);
+
+        // when
+        pinCommandService.createPin(tester, request);
+
+        // then
+        ArgumentCaptor<Pin> pinCaptor = ArgumentCaptor.forClass(Pin.class);
+        verify(pinRepository).saveAndFlush(pinCaptor.capture());
+        assertThat(pinCaptor.getValue().getRegisteredOn()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(pinCaptor.getValue().isDailyLimitApplies()).isFalse();
+        verify(pinRepository, never()).existsByMember_IdAndRegisteredOn(anyLong(), any());
+        verify(pinLocationValidator, never()).validateWithin500m(anyDouble(), anyDouble(), any());
+        verify(pinRepository).existsByMemberAndPlaceAndDeletedAtIsNull(tester, place);
+    }
+
+    @Test
     void 동시_요청이_하루_제한_유니크에_걸리면_하루_제한_예외로_변환한다() {
         stubCreatePinUntilSave();
         when(pinRepository.saveAndFlush(any(Pin.class))).thenThrow(new DataIntegrityViolationException("dup",

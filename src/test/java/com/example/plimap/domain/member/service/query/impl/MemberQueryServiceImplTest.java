@@ -4,6 +4,7 @@ import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
@@ -259,10 +260,29 @@ class MemberQueryServiceImplTest {
         assertThat(result.profileImageUrl()).isEqualTo("https://example.com/key");
         assertThat(result.pinCount()).isEqualTo(9L);
         assertThat(result.pinRegisteredToday()).isTrue();
+        assertThat(result.canRegisterPinToday()).isFalse();
+        assertThat(result.pinDistanceLimitExempt()).isFalse();
         assertThat(result.status()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(result.suspendedUntil()).isNull();
         assertThat(result.reasonCategory()).isNull();
         assertThat(result.reasonDetail()).isNull();
+    }
+
+    @Test
+    void 테스터의_내_프로필에_등록_이력과_핀_제한_면제를_함께_표시한다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(tester));
+        when(pinQueryService.hasRegisteredPinToday(1L)).thenReturn(true);
+
+        // when
+        MemberResponse.MyProfile result = memberQueryService.getMyProfile(1L);
+
+        // then
+        assertThat(result.pinRegisteredToday()).isTrue();
+        assertThat(result.canRegisterPinToday()).isTrue();
+        assertThat(result.pinDistanceLimitExempt()).isTrue();
     }
 
     @Test

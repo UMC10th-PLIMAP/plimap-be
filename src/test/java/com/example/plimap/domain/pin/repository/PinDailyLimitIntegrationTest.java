@@ -1,17 +1,25 @@
 package com.example.plimap.domain.pin.repository;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
+import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.entity.Pin;
+import com.example.plimap.domain.pin.exception.PinException;
+import com.example.plimap.domain.pin.service.command.PinCommandService;
+import com.example.plimap.domain.pin.util.PinRegistrationDay;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
 import jakarta.persistence.EntityManager;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.PrecisionModel;
@@ -20,7 +28,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +53,12 @@ class PinDailyLimitIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private PinCommandService pinCommandService;
+
+    @Autowired
+    private Clock clock;
+
     private int seq = 0;
 
     @Test
@@ -59,9 +72,10 @@ class PinDailyLimitIntegrationTest {
         assertThat(pinRepository.existsByMember_IdAndRegisteredOn(member.getId(), TODAY.plusDays(1))).isFalse();
     }
 
-    @Test
-    void 같은_날_두_번째_핀은_유니크_제약에_걸린다() {
-        Member member = saveMember();
+    @ParameterizedTest
+    @EnumSource(value = MemberRole.class, names = {"USER", "ADMIN"})
+    void 일반_회원과_관리자의_같은_날_두_번째_핀은_유니크_제약에_걸린다(MemberRole role) {
+        Member member = saveMember(role);
         savePin(member, TODAY);
 
         assertThatThrownBy(() -> savePin(member, TODAY))
@@ -99,7 +113,42 @@ class PinDailyLimitIntegrationTest {
     }
 
     private Member saveMember() {
-        Member member = Member.builder().nickname("하루한번" + (seq++)).name("이름").build();
+        return saveMember(MemberRole.USER);
+    }
+
+    @Test
+    void 테스터는_같은_날_두_핀을_저장하고_권한_회수_후에는_일일_한도를_적용받는다() {
+        // given
+        Member tester = saveMember(MemberRole.TESTER);
+        LocalDate today = PinRegistrationDay.today(clock);
+        Pin first = savePin(tester, today);
+        Pin second = savePin(tester, today);
+        Long memberId = tester.getId();
+        Long firstPinId = first.getId();
+        Long secondPinId = second.getId();
+        entityManager.clear();
+
+        // when
+        assertThat(entityManager.createNativeQuery("UPDATE member SET role = 'USER' WHERE id = :id")
+                .setParameter("id", memberId).executeUpdate()).isOne();
+        Member member = entityManager.find(Member.class, memberId);
+
+        // then
+        assertThat(member.getRole()).isEqualTo(MemberRole.USER);
+        assertThat(pinRepository.findAllById(List.of(firstPinId, secondPinId)))
+                .hasSize(2)
+                .allSatisfy(pin -> {
+                    assertThat(pin.getRegisteredOn()).isEqualTo(today);
+                    assertThat(pin.isDailyLimitApplies()).isFalse();
+                });
+        assertThat(pinRepository.existsByMember_IdAndRegisteredOn(memberId, today)).isTrue();
+        assertThatThrownBy(() -> pinCommandService.createPin(member, pinRequest(0L)))
+                .isInstanceOf(PinException.class)
+                .hasMessage("핀은 하루에 1번만 등록할 수 있습니다.");
+    }
+
+    private Member saveMember(MemberRole role) {
+        Member member = Member.builder().nickname("하루한번" + (seq++)).name("이름").role(role).build();
         entityManager.persist(member);
         return member;
     }
@@ -111,18 +160,14 @@ class PinDailyLimitIntegrationTest {
         Track track = Track.create("YOUTUBE", "pin-daily-limit-" + (seq++), "테스트 곡", "테스트 가수",
                 null, null, null, null);
         PlaceTrack placeTrack = PlaceTrack.create(place, track);
-        Pin pin = Pin.builder()
-                .member(author)
-                .place(place)
-                .placeTrack(placeTrack)
-                .clipStartMs(0)
-                .introduction("테스트 PIN")
-                .isFeedPublic(true)
-                .build();
-        ReflectionTestUtils.setField(pin, "registeredOn", registeredOn);
         entityManager.persist(place);
         entityManager.persist(track);
         entityManager.persist(placeTrack);
+        Pin pin = Pin.create(author, place, placeTrack, pinRequest(place.getId()), registeredOn);
         return pinRepository.saveAndFlush(pin);
+    }
+
+    private PinRequest.Create pinRequest(Long placeId) {
+        return new PinRequest.Create(37.0, 127.0, placeId, 1L, 0, "테스트 PIN", List.of(), true);
     }
 }

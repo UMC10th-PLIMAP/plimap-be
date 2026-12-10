@@ -55,8 +55,9 @@ public class MemberResponse {
             long followingCount,
             Instant onboardingCompletedAt,
             long pinCount,
-            // 오늘(KST) 이미 핀을 등록했는지. true면 내일 00:00(KST)까지 등록할 수 없다(정책 2-4).
             boolean pinRegisteredToday,
+            boolean canRegisterPinToday,
+            boolean pinDistanceLimitExempt,
             MemberStatus status,
             Instant suspendedUntil,
             ReportCategory reasonCategory,
