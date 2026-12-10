@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public final class AdminReqDTO {
@@ -143,6 +144,15 @@ public final class AdminReqDTO {
                     description = "곡에 지정할 플리맵 장르 ID. null이면 지정을 해제하고 매핑 표를 따른다. 필드는 반드시 보내야 한다",
                     example = "3", nullable = true)
             Long genreId
+    ) {
+    }
+
+    @Schema(name = "AdminTrackYoutubeVideoRequest")
+    public record TrackYoutubeVideo(
+            @NotBlank(message = "YouTube 영상 ID를 입력해주세요.")
+            @Pattern(regexp = "^[A-Za-z0-9_-]{11}$", message = "올바른 YouTube 영상 ID가 아니에요.")
+            @Schema(description = "교체할 YouTube 영상 ID(11자)", example = "dQw4w9WgXcQ")
+            String youtubeVideoId
     ) {
     }
 }

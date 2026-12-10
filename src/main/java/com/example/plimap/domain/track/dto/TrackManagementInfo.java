@@ -15,7 +15,8 @@ public record TrackManagementInfo(
         List<Long> itunesTrackIds,
         String itunesGenre,
         Long mappedGenreId,
-        Long genreOverrideId
+        Long genreOverrideId,
+        boolean playbackFailureCached
 ) {
 
     // 장르 결정 우선순위: 곡 단위 지정 → 매핑 표 → 없음(ADM-07 정책 2)
@@ -27,9 +28,10 @@ public record TrackManagementInfo(
         return mappedGenreId != null && activeGenreIds.contains(mappedGenreId) ? mappedGenreId : null;
     }
 
-    public static TrackManagementInfo of(Track track, List<Long> itunesTrackIds, Long mappedGenreId) {
+    public static TrackManagementInfo of(Track track, List<Long> itunesTrackIds, Long mappedGenreId,
+                                         boolean playbackFailureCached) {
         return new TrackManagementInfo(track.getId(), track.getTitle(), track.getArtistName(), track.getAlbumTitle(),
                 track.getAlbumImageUrl(), track.getProviderTrackId(), itunesTrackIds, track.getItunesGenre(),
-                mappedGenreId, track.getGenreOverrideId());
+                mappedGenreId, track.getGenreOverrideId(), playbackFailureCached);
     }
 }

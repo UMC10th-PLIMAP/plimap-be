@@ -263,6 +263,23 @@ public class AdminCommandServiceImpl implements AdminCommandService {
                 genreName == null ? "곡 장르 지정 해제" : "곡 장르 지정: " + genreName);
     }
 
+    @Override
+    public void changeTrackYoutubeVideo(Long adminId, Long trackId, String youtubeVideoId) {
+        String previous = trackManagementCommandService.changeYoutubeVideo(trackId, youtubeVideoId);
+        if (!previous.equals(youtubeVideoId)) {
+            recordAction(adminId, AdminAction.TRACK_VIDEO_CHANGE, AdminActionTargetType.TRACK, trackId, null,
+                    "영상 교체: " + previous + " → " + youtubeVideoId);
+        }
+    }
+
+    @Override
+    public void clearTrackPlaybackFailure(Long adminId, Long trackId) {
+        if (trackManagementCommandService.clearPlaybackFailure(trackId)) {
+            recordAction(adminId, AdminAction.TRACK_PLAYBACK_FAILURE_CLEAR, AdminActionTargetType.TRACK, trackId,
+                    null, "재생 실패 캐시 초기화");
+        }
+    }
+
     // 선택지(활성 플리맵 장르)에 없는 장르는 400. null은 해제라 이름도 null이다.
     private String genreName(Long genreId) {
         if (genreId == null) {

@@ -6,6 +6,7 @@ import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.exception.TrackErrorCode;
 import com.example.plimap.domain.track.exception.TrackException;
 import com.example.plimap.domain.track.repository.GenreMappingRepository;
+import com.example.plimap.domain.track.repository.PlaybackFailureCacheRepository;
 import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.domain.track.service.query.TrackManagementQueryService;
 import java.util.List;
@@ -20,6 +21,7 @@ public class TrackManagementQueryServiceImpl implements TrackManagementQueryServ
 
     private final TrackRepository trackRepository;
     private final GenreMappingRepository genreMappingRepository;
+    private final PlaybackFailureCacheRepository playbackFailureCacheRepository;
 
     @Override
     public List<GenreMappingSummary> findGenreMappingSummaries() {
@@ -30,7 +32,12 @@ public class TrackManagementQueryServiceImpl implements TrackManagementQueryServ
     public TrackManagementInfo getTrackInfo(Long trackId) {
         Track track = trackRepository.findById(trackId)
                 .orElseThrow(() -> new TrackException(TrackErrorCode.TRACK_NOT_FOUND));
-        return TrackManagementInfo.of(track, trackRepository.findItunesTrackIdsByTrackId(trackId),
-                genreMappingRepository.findMappedGenreId(track.getItunesGenre()).orElse(null));
+        List<Long> itunesTrackIds = trackRepository.findItunesTrackIdsByTrackId(trackId);
+        // 지금 영상의 실패만 센다. 교체 전 영상의 실패는 재생 준비에서도 무시한다.
+        boolean playbackFailureCached = !itunesTrackIds.isEmpty()
+                && playbackFailureCacheRepository.findAllByItunesTrackIds(itunesTrackIds).values().stream()
+                .anyMatch(failure -> track.getProviderTrackId().equals(failure.youtubeVideoId()));
+        return TrackManagementInfo.of(track, itunesTrackIds,
+                genreMappingRepository.findMappedGenreId(track.getItunesGenre()).orElse(null), playbackFailureCached);
     }
 }

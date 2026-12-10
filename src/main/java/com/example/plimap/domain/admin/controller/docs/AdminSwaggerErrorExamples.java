@@ -26,6 +26,9 @@ final class AdminSwaggerErrorExamples {
     static final String TRACK_NOT_FOUND =
             JSON_PREFIX + "TRACK_NOT_FOUND"
                     + JSON_MESSAGE_SEPARATOR + "존재하지 않는 곡입니다." + JSON_SUFFIX;
+    static final String YOUTUBE_VIDEO_ALREADY_USED =
+            JSON_PREFIX + "TRACK_YOUTUBE_VIDEO_ALREADY_USED"
+                    + JSON_MESSAGE_SEPARATOR + "다른 곡이 이미 쓰고 있는 YouTube 영상입니다." + JSON_SUFFIX;
     static final String INVALID_GENRE =
             JSON_PREFIX + "ADMIN_INVALID_GENRE"
                     + JSON_MESSAGE_SEPARATOR + "선택할 수 없는 장르입니다." + JSON_SUFFIX;

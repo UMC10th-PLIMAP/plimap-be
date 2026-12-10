@@ -31,6 +31,9 @@ public enum AdminSuccessCode implements BaseSuccessCode {
     GENRE_MAPPING_SAVED(HttpStatus.OK, "ADMIN_GENRE_MAPPING_SAVED_SUCCESS", "장르 매핑을 저장했습니다."),
     TRACK_DETAIL_FETCHED(HttpStatus.OK, "ADMIN_TRACK_DETAIL_FETCHED_SUCCESS", "곡 상세를 조회했습니다."),
     TRACK_GENRE_OVERRIDDEN(HttpStatus.OK, "ADMIN_TRACK_GENRE_OVERRIDDEN_SUCCESS", "곡 장르를 지정했습니다."),
+    TRACK_VIDEO_CHANGED(HttpStatus.OK, "ADMIN_TRACK_VIDEO_CHANGED_SUCCESS", "곡의 YouTube 영상을 교체했습니다."),
+    TRACK_PLAYBACK_FAILURE_CLEARED(HttpStatus.OK, "ADMIN_TRACK_PLAYBACK_FAILURE_CLEARED_SUCCESS",
+            "곡의 재생 실패 기록을 초기화했습니다."),
     RANKING_TRACK_INCLUDED(HttpStatus.OK, "ADMIN_RANKING_TRACK_INCLUDED_SUCCESS", "곡의 주간 랭킹 제외를 해제했습니다."),
     INQUIRIES_FETCHED(HttpStatus.OK, "ADMIN_INQUIRIES_FETCHED_SUCCESS", "문의 목록을 조회했습니다."),
     INQUIRY_DETAIL_FETCHED(HttpStatus.OK, "ADMIN_INQUIRY_DETAIL_FETCHED_SUCCESS", "문의 상세 정보를 조회했습니다.");

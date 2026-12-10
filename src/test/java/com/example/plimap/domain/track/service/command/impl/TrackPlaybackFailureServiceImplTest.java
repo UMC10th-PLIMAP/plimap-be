@@ -8,9 +8,11 @@ import static org.mockito.Mockito.when;
 import com.example.plimap.domain.track.dto.PlaybackFailureCache;
 import com.example.plimap.domain.track.dto.SelectedTrackCache;
 import com.example.plimap.domain.track.dto.request.TrackRequest;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.enums.YoutubePlaybackFailureType;
 import com.example.plimap.domain.track.repository.PlaybackFailureCacheRepository;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,10 +27,12 @@ class TrackPlaybackFailureServiceImplTest {
             mock(PlaybackFailureCacheRepository.class);
     private final SelectedTrackCacheRepository selectedTrackCacheRepository =
             mock(SelectedTrackCacheRepository.class);
+    private final TrackRepository trackRepository = mock(TrackRepository.class);
     private final TrackPlaybackFailureServiceImpl service =
             new TrackPlaybackFailureServiceImpl(
                     playbackFailureCacheRepository,
-                    selectedTrackCacheRepository
+                    selectedTrackCacheRepository,
+                    trackRepository
             );
 
     @ParameterizedTest
@@ -85,6 +89,22 @@ class TrackPlaybackFailureServiceImplTest {
 
         // then
         verify(selectedTrackCacheRepository).findByItunesTrackId(ITUNES_TRACK_ID);
+        verifyNoInteractions(playbackFailureCacheRepository);
+    }
+
+    @Test
+    void 관리자가_영상을_바꾼_곡의_교체_전_영상_실패는_저장하지_않는다() {
+        // given: 교체 전에 고른 사용자의 선택 캐시는 옛 영상이다
+        when(selectedTrackCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(selectedTrack(YOUTUBE_VIDEO_ID)));
+        Track stored = mock(Track.class);
+        when(stored.getProviderTrackId()).thenReturn("replacedId");
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+
+        // when
+        service.report(request(YOUTUBE_VIDEO_ID, 101));
+
+        // then
         verifyNoInteractions(playbackFailureCacheRepository);
     }
 

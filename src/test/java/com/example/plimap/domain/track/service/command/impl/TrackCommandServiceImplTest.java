@@ -112,6 +112,25 @@ class TrackCommandServiceImplTest {
     }
 
     @Test
+    void 같은_iTunes_곡이_동시에_다른_영상으로_먼저_연결되면_연결된_Track을_쓴다() {
+        Track created = track(2L);
+        Track linked = track(3L);
+
+        when(selectedTrackCacheReader.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(selectedTrackCache(YOUTUBE_VIDEO_ID)));
+        // 처음 조회할 때는 연결이 없고, 연결 시도(ON CONFLICT DO NOTHING) 뒤에는 다른 요청의 곡이 연결돼 있다
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.empty(), Optional.of(linked));
+        when(trackRepository.findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID))
+                .thenReturn(Optional.of(created));
+
+        Track result = trackCommandService.getOrCreateTrack(command());
+
+        assertThat(result).isSameAs(linked);
+        verify(trackRepository).linkItunesTrack(ITUNES_TRACK_ID, 2L);
+    }
+
+    @Test
     void Track이_없으면_선택_캐시의_메타데이터로_생성하고_PlaceTrack도_생성한다() {
         Place place = place(1L);
         Track savedTrack = track(2L);

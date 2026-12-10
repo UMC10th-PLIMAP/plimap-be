@@ -4,10 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.plimap.domain.track.dto.GenreMappingSummary;
+import com.example.plimap.domain.track.dto.PlaybackFailureCache;
+import com.example.plimap.domain.track.dto.SelectedTrackCache;
 import com.example.plimap.domain.track.dto.TrackManagementInfo;
 import com.example.plimap.domain.track.entity.Track;
+import com.example.plimap.domain.track.enums.YoutubePlaybackFailureType;
 import com.example.plimap.domain.track.exception.TrackErrorCode;
 import com.example.plimap.domain.track.exception.TrackException;
+import com.example.plimap.domain.track.repository.PlaybackFailureCacheRepository;
+import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.domain.track.service.command.TrackManagementCommandService;
 import com.example.plimap.domain.track.service.query.TrackManagementQueryService;
 import com.example.plimap.support.PostgisContainerConfiguration;
@@ -20,7 +26,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -35,6 +43,10 @@ class TrackManagementIntegrationTest {
     @Autowired private TrackManagementQueryService queryService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
+    @Autowired private PlaybackFailureCacheRepository playbackFailureCacheRepository;
+    @Autowired private SelectedTrackCacheRepository selectedTrackCacheRepository;
+    @Autowired private TrackRepository trackRepository;
+    @Autowired private StringRedisTemplate redisTemplate;
     private int seq = 0;
 
     @Test
@@ -118,6 +130,120 @@ class TrackManagementIntegrationTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(TrackErrorCode.TRACK_NOT_FOUND));
     }
 
+    @Test
+    void 영상을_교체하면_커밋_후_재생_실패_캐시를_지우고_선택_캐시는_남긴다() {
+        // given
+        Track track = saveTrack("테스트장르E");
+        Long itunesTrackId = linkItunes(track);
+        playbackFailureCacheRepository.save(PlaybackFailureCache.create(
+                itunesTrackId, track.getProviderTrackId(), 101, YoutubePlaybackFailureType.EMBED_BLOCKED));
+        selectedTrackCacheRepository.save(new SelectedTrackCache(
+                itunesTrackId, track.getProviderTrackId(), "곡", "가수", null, null, null, 1000));
+        assertThat(queryService.getTrackInfo(track.getId()).playbackFailureCached()).isTrue();
+
+        // when
+        String previous = commandService.changeYoutubeVideo(track.getId(), "newVideo_01");
+
+        // then: 커밋 전에는 지우지 않는다
+        assertThat(previous).isEqualTo(track.getProviderTrackId());
+        assertThat(playbackFailureCacheRepository.findByItunesTrackId(itunesTrackId)).isPresent();
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        try {
+            TrackManagementInfo info = queryService.getTrackInfo(track.getId());
+            assertThat(info.youtubeVideoId()).isEqualTo("newVideo_01");
+            assertThat(info.itunesTrackIds()).containsExactly(itunesTrackId);
+            assertThat(playbackFailureCacheRepository.findByItunesTrackId(itunesTrackId)).isEmpty();
+            // 곡을 고른 뒤 핀 등록 전인 사용자를 위해 선택 캐시는 남긴다(재생 준비가 지금 영상으로 바꾼다).
+            assertThat(selectedTrackCacheRepository.findByItunesTrackId(itunesTrackId)).isPresent();
+        } finally {
+            trackRepository.deleteById(track.getId());
+            redisTemplate.delete("track:selection:" + itunesTrackId);
+        }
+    }
+
+    @Test
+    void 영상_교체_커밋_뒤에_저장된_새_영상의_재생_실패는_지우지_않는다() {
+        // given
+        Track track = saveTrack("테스트장르I");
+        Long itunesTrackId = linkItunes(track);
+        commandService.changeYoutubeVideo(track.getId(), "newVideo_02");
+        // 커밋과 커밋 후 삭제 사이에 새 영상의 실패가 먼저 저장된 경우
+        playbackFailureCacheRepository.save(PlaybackFailureCache.create(
+                itunesTrackId, "newVideo_02", 101, YoutubePlaybackFailureType.EMBED_BLOCKED));
+
+        // when
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+
+        // then
+        try {
+            assertThat(playbackFailureCacheRepository.findByItunesTrackId(itunesTrackId))
+                    .hasValueSatisfying(failure -> assertThat(failure.youtubeVideoId()).isEqualTo("newVideo_02"));
+        } finally {
+            playbackFailureCacheRepository.deleteByItunesTrackId(itunesTrackId);
+            trackRepository.deleteById(track.getId());
+        }
+    }
+
+    @Test
+    void 지금_영상이_아닌_재생_실패는_곡_상세에서_재생_실패로_보지_않는다() {
+        // given
+        Track track = saveTrack("테스트장르H");
+        Long itunesTrackId = linkItunes(track);
+        playbackFailureCacheRepository.save(PlaybackFailureCache.create(
+                itunesTrackId, "oldVideo_01", 101, YoutubePlaybackFailureType.EMBED_BLOCKED));
+
+        // when & then
+        assertThat(queryService.getTrackInfo(track.getId()).playbackFailureCached()).isFalse();
+        playbackFailureCacheRepository.deleteByItunesTrackId(itunesTrackId);
+    }
+
+    @Test
+    void 다른_곡이_쓰는_영상으로는_교체할_수_없다() {
+        // given
+        Track track = saveTrack("테스트장르F");
+        Track other = saveTrack("테스트장르F");
+
+        // when & then
+        assertThatThrownBy(() -> commandService.changeYoutubeVideo(track.getId(), other.getProviderTrackId()))
+                .isInstanceOfSatisfying(TrackException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(TrackErrorCode.YOUTUBE_VIDEO_ALREADY_USED));
+    }
+
+    @Test
+    void 재생_실패_캐시_초기화는_연결된_모든_iTunes_곡의_캐시를_커밋_후에_지운다() {
+        // given: 싱글판·앨범판 두 iTunes 곡이 한 곡에 연결돼 있다
+        Track track = saveTrack("테스트장르G");
+        Long single = linkItunes(track);
+        Long album = linkItunes(track);
+        playbackFailureCacheRepository.save(PlaybackFailureCache.create(
+                album, track.getProviderTrackId(), 100, YoutubePlaybackFailureType.VIDEO_UNAVAILABLE));
+
+        // when
+        boolean cleared = commandService.clearPlaybackFailure(track.getId());
+
+        // then
+        assertThat(cleared).isTrue();
+        assertThat(playbackFailureCacheRepository.findByItunesTrackId(album)).isPresent();
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        try {
+            assertThat(playbackFailureCacheRepository.findByItunesTrackId(album)).isEmpty();
+            assertThat(commandService.clearPlaybackFailure(track.getId())).isFalse();
+            assertThat(trackRepository.findItunesTrackIdsByTrackId(track.getId())).containsExactly(single, album);
+        } finally {
+            trackRepository.deleteById(track.getId());
+        }
+    }
+
+    // Redis는 롤백되지 않아 다른 실행과 키가 겹치지 않게 큰 임의 값을 쓴다.
+    private Long linkItunes(Track track) {
+        long itunesTrackId = System.nanoTime();
+        trackRepository.linkItunesTrack(itunesTrackId, track.getId());
+        return itunesTrackId;
+    }
+
     private GenreMappingSummary summary(String itunesGenre) {
         return queryService.findGenreMappingSummaries().stream()
                 .filter(s -> s.itunesGenre().equals(itunesGenre))
@@ -129,7 +255,8 @@ class TrackManagementIntegrationTest {
     }
 
     private Track saveTrack(String itunesGenre) {
-        Track track = Track.create("YOUTUBE", "genre-test-" + (seq++), "곡", "가수", null, null, null, null);
+        Track track = Track.create("YOUTUBE", "genre-test-" + System.nanoTime() + "-" + (seq++), "곡", "가수",
+                null, null, null, null);
         track.recordItunesGenre(itunesGenre);
         entityManager.persist(track);
         entityManager.flush();
