@@ -8,6 +8,7 @@ import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.pin.dto.Pagination;
+import com.example.plimap.domain.pin.dto.PinSkinProperties;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
@@ -17,6 +18,7 @@ import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.enums.PinSortType;
 import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.entity.PlaceSource;
 import com.example.plimap.domain.place.repository.PlaceRepository;
@@ -46,7 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +99,9 @@ class PinQueryRepositoryImplTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PinSkinProperties pinSkinProperties;
 
     Pin pin1, pin2, pin3, pin4, pin5, deletedPin, pin7, pin8, pin9;
     Place place1, place2, place3, place4, deletedPlace;
@@ -968,6 +975,48 @@ class PinQueryRepositoryImplTest {
                 .contains(pin2.getId());
 
         assertThat(response.data().size()).isEqualTo(3);
+    }
+
+    @Test
+    void 이벤트_기간_내에는_pin_ID에_대응하는_크리스마스_스킨을_반환한다() {
+        // given
+        Long pinId = pin1.getId();
+        Clock fixedClock = Clock.fixed(
+                Instant.parse("2026-12-24T03:00:00Z"),
+                ZoneId.of("Asia/Seoul")
+        );
+        PinSkinProvider provider = new PinSkinProvider(
+                pinSkinProperties,
+                fixedClock
+        );
+
+        // when
+        String result = provider.getPinSkin(pin1.getId());
+
+        // then
+        int expectedIndex = Math.floorMod(Long.hashCode(pinId), 10) + 1;
+        String expected = "XMAS_%02d".formatted(expectedIndex);
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    @Test
+    void 이벤트_기간이_아니면_DEFAULT를_반환한다() {
+        // given
+        Clock fixedClock = Clock.fixed(
+                Instant.parse("2026-12-31T03:00:00Z"),
+                ZoneId.of("Asia/Seoul")
+        );
+        PinSkinProvider provider = new PinSkinProvider(
+                pinSkinProperties,
+                fixedClock
+        );
+
+        // when
+        String result = provider.getPinSkin(pin1.getId());
+
+        // then
+        assertThat(result).isEqualTo("DEFAULT");
     }
 
     private Member createMember(String name, String nickname) {

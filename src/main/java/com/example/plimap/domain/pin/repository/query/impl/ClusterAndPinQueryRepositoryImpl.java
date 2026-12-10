@@ -8,6 +8,7 @@ import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.entity.QPin;
 import com.example.plimap.domain.pin.enums.ClusterLevel;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.place.entity.QPlace;
 import com.example.plimap.domain.place.entity.QPlaceBookmark;
 import com.example.plimap.domain.track.entity.QPlaceTrack;
@@ -192,6 +193,7 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
     private final EntityManager entityManager;
     private final JPAQueryFactory queryFactory;
     private final ProfileImageStorage profileImageStorage;
+    private final PinSkinProvider pinSkinProvider;
 
     QPin pin = QPin.pin;
     QMember member = QMember.member;
@@ -247,7 +249,8 @@ public class ClusterAndPinQueryRepositoryImpl implements ClusterAndPinQueryRepos
                                 profileImageStorage.getPublicUrlOrNull(
                                         pin.getMember().getProfileImageObjectKey()
                                 ),
-                                bookmarkedMap.getOrDefault(pin.getPlace().getId(), false)
+                                bookmarkedMap.getOrDefault(pin.getPlace().getId(), false),
+                                pinSkinProvider.getPinSkin(pin.getId())
                         )
                 )
                 .toList();

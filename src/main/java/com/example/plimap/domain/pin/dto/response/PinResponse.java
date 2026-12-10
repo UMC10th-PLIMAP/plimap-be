@@ -109,7 +109,8 @@ public class PinResponse {
             String youtubeVideoId,
             Integer clipStartMs,
             Boolean hasBookmarkedPlace,
-            Boolean feedOpen
+            Boolean feedOpen,
+            String pinSkin
     ) {}
 
     @Builder
