@@ -560,6 +560,7 @@ CREATE INDEX idx_track_itunes_genre
 
 -- 곡 장르 결정 우선순위: track.genre_override_id → genre_mapping → 없음(장르 집계 제외)
 -- genre_id가 null이면 '매핑 안 함'으로 정한 장르, 행이 없으면 아직 정하지 않은 장르다.
+-- 처음 만들 때 iTunes 장르 25개의 기본 매핑(ADM-07 부록)을 updated_by = 0(배포 시 입력)으로 넣는다.
 CREATE TABLE genre_mapping
 (
     itunes_genre VARCHAR(100) NOT NULL,
