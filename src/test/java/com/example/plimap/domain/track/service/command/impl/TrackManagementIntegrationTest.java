@@ -146,6 +146,30 @@ class TrackManagementIntegrationTest {
     }
 
     @Test
+    void 영상_교체_커밋_뒤에_저장된_새_영상의_재생_실패는_지우지_않는다() {
+        // given
+        Track track = saveTrack("테스트장르I");
+        Long itunesTrackId = linkItunes(track);
+        commandService.changeYoutubeVideo(track.getId(), "newVideo_02");
+        // 커밋과 커밋 후 삭제 사이에 새 영상의 실패가 먼저 저장된 경우
+        playbackFailureCacheRepository.save(PlaybackFailureCache.create(
+                itunesTrackId, "newVideo_02", 101, YoutubePlaybackFailureType.EMBED_BLOCKED));
+
+        // when
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+
+        // then
+        try {
+            assertThat(playbackFailureCacheRepository.findByItunesTrackId(itunesTrackId))
+                    .hasValueSatisfying(failure -> assertThat(failure.youtubeVideoId()).isEqualTo("newVideo_02"));
+        } finally {
+            playbackFailureCacheRepository.deleteByItunesTrackId(itunesTrackId);
+            trackRepository.deleteById(track.getId());
+        }
+    }
+
+    @Test
     void 지금_영상이_아닌_재생_실패는_곡_상세에서_재생_실패로_보지_않는다() {
         // given
         Track track = saveTrack("테스트장르H");

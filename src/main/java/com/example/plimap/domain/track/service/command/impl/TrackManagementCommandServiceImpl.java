@@ -61,7 +61,8 @@ public class TrackManagementCommandServiceImpl implements TrackManagementCommand
         // 재생 준비는 지금 영상과 다른 선택·실패 캐시를 무시하므로 캐시 정리는 보조다.
         // 선택 캐시는 지우지 않는다: 곡을 고른 뒤 핀 등록 전인 사용자의 등록이 실패하지 않게 한다.
         // 옛 영상의 실패 캐시는 검색 목록의 재생 불가 표시가 바로 풀리도록 지운다.
-        deleteFailuresAfterCommit(trackRepository.findItunesTrackIdsByTrackId(trackId));
+        // 커밋 뒤 새 영상의 실패가 먼저 저장될 수 있어 옛 영상의 실패만 지운다.
+        deleteFailuresAfterCommit(trackRepository.findItunesTrackIdsByTrackId(trackId), previous);
         return previous;
     }
 
@@ -72,20 +73,26 @@ public class TrackManagementCommandServiceImpl implements TrackManagementCommand
         boolean cached = !itunesTrackIds.isEmpty()
                 && !playbackFailureCacheRepository.findAllByItunesTrackIds(itunesTrackIds).isEmpty();
         if (cached) {
-            deleteFailuresAfterCommit(itunesTrackIds);
+            deleteFailuresAfterCommit(itunesTrackIds, null);
         }
         return cached;
     }
 
     // 커밋 후에 지운다. 커밋 전에 지우면 활동 로그 저장이 실패해 롤백돼도 삭제는 되돌릴 수 없다.
     // 커밋 후 삭제가 실패해도 이미 커밋된 변경은 성공으로 두고 경고만 남긴다. 다시 지우려면 재생 실패 캐시 초기화를 부른다.
-    private void deleteFailuresAfterCommit(List<Long> itunesTrackIds) {
+    // youtubeVideoId가 null이면 영상과 관계없이 지운다(관리자 초기화).
+    private void deleteFailuresAfterCommit(List<Long> itunesTrackIds, String youtubeVideoId) {
         if (itunesTrackIds.isEmpty()) {
             return;
         }
         Runnable delete = () -> itunesTrackIds.forEach(itunesTrackId -> {
             try {
-                playbackFailureCacheRepository.deleteByItunesTrackId(itunesTrackId);
+                if (youtubeVideoId == null) {
+                    playbackFailureCacheRepository.deleteByItunesTrackId(itunesTrackId);
+                } else {
+                    playbackFailureCacheRepository.deleteByItunesTrackIdAndYoutubeVideoId(itunesTrackId,
+                            youtubeVideoId);
+                }
             } catch (RuntimeException exception) {
                 log.warn("재생 실패 캐시 삭제 실패: itunesTrackId={}", itunesTrackId, exception);
             }

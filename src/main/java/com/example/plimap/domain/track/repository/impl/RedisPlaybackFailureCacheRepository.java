@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -22,6 +23,14 @@ public class RedisPlaybackFailureCacheRepository implements PlaybackFailureCache
 
     static final Duration TTL = Duration.ofHours(24);
     private static final String KEY_PREFIX = "track:playback-failure:";
+    // 확인과 삭제 사이에 새 영상의 실패가 저장돼도 지우지 않도록 한 번에 처리한다.
+    private static final DefaultRedisScript<Long> DELETE_IF_VIDEO_MATCHES = new DefaultRedisScript<>("""
+            local current = redis.call('GET', KEYS[1])
+            if current and cjson.decode(current)['youtubeVideoId'] == ARGV[1] then
+                return redis.call('DEL', KEYS[1])
+            end
+            return 0
+            """, Long.class);
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -89,6 +98,12 @@ public class RedisPlaybackFailureCacheRepository implements PlaybackFailureCache
     @Override
     public boolean deleteByItunesTrackId(Long itunesTrackId) {
         return Boolean.TRUE.equals(redisTemplate.delete(key(itunesTrackId)));
+    }
+
+    @Override
+    public boolean deleteByItunesTrackIdAndYoutubeVideoId(Long itunesTrackId, String youtubeVideoId) {
+        Long deleted = redisTemplate.execute(DELETE_IF_VIDEO_MATCHES, List.of(key(itunesTrackId)), youtubeVideoId);
+        return Long.valueOf(1).equals(deleted);
     }
 
     private String key(Long itunesTrackId) {

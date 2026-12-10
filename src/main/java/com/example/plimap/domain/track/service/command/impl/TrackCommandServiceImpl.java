@@ -82,10 +82,12 @@ public class TrackCommandServiceImpl implements TrackCommandService {
         Track track = trackRepository.findByItunesTrackId(selectedTrack.itunesTrackId())
                 .or(() -> trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId))
                 .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
-        track.recordItunesGenre(selectedTrack.primaryGenreName());
         // 싱글판·앨범판처럼 다른 iTunes 곡이 같은 영상으로 한 곡이 돼도 ID를 모두 남긴다(관리자 캐시 초기화용).
         trackRepository.linkItunesTrack(selectedTrack.itunesTrackId(), track.getId());
-        return track;
+        // 같은 iTunes 곡을 다른 영상으로 동시에 등록하면 연결은 먼저 된 곡만 남는다. 실제로 연결된 곡을 쓴다.
+        Track linked = trackRepository.findByItunesTrackId(selectedTrack.itunesTrackId()).orElse(track);
+        linked.recordItunesGenre(selectedTrack.primaryGenreName());
+        return linked;
     }
 
     private SelectedTrackCacheReader getSelectedTrackCacheReader() {
