@@ -36,4 +36,9 @@ public interface AdminCommandService {
     void excludeRankingTrack(Long adminId, Long trackId, String reason);
 
     void includeRankingTrack(Long adminId, Long trackId);
+
+    // 장르 매핑·곡 장르 지정(ADM-07). genreId null은 각각 '매핑 안 함'·지정 해제다.
+    void saveGenreMapping(Long adminId, String itunesGenre, Long genreId);
+
+    void overrideTrackGenre(Long adminId, Long trackId, Long genreId);
 }

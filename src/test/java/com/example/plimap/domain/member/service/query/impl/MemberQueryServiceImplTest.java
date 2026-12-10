@@ -10,6 +10,7 @@ import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.GenreRepository;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -50,7 +51,7 @@ class MemberQueryServiceImplTest {
     private final MemberQueryServiceImpl memberQueryService =
             new MemberQueryServiceImpl(memberRepository, memberFollowRepository, mock(MemberBlockRepository.class), memberQueryRepository,
                     profileImageStorage, pinQueryService, mock(ReportQueryService.class), memberConverter, jpaQueryFactory,
-                    mock(MemberWithdrawalRecordRepository.class));
+                    mock(MemberWithdrawalRecordRepository.class), mock(GenreRepository.class));
 
     @Test
     void 활성_회원을_조회한다() {

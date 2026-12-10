@@ -490,4 +490,115 @@ public interface AdminControllerDocsV2 {
             AuthMember authMember,
             @PathVariable Long trackId
     );
+
+    @Operation(
+            summary = "장르 매핑 조회",
+            description = """
+                    iTunes 장르 → 플리맵 장르 매핑 표를 조회합니다(ADM-07).
+                    - genres: 선택할 수 있는 플리맵 장르(프로필 장르 선택지와 같음)
+                    - mappings: 정한 매핑. genre가 null이면 '매핑 안 함'으로 정한 장르입니다.
+                    - unmappedGenres: 곡에는 있지만 아직 정하지 않은 iTunes 장르
+                    두 목록 모두 곡 수 많은 순입니다. 곡 수는 iTunes 장르가 저장된 곡만 셉니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.GenreMappings> getGenreMappings();
+
+    @Operation(
+            summary = "장르 매핑 저장",
+            description = """
+                    iTunes 장르의 매핑을 저장합니다(ADM-07). 이미 있으면 덮어씁니다. genreId가 null이면 '매핑 안 함'입니다.
+                    genreId 필드는 반드시 보내야 합니다. 빠뜨리면 기존 매핑을 덮지 않고 400을 줍니다.
+                    iTunes 장르명에 '/'가 들어가는 경우(R&B/Soul 등)가 있어 경로가 아닌 본문으로 받습니다.
+                    바꾼 매핑은 이후 조회·배치부터 반영됩니다. 변경은 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "iTunes 장르 누락·100자 초과, genreId 필드 누락, 또는 선택지에 없는 장르",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "ADMIN_INVALID_GENRE",
+                            summary = "선택할 수 없는 장르",
+                            value = AdminSwaggerErrorExamples.INVALID_GENRE
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> saveGenreMapping(
+            AuthMember authMember,
+            @RequestBody @Valid AdminReqDTO.GenreMappingSave request
+    );
+
+    @Operation(
+            summary = "곡 상세 조회",
+            description = """
+                    곡 관리 화면의 곡 상세를 조회합니다(ADM-07). 최종 장르(resolvedGenre)는
+                    곡 단위 지정 → 매핑 표 → 없음 순으로 정합니다. 지정·매핑한 장르가 비활성화됐으면 건너뜁니다(지정 값은 genreOverride에 남습니다).
+                    iTunes 정보는 저장을 시작하기 전에 만든 곡이면 다음 핀 등록 전까지 비어 있습니다(itunesTrackIds는 빈 목록, itunesGenre는 null).
+                    싱글판·앨범판처럼 다른 iTunes 곡이 같은 영상으로 한 곡이 되면 itunesTrackIds에 모두 담깁니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "곡이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "TRACK_NOT_FOUND",
+                            summary = "곡 없음",
+                            value = AdminSwaggerErrorExamples.TRACK_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<AdminResponse.TrackDetail> getTrackDetail(@PathVariable Long trackId);
+
+    @Operation(
+            summary = "곡 장르 지정·해제",
+            description = """
+                    곡 단위로 장르를 지정합니다(ADM-07). 매핑 표보다 우선합니다. genreId가 null이면 지정을 해제하고 매핑 표를 따릅니다.
+                    genreId 필드는 반드시 보내야 합니다. 빠뜨리면(예: 빈 본문 {}) 지정을 해제하지 않고 400을 줍니다.
+                    변경은 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "genreId 필드 누락, 또는 선택지에 없는 장르",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "ADMIN_INVALID_GENRE",
+                            summary = "선택할 수 없는 장르",
+                            value = AdminSwaggerErrorExamples.INVALID_GENRE
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "곡이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "TRACK_NOT_FOUND",
+                            summary = "곡 없음",
+                            value = AdminSwaggerErrorExamples.TRACK_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> overrideTrackGenre(
+            AuthMember authMember,
+            @PathVariable Long trackId,
+            @RequestBody @Valid AdminReqDTO.TrackGenre request
+    );
 }

@@ -19,6 +19,7 @@ import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.inquiry.service.query.InquiryQueryService;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -32,6 +33,9 @@ import com.example.plimap.domain.report.dto.MemberReportReason;
 import com.example.plimap.domain.report.dto.ReportReason;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
+import com.example.plimap.domain.track.dto.GenreMappingSummary;
+import com.example.plimap.domain.track.dto.TrackManagementInfo;
+import com.example.plimap.domain.track.service.query.TrackManagementQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,6 +43,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -72,6 +77,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private final AdminActionLogQueryRepository adminActionLogQueryRepository;
     private final Clock clock;
     private final WeeklyTrackRankingQueryService weeklyTrackRankingQueryService;
+    private final TrackManagementQueryService trackManagementQueryService;
 
     @Override
     public AdminResponse.ReportedPinPage getReportedPins(PinReportFilter filter, int page, int pageSize) {
@@ -220,6 +226,41 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     @Override
     public WeeklyRankingOverview getWeeklyRanking() {
         return weeklyTrackRankingQueryService.getRankingOverview();
+    }
+
+    @Override
+    public AdminResponse.GenreMappings getGenreMappings() {
+        List<GenreOption> genres = memberQueryService.findActiveGenres();
+        Map<Long, GenreOption> genreById = genreById(genres);
+        List<GenreMappingSummary> summaries = trackManagementQueryService.findGenreMappingSummaries();
+        return new AdminResponse.GenreMappings(
+                genres,
+                summaries.stream().filter(GenreMappingSummary::mapped)
+                        .map(s -> new AdminResponse.GenreMappingItem(
+                                s.itunesGenre(), genreOf(genreById, s.genreId()), s.trackCount()))
+                        .toList(),
+                summaries.stream().filter(s -> !s.mapped())
+                        .map(s -> new AdminResponse.UnmappedGenre(s.itunesGenre(), s.trackCount()))
+                        .toList());
+    }
+
+    @Override
+    public AdminResponse.TrackDetail getTrackDetail(Long trackId) {
+        TrackManagementInfo track = trackManagementQueryService.getTrackInfo(trackId);
+        Map<Long, GenreOption> genreById = genreById(memberQueryService.findActiveGenres());
+        return new AdminResponse.TrackDetail(track.trackId(), track.title(), track.artistName(), track.albumTitle(),
+                track.albumImageUrl(), track.youtubeVideoId(), track.itunesTrackIds(), track.itunesGenre(),
+                genreOf(genreById, track.mappedGenreId()), genreOf(genreById, track.genreOverrideId()),
+                genreOf(genreById, track.resolvedGenreId(genreById.keySet())), pinQueryService.countActivePinsByTrackId(trackId));
+    }
+
+    private static Map<Long, GenreOption> genreById(List<GenreOption> genres) {
+        return genres.stream().collect(Collectors.toMap(GenreOption::genreId, Function.identity()));
+    }
+
+    // 지정한 뒤 비활성화된 장르는 이름 없이 ID만 돌려준다.
+    private static GenreOption genreOf(Map<Long, GenreOption> genreById, Long genreId) {
+        return genreId == null ? null : genreById.getOrDefault(genreId, new GenreOption(genreId, null));
     }
 
     private long countReportedPins(PinReportFilter filter) {

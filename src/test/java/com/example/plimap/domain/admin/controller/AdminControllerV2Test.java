@@ -419,6 +419,83 @@ class AdminControllerV2Test {
     }
 
     @Test
+    void 장르_매핑_저장은_본문의_iTunes_장르를_그대로_넘긴다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\"R&B/Soul\",\"genreId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_GENRE_MAPPING_SAVED_SUCCESS"));
+        verify(adminCommandService).saveGenreMapping(MEMBER_ID, "R&B/Soul", null);
+    }
+
+    @Test
+    void iTunes_장르가_비어_있으면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\" \",\"genreId\":1}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void genreId_필드를_빠뜨리면_매핑과_곡_장르_지정_모두_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then: 누락은 '매핑 안 함'·'지정 해제'로 덮지 않는다
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\"R&B/Soul\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/v2/admin/tracks/10/genre")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 장르_매핑은_장르_ID를_그대로_넘긴다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\"Pop\",\"genreId\":3}"))
+                .andExpect(status().isOk());
+        verify(adminCommandService).saveGenreMapping(MEMBER_ID, "Pop", 3L);
+    }
+
+    @Test
+    void 관리자는_곡_장르_지정을_해제한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/tracks/10/genre")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"genreId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_TRACK_GENRE_OVERRIDDEN_SUCCESS"));
+        verify(adminCommandService).overrideTrackGenre(MEMBER_ID, 10L, null);
+    }
+
+    @Test
     void 관리자는_대시보드를_조회한다() throws Exception {
         // given
         mockLoginAs(MemberRole.ADMIN);

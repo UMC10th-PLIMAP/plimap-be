@@ -210,6 +210,11 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
+    public long countActivePinsByTrackId(Long trackId) {
+        return pinRepository.countActiveByTrackId(trackId);
+    }
+
+    @Override
     public long countPinsByMemberId(Long memberId) {
         return pinQueryRepository.countPinsByMemberId(memberId);
     }

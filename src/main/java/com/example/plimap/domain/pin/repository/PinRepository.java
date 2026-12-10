@@ -98,4 +98,8 @@ public interface PinRepository extends JpaRepository<Pin, Long> {
             WHERE registered_on BETWEEN :from AND :to
             """, nativeQuery = true)
     List<Object[]> countRegisteredByDay(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    // 곡의 활성 핀 수(ADM-07 곡 상세)
+    @Query("select count(p) from Pin p where p.deletedAt is null and p.placeTrack.track.id = :trackId")
+    long countActiveByTrackId(@Param("trackId") Long trackId);
 }

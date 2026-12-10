@@ -31,6 +31,7 @@ import com.example.plimap.domain.report.exception.ReportErrorCode;
 import com.example.plimap.domain.report.exception.ReportException;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
+import com.example.plimap.domain.track.service.command.TrackManagementCommandService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -59,6 +60,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     private final AdminActionLogRepository adminActionLogRepository;
     private final PenaltyHistoryRepository penaltyHistoryRepository;
     private final WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
+    private final TrackManagementCommandService trackManagementCommandService;
 
     @Override
     public void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty) {
@@ -245,6 +247,34 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         }
     }
 
+    @Override
+    public void saveGenreMapping(Long adminId, String itunesGenre, Long genreId) {
+        String genreName = genreName(genreId);
+        trackManagementCommandService.saveGenreMapping(itunesGenre, genreId, adminId);
+        recordAction(adminId, AdminAction.GENRE_MAPPING_CHANGE, AdminActionTargetType.GENRE_MAPPING, itunesGenre,
+                null, "장르 매핑: " + (genreName == null ? "매핑 안 함" : genreName));
+    }
+
+    @Override
+    public void overrideTrackGenre(Long adminId, Long trackId, Long genreId) {
+        String genreName = genreName(genreId);
+        trackManagementCommandService.overrideGenre(trackId, genreId);
+        recordAction(adminId, AdminAction.TRACK_GENRE_OVERRIDE, AdminActionTargetType.TRACK, trackId, null,
+                genreName == null ? "곡 장르 지정 해제" : "곡 장르 지정: " + genreName);
+    }
+
+    // 선택지(활성 플리맵 장르)에 없는 장르는 400. null은 해제라 이름도 null이다.
+    private String genreName(Long genreId) {
+        if (genreId == null) {
+            return null;
+        }
+        return memberQueryService.findActiveGenres().stream()
+                .filter(genre -> genre.genreId().equals(genreId))
+                .findFirst()
+                .orElseThrow(() -> new AdminException(AdminErrorCode.INVALID_GENRE))
+                .name();
+    }
+
     // 처리 후 누적 벌점을 함께 남긴다. 자동 탈퇴하면 회원 하드 삭제와 함께 DB에서 지워진다(정책 2-2).
     private void recordPenalty(Long adminId, Member member, PenaltyTargetType targetType, Long targetId,
                                PenaltySanction sanction, String memo, int resolvedReportCount) {
@@ -252,13 +282,13 @@ public class AdminCommandServiceImpl implements AdminCommandService {
                 member.getPenaltyPoint(), sanction, adminId, memo, resolvedReportCount));
     }
 
-    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
+    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Object targetId,
                      Long targetMemberId, String summary) {
         recordAction(adminId, action, targetType, targetId, targetMemberId, summary, null);
     }
 
     // 처리와 같은 트랜잭션에서 저장한다. 저장이 실패하면 처리도 롤백된다(ADM-08 정책 2).
-    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
+    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Object targetId,
                      Long targetMemberId, String summary, String memo) {
         adminActionLogRepository.save(AdminActionLog.create(
                 adminId, action, targetType, targetId, targetMemberId, summary, memo, currentRequestIp()));

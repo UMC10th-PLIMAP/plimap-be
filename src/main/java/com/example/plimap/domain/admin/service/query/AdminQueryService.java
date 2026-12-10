@@ -32,6 +32,10 @@ public interface AdminQueryService {
 
     WeeklyRankingOverview getWeeklyRanking();
 
+    AdminResponse.GenreMappings getGenreMappings();
+
+    AdminResponse.TrackDetail getTrackDetail(Long trackId);
+
     // from·to는 KST 날짜(양 끝 포함). 생략하면 오늘까지 최근 30일이다.
     AdminResponse.ActionLogPage searchActionLogs(LocalDate from, LocalDate to, Long adminId, AdminAction action,
                                                  Long targetMemberId, int page, int pageSize);

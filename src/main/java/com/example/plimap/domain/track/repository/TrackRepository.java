@@ -24,6 +24,10 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             """, nativeQuery = true)
     int insertIfAbsent(@Param("track") Track track);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Track t set t.genreOverrideId = :genreId where t.id = :trackId")
+    int updateGenreOverride(@Param("trackId") Long trackId, @Param("genreId") Long genreId);
+
     // 곡에 iTunes 곡 ID를 연결한다. 이미 연결된 ID는 먼저 연결된 곡을 유지한다(ADM-07).
     @Modifying
     @Query(value = """
