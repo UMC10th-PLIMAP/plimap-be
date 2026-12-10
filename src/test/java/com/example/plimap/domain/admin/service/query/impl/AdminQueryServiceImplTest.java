@@ -151,6 +151,32 @@ class AdminQueryServiceImplTest {
         assertThat(result.itunesTrackIds()).containsExactly(123L, 124L);
     }
 
+    @Test
+    void 곡_상세의_최종_장르는_비활성화된_지정_장르를_건너뛰고_매핑_장르를_쓴다() {
+        // given: 곡에 지정한 2번 장르가 비활성화됐다
+        when(memberQueryService.findActiveGenres()).thenReturn(List.of(new GenreOption(1L, "K-POP")));
+        when(trackManagementQueryService.getTrackInfo(10L)).thenReturn(new TrackManagementInfo(
+                10L, "곡", "가수", null, null, "abcdefghijk", List.of(), "K-Pop", 1L, 2L, false));
+
+        // when
+        AdminResponse.TrackDetail result = adminQueryService.getTrackDetail(10L);
+
+        // then: 지정 값은 그대로 보여주고, 최종 장르는 매핑 표를 따른다
+        assertThat(result.genreOverride()).isEqualTo(new GenreOption(2L, null));
+        assertThat(result.resolvedGenre()).isEqualTo(new GenreOption(1L, "K-POP"));
+    }
+
+    @Test
+    void 곡_상세의_최종_장르는_지정과_매핑_장르가_모두_비활성이면_없다() {
+        // given
+        when(memberQueryService.findActiveGenres()).thenReturn(List.of(new GenreOption(3L, "팝")));
+        when(trackManagementQueryService.getTrackInfo(10L)).thenReturn(new TrackManagementInfo(
+                10L, "곡", "가수", null, null, "abcdefghijk", List.of(), "K-Pop", 1L, 2L, false));
+
+        // when & then
+        assertThat(adminQueryService.getTrackDetail(10L).resolvedGenre()).isNull();
+    }
+
     private static <T> Page<T> pageOfTotal(long total) {
         return new PageImpl<>(List.of(), PageRequest.of(0, 1), total);
     }
