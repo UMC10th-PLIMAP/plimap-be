@@ -14,6 +14,7 @@ import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -98,12 +99,13 @@ class TrackManagementIntegrationTest {
         // then
         TrackManagementInfo info = queryService.getTrackInfo(track.getId());
         assertThat(info.genreOverrideId()).isEqualTo(genreIds.get(1));
-        assertThat(info.resolvedGenreId()).isEqualTo(genreIds.get(1));
+        assertThat(info.resolvedGenreId(Set.copyOf(genreIds))).isEqualTo(genreIds.get(1));
 
         commandService.overrideGenre(track.getId(), null);
         entityManager.flush();
         entityManager.clear();
-        assertThat(queryService.getTrackInfo(track.getId()).resolvedGenreId()).isEqualTo(genreIds.get(0));
+        assertThat(queryService.getTrackInfo(track.getId()).resolvedGenreId(Set.copyOf(genreIds)))
+                .isEqualTo(genreIds.get(0));
     }
 
     @Test

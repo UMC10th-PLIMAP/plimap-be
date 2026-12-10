@@ -539,7 +539,7 @@ public interface AdminControllerDocsV2 {
             summary = "곡 상세 조회",
             description = """
                     곡 관리 화면의 곡 상세를 조회합니다(ADM-07). 최종 장르(resolvedGenre)는
-                    곡 단위 지정 → 매핑 표 → 없음 순으로 정합니다.
+                    곡 단위 지정 → 매핑 표 → 없음 순으로 정합니다. 지정·매핑한 장르가 비활성화됐으면 건너뜁니다(지정 값은 genreOverride에 남습니다).
                     iTunes 정보는 저장을 시작하기 전에 만든 곡이면 다음 핀 등록 전까지 비어 있습니다(itunesTrackIds는 빈 목록, itunesGenre는 null).
                     싱글판·앨범판처럼 다른 iTunes 곡이 같은 영상으로 한 곡이 되면 itunesTrackIds에 모두 담깁니다.
                     """

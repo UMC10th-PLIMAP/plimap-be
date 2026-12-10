@@ -457,7 +457,7 @@ public class AdminResponse {
             @Schema(description = "iTunes 장르명", nullable = true) String itunesGenre,
             @Schema(description = "매핑 표로 정해진 장르", nullable = true) GenreOption mappedGenre,
             @Schema(description = "곡 단위로 지정한 장르", nullable = true) GenreOption genreOverride,
-            @Schema(description = "최종 장르. 없으면 장르 집계에서 빠진다", nullable = true) GenreOption resolvedGenre,
+            @Schema(description = "최종 장르. 비활성 장르는 건너뛰며, 없으면 장르 집계에서 빠진다", nullable = true) GenreOption resolvedGenre,
             @Schema(description = "활성 핀 수") long pinCount
     ) {
     }

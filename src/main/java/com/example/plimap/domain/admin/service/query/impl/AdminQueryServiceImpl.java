@@ -251,7 +251,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
         return new AdminResponse.TrackDetail(track.trackId(), track.title(), track.artistName(), track.albumTitle(),
                 track.albumImageUrl(), track.youtubeVideoId(), track.itunesTrackIds(), track.itunesGenre(),
                 genreOf(genreById, track.mappedGenreId()), genreOf(genreById, track.genreOverrideId()),
-                genreOf(genreById, track.resolvedGenreId()), pinQueryService.countActivePinsByTrackId(trackId));
+                genreOf(genreById, track.resolvedGenreId(genreById.keySet())), pinQueryService.countActivePinsByTrackId(trackId));
     }
 
     private static Map<Long, GenreOption> genreById(List<GenreOption> genres) {
