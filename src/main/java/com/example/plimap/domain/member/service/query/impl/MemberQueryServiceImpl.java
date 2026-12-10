@@ -1,7 +1,10 @@
 package com.example.plimap.domain.member.service.query.impl;
 
+import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.member.NicknameOrder;
 import com.example.plimap.domain.member.converter.MemberConverter;
+import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.dto.Pagination;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
@@ -13,9 +16,11 @@ import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.GenreRepository;
 import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.repository.MemberWithdrawalRecordRepository;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
 import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
@@ -34,8 +39,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -69,6 +76,8 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     private final BadWordFiltering badWordFiltering = new BadWordFiltering();
     private final MemberConverter memberConverter;
     private final JPAQueryFactory queryFactory;
+    private final MemberWithdrawalRecordRepository memberWithdrawalRecordRepository;
+    private final GenreRepository genreRepository;
 
     @Override
     public Member getActiveMember(Long memberId) {
@@ -85,6 +94,12 @@ public class MemberQueryServiceImpl implements MemberQueryService {
     @Override
     public Page<Member> searchMembers(String query, MemberStatus status, Pageable pageable) {
         return memberQueryRepository.searchMembers(query, status, pageable);
+    }
+
+    @Override
+    public Page<Member> searchMembersForAdmin(String query, MemberStatus status, AuthProvider provider,
+                                              boolean includeInternal, Pageable pageable) {
+        return memberQueryRepository.searchMembersForAdmin(query, status, provider, includeInternal, pageable);
     }
 
     @Override
@@ -263,6 +278,39 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 .orElseThrow(() -> new MemberException(MemberErrorCode.PROFILE_NOT_VISIBLE));
     }
 
+    @Override
+    public List<String> findGenreNames(Long memberId) {
+        return getMemberGenres(List.of(memberId)).getOrDefault(memberId, List.of());
+    }
+
+    @Override
+    public Map<Long, String> findNicknamesByIds(Collection<Long> memberIds) {
+        if (memberIds.isEmpty()) {
+            return Map.of();
+        }
+        // 온보딩 전(닉네임 없음)·삭제·탈퇴 회원은 빼서 호출부가 닉네임을 null로 받게 한다. toMap은 null 값을 받지 않는다.
+        return memberRepository.findAllById(memberIds).stream()
+                .filter(member -> member.getNickname() != null)
+                .filter(member -> member.getDeletedAt() == null && member.getStatus() != MemberStatus.WITHDRAWN)
+                .collect(Collectors.toMap(Member::getId, Member::getNickname));
+    }
+
+    @Override
+    public long countRealMembersJoinedSince(Instant joinedFrom) {
+        return memberRepository.countRealMembersJoinedSince(joinedFrom);
+    }
+
+    @Override
+    public long countSuspendedRealMembers(Instant now) {
+        return memberRepository.countSuspendedRealMembers(now);
+    }
+
+    @Override
+    public long countWithdrawals(WithdrawnBanReason reason, Instant from, Instant to) {
+        return memberWithdrawalRecordRepository.countByReasonAndWithdrawnAtGreaterThanEqualAndWithdrawnAtLessThan(
+                reason, from, to);
+    }
+
     private Map<Long, List<String>> getMemberGenres(List<Long> memberIds) {
         QMemberGenre memberGenre = QMemberGenre.memberGenre;
 
@@ -273,6 +321,7 @@ public class MemberQueryServiceImpl implements MemberQueryService {
                 )
                 .from(memberGenre)
                 .where(memberGenre.member.id.in(memberIds))
+                .orderBy(memberGenre.displayOrder.asc())
                 .fetch();
 
         Map<Long, List<String>> genresMap = new HashMap<>();
@@ -286,5 +335,12 @@ public class MemberQueryServiceImpl implements MemberQueryService {
         }
 
         return genresMap;
+    }
+
+    @Override
+    public List<GenreOption> findActiveGenres() {
+        return genreRepository.findActiveOrderByDisplayOrder().stream()
+                .map(genre -> new GenreOption(genre.getId(), genre.getName()))
+                .toList();
     }
 }

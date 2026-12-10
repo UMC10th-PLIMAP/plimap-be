@@ -1,5 +1,6 @@
 package com.example.plimap.global.batch;
 
+import com.example.plimap.domain.home.entity.RankingExcludedTrack;
 import com.example.plimap.domain.home.entity.WeeklyTrackRankingItem;
 import com.example.plimap.domain.home.entity.WeeklyTrackRankingSnapshot;
 import com.example.plimap.domain.home.repository.WeeklyTrackRankingSnapshotRepository;
@@ -27,6 +28,7 @@ public class WeeklyRankingBatchConfiguration {
     @Bean
     static PersistenceManagedTypes rankingManagedTypes() {
         return PersistenceManagedTypes.of(WeeklyTrackRankingSnapshot.class.getName(),
-                WeeklyTrackRankingItem.class.getName(), Track.class.getName());
+                WeeklyTrackRankingItem.class.getName(), Track.class.getName(),
+                RankingExcludedTrack.class.getName());
     }
 }

@@ -34,6 +34,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -46,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
+@Slf4j
 public class AuthController implements AuthControllerDocs {
 
     private final MemberCommandService memberCommandService;
@@ -143,6 +145,12 @@ public class AuthController implements AuthControllerDocs {
         );
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
+        }
+        // 토큰 회전은 이미 끝났으므로 접속 기록이 실패해도 새 토큰을 돌려준다(실패하면 재시도해도 이전 토큰이 거절된다).
+        try {
+            memberCommandService.recordActivity(memberId);
+        } catch (RuntimeException e) {
+            log.warn("최근 접속 시각 기록 실패: memberId={}", memberId, e);
         }
 
         authCookieUtil.setCookie(response, "accessToken", newAccessToken, jwtUtil.getAccessTokenExpiry());

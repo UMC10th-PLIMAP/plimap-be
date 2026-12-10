@@ -2,5 +2,7 @@ package com.example.plimap.domain.admin.enums;
 
 public enum AdminActionTargetType {
     PIN,
-    MEMBER
+    MEMBER,
+    TRACK,
+    GENRE_MAPPING
 }

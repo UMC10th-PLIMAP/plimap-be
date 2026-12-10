@@ -83,4 +83,23 @@ public interface PinRepository extends JpaRepository<Pin, Long> {
           AND p.deletedAt IS NULL
     """)
     Integer findLikeCountById(Long pinId);
+
+    // 대시보드 일별 핀 등록 수(ADM-01). 핀이 삭제(탈퇴 시 하드 삭제)돼도 줄지 않게 등록할 때 따로 더한다.
+    @Modifying
+    @Query(value = """
+            INSERT INTO pin_daily_count (registered_on, pin_count) VALUES (:day, 1)
+            ON CONFLICT (registered_on) DO UPDATE SET pin_count = pin_daily_count.pin_count + 1
+            """, nativeQuery = true)
+    void incrementDailyCount(@Param("day") LocalDate day);
+
+    // 결과는 [등록일, 수] 쌍이다.
+    @Query(value = """
+            SELECT registered_on, pin_count FROM pin_daily_count
+            WHERE registered_on BETWEEN :from AND :to
+            """, nativeQuery = true)
+    List<Object[]> countRegisteredByDay(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    // 곡의 활성 핀 수(ADM-07 곡 상세)
+    @Query("select count(p) from Pin p where p.deletedAt is null and p.placeTrack.track.id = :trackId")
+    long countActiveByTrackId(@Param("trackId") Long trackId);
 }

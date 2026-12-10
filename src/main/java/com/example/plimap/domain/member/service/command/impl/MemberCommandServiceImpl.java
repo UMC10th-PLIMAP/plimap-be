@@ -404,6 +404,20 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     @Transactional
+    public void changeInternal(Long memberId, boolean internal) {
+        if (memberRepository.updateInternal(memberId, internal) == 0) {
+            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void recordActivity(Long memberId) {
+        memberRepository.updateLastActiveAt(memberId, Instant.now());
+    }
+
+    @Override
+    @Transactional
     public void liftSuspension(Long memberId) {
         Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));

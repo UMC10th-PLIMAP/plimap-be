@@ -3,14 +3,20 @@ package com.example.plimap.domain.admin.controller;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
 import com.example.plimap.domain.auth.service.command.impl.OAuthSuccessHandler;
@@ -29,6 +35,7 @@ import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.SecurityErrorResponseHandler;
 import com.example.plimap.global.security.TokenBlacklistService;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -225,6 +232,334 @@ class AdminControllerV2Test {
                 .andExpect(jsonPath("$.code").value("ADMIN_PROFILE_REPORT_PROCESSED_SUCCESS"))
                 .andExpect(jsonPath("$.result").doesNotExist());
         verify(adminCommandService).processProfileReport(MEMBER_ID, 2L, false, null, null, null);
+    }
+
+    @Test
+    void 회원_목록은_필터를_서비스에_넘기고_마스킹된_이메일을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        AdminResponse.MemberListItem item = new AdminResponse.MemberListItem(
+                2L, "회원", "hy***@gmail.com", AuthProvider.GOOGLE, MemberStatus.SUSPENDED, 1,
+                Instant.parse("2026-12-10T00:00:00Z"), Instant.parse("2026-11-01T00:00:00Z"), true);
+        when(adminQueryService.searchMembers("hy", MemberStatus.SUSPENDED, AuthProvider.GOOGLE, true, 1, 20))
+                .thenReturn(new AdminResponse.MemberListPage(List.of(item), 1, 1, 20));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members")
+                        .param("query", "hy")
+                        .param("status", "SUSPENDED")
+                        .param("provider", "GOOGLE")
+                        .param("includeInternal", "true")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBERS_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.items[0].maskedEmail").value("hy***@gmail.com"))
+                .andExpect(jsonPath("$.result.items[0].provider").value("GOOGLE"))
+                .andExpect(jsonPath("$.result.items[0].isInternal").value(true));
+    }
+
+    @Test
+    void 회원_목록_필터를_생략하면_내부_계정_제외와_20개가_기본이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.searchMembers(null, null, null, false, 1, 20))
+                .thenReturn(new AdminResponse.MemberListPage(List.of(), 0, 1, 20));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.total").value(0));
+        verify(adminQueryService).searchMembers(null, null, null, false, 1, 20);
+    }
+
+    @Test
+    void 내부_계정_변경_요청에_isInternal이_없으면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(patch("/api/v2/admin/members/2/internal")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 내부_계정을_지정하면_변경_결과를_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminCommandService.changeMemberInternal(MEMBER_ID, 2L, true))
+                .thenReturn(new AdminResponse.MemberInternal(2L, true));
+
+        // when & then
+        mockMvc.perform(patch("/api/v2/admin/members/2/internal")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isInternal\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_INTERNAL_CHANGED_SUCCESS"))
+                .andExpect(jsonPath("$.result.memberId").value(2))
+                .andExpect(jsonPath("$.result.isInternal").value(true));
+    }
+
+    @Test
+    void 이메일_원문_조회는_요청한_관리자_ID로_서비스를_호출한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminCommandService.viewMemberEmail(MEMBER_ID, 2L))
+                .thenReturn(new AdminResponse.MemberEmail("hyerim@gmail.com"));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members/2/email")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_EMAIL_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.email").value("hyerim@gmail.com"));
+    }
+
+    @Test
+    void 관리자는_회원_상세를_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getMemberDetailV2(2L)).thenReturn(new AdminResponse.MemberDetailV2(
+                2L, "회원", null, null, List.of("K-POP"), "hy***@gmail.com", AuthProvider.KAKAO, null, null, true,
+                1, 2, 3, MemberStatus.ACTIVE, 0, null, List.of(),
+                new AdminResponse.ReceivedReports(new AdminResponse.ReportCount(1, 0), new AdminResponse.ReportCount(0, 2))));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members/2")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_DETAIL_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.maskedEmail").value("hy***@gmail.com"))
+                .andExpect(jsonPath("$.result.isInternal").value(true))
+                .andExpect(jsonPath("$.result.reportSummary.pin.pending").value(1))
+                .andExpect(jsonPath("$.result.reportSummary.profile.resolved").value(2));
+    }
+
+    @Test
+    void 관리자는_활동_로그를_필터로_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.searchActionLogs(
+                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 900L, AdminAction.PIN_PENALTY, 2L, 1, 50))
+                .thenReturn(new AdminResponse.ActionLogPage(List.of(new AdminResponse.ActionLogItem(
+                        1L, null, 900L, "운영자", AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, "10", 2L,
+                        "벌점 1점 · 1일 정지", "메모")), 1, 1, 50, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/action-logs")
+                        .param("from", "2026-11-01")
+                        .param("to", "2026-11-30")
+                        .param("adminId", "900")
+                        .param("action", "PIN_PENALTY")
+                        .param("targetMemberId", "2")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_ACTION_LOGS_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.items[0].adminNickname").value("운영자"))
+                .andExpect(jsonPath("$.result.items[0].targetId").value("10"))
+                .andExpect(jsonPath("$.result.from").value("2026-11-01"));
+    }
+
+    @Test
+    void 활동_로그_페이지_크기가_범위를_벗어나면_400을_반환한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/action-logs")
+                        .param("pageSize", "101")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminQueryService);
+    }
+
+    @Test
+    void 관리자는_본문_없이_곡을_랭킹에서_제외한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/home/weekly-top-tracks/excluded/10")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_RANKING_TRACK_EXCLUDED_SUCCESS"));
+        verify(adminCommandService).excludeRankingTrack(MEMBER_ID, 10L, null);
+    }
+
+    @Test
+    void 랭킹_제외_사유가_200자를_넘으면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/home/weekly-top-tracks/excluded/10")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + "가".repeat(201) + "\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 관리자는_곡의_랭킹_제외를_해제한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(delete("/api/v2/admin/home/weekly-top-tracks/excluded/10")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_RANKING_TRACK_INCLUDED_SUCCESS"));
+        verify(adminCommandService).includeRankingTrack(MEMBER_ID, 10L);
+    }
+
+    @Test
+    void 장르_매핑_저장은_본문의_iTunes_장르를_그대로_넘긴다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\"R&B/Soul\",\"genreId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_GENRE_MAPPING_SAVED_SUCCESS"));
+        verify(adminCommandService).saveGenreMapping(MEMBER_ID, "R&B/Soul", null);
+    }
+
+    @Test
+    void iTunes_장르가_비어_있으면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\" \",\"genreId\":1}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void genreId_필드를_빠뜨리면_매핑과_곡_장르_지정_모두_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then: 누락은 '매핑 안 함'·'지정 해제'로 덮지 않는다
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\"R&B/Soul\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/v2/admin/tracks/10/genre")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 장르_매핑은_장르_ID를_그대로_넘긴다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/genre-mappings")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itunesGenre\":\"Pop\",\"genreId\":3}"))
+                .andExpect(status().isOk());
+        verify(adminCommandService).saveGenreMapping(MEMBER_ID, "Pop", 3L);
+    }
+
+    @Test
+    void 관리자는_곡_장르_지정을_해제한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/tracks/10/genre")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"genreId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_TRACK_GENRE_OVERRIDDEN_SUCCESS"));
+        verify(adminCommandService).overrideTrackGenre(MEMBER_ID, 10L, null);
+    }
+
+    @Test
+    void 영상_ID가_11자_형식이_아니면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/tracks/10/youtube-video")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"youtubeVideoId\":\"https://youtu.be/x\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 관리자는_곡_영상을_교체하고_재생_실패_캐시를_초기화한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(put("/api/v2/admin/tracks/10/youtube-video")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"youtubeVideoId\":\"dQw4w9WgXcQ\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_TRACK_VIDEO_CHANGED_SUCCESS"));
+        mockMvc.perform(delete("/api/v2/admin/tracks/10/playback-failure")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_TRACK_PLAYBACK_FAILURE_CLEARED_SUCCESS"));
+        verify(adminCommandService).changeTrackYoutubeVideo(MEMBER_ID, 10L, "dQw4w9WgXcQ");
+        verify(adminCommandService).clearTrackPlaybackFailure(MEMBER_ID, 10L);
+    }
+
+    @Test
+    void 관리자는_대시보드를_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getDashboard()).thenReturn(new AdminResponse.Dashboard(
+                new AdminResponse.TargetCount(5, 3), new AdminResponse.TargetCount(1, 0),
+                new AdminResponse.MemberCount(42, 2),
+                new AdminResponse.PinActivity(2, List.of(new AdminResponse.DailyCount(LocalDate.of(2026, 12, 8), 2))),
+                4, new AdminResponse.WithdrawalCount(6, 1), null));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/dashboard")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_DASHBOARD_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.pendingReports.pin").value(5))
+                .andExpect(jsonPath("$.result.members.total").value(42))
+                .andExpect(jsonPath("$.result.pins.daily[0].date").value("2026-12-08"))
+                .andExpect(jsonPath("$.result.withdrawnThisMonth.voluntary").value(6));
+    }
+
+    @Test
+    void 일반_회원은_회원_목록을_조회할_수_없다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.USER);
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/members")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(adminQueryService);
     }
 
     private void mockLoginAs(MemberRole role) {

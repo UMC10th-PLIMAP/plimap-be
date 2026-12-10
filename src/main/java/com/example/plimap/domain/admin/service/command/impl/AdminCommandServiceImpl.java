@@ -2,15 +2,23 @@ package com.example.plimap.domain.admin.service.command.impl;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.entity.AdminActionLog;
+import com.example.plimap.domain.admin.entity.PenaltyHistory;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.admin.enums.AdminActionTargetType;
+import com.example.plimap.domain.admin.enums.PenaltySanction;
+import com.example.plimap.domain.admin.enums.PenaltyTargetType;
 import com.example.plimap.domain.admin.exception.AdminErrorCode;
 import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
+import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
+import com.example.plimap.domain.member.exception.MemberErrorCode;
+import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
@@ -23,6 +31,7 @@ import com.example.plimap.domain.report.exception.ReportErrorCode;
 import com.example.plimap.domain.report.exception.ReportException;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import com.example.plimap.domain.report.service.query.ReportQueryService;
+import com.example.plimap.domain.track.service.command.TrackManagementCommandService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -49,6 +58,9 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     private final ReportQueryService reportQueryService;
     private final AuthQueryService authQueryService;
     private final AdminActionLogRepository adminActionLogRepository;
+    private final PenaltyHistoryRepository penaltyHistoryRepository;
+    private final WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
+    private final TrackManagementCommandService trackManagementCommandService;
 
     @Override
     public void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty) {
@@ -81,8 +93,11 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         Long ownerId = pin.getMember().getId();
         // processPinReport와 같이 회원 잠금을 핀 잠금보다 먼저 얻어 v1·v2 동시 처리의 교착을 막는다.
         boolean withdrawn = memberCommandService.applySanction(ownerId, period, reason.category(), reason.detail());
-        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시는 필요 없다.
+        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 표시 대신 신고 수를 이력에 남긴다.
+        int resolvedReports = (int) reportQueryService.countPinReports(pinId);
         pinCommandService.penalizePin(pinId);
+        recordPenalty(adminId, memberQueryService.getMemberById(ownerId), PenaltyTargetType.PIN, pinId,
+                PenaltySanction.bySanction(period, withdrawn), null, resolvedReports);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         // 핀 신고 기록은 핀 삭제와 함께 지워지므로 제재 근거인 사유 카테고리를 요약에 함께 남긴다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, ownerId,
@@ -100,6 +115,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         reportCommandService.markMemberReportsReviewed(memberId);
 
         boolean withdrawn = memberCommandService.applySanction(memberId, period, reasonCategory, reasonDetail);
+        recordPenalty(adminId, memberQueryService.getMemberById(memberId), PenaltyTargetType.PROFILE, memberId,
+                PenaltySanction.bySanction(period, withdrawn), null, 0);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
                 sanctionSummary(period, withdrawn) + " · 사유 " + categoryLabel(reasonCategory) + " · 닉네임 변경");
         if (withdrawn) {
@@ -119,11 +136,14 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         // 잠금 순서가 같아 교착되지 않는다.
         boolean withdrawn = memberCommandService.applyPenalty(authorId, category, detail);
         // 핀을 잠가 삭제하므로 같은 핀에 동시에 벌점을 부여하면 나중 요청은 404가 되고 벌점도 함께 롤백된다.
-        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5).
+        // 핀 삭제와 함께 그 핀의 신고도 삭제된다(정책 1-5). 처리 완료 집계를 위해 신고 수를 이력에 남긴다.
+        int resolvedReports = (int) reportQueryService.countPinReports(pinId);
         pinCommandService.penalizePin(pinId);
 
         Member author = memberQueryService.getMemberById(authorId);
         AdminResponse.PinReportResult result = AdminResponse.PinReportResult.of(author, withdrawn);
+        recordPenalty(adminId, author, PenaltyTargetType.PIN, pinId,
+                PenaltySanction.byPenalty(author.getLastPenaltyPeriod(), withdrawn), memo, resolvedReports);
         // 로그는 회원 하드 삭제 전에 남긴다. 로그에는 회원 FK가 없어 탈퇴 뒤에도 남는다.
         recordAction(adminId, AdminAction.PIN_PENALTY, AdminActionTargetType.PIN, pinId, authorId,
                 penaltySummary(author, withdrawn) + " · 사유 " + categoryLabel(category), memo);
@@ -148,6 +168,8 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         boolean withdrawn = memberCommandService.applyPenalty(memberId, category, detail);
         Member member = memberQueryService.getMemberById(memberId);
         AdminResponse.ProfileReportResult result = AdminResponse.ProfileReportResult.of(member, withdrawn);
+        recordPenalty(adminId, member, PenaltyTargetType.PROFILE, memberId,
+                PenaltySanction.byPenalty(member.getLastPenaltyPeriod(), withdrawn), memo, 0);
         recordAction(adminId, AdminAction.PROFILE_PENALTY, AdminActionTargetType.MEMBER, memberId, memberId,
                 penaltySummary(member, withdrawn) + " · 사유 " + categoryLabel(category) + " · 프로필 초기화", memo);
         if (withdrawn) {
@@ -167,6 +189,33 @@ public class AdminCommandServiceImpl implements AdminCommandService {
         return AdminResponse.MemberDetail.from(updated, email);
     }
 
+    @Override
+    public AdminResponse.MemberInternal changeMemberInternal(Long adminId, Long memberId, boolean internal) {
+        memberCommandService.changeInternal(memberId, internal);
+        recordAction(adminId, AdminAction.MEMBER_INTERNAL_CHANGE, AdminActionTargetType.MEMBER, memberId, memberId,
+                internal ? "내부 계정 지정" : "내부 계정 해제");
+        return new AdminResponse.MemberInternal(memberId, internal);
+    }
+
+    @Override
+    public AdminResponse.MemberEmail viewMemberEmail(Long adminId, Long memberId) {
+        Member member = memberQueryService.getMemberById(memberId);
+        if (member.getDeletedAt() != null || member.getStatus() == MemberStatus.WITHDRAWN) {
+            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
+        String email = authQueryService.findEmailByMemberId(memberId).orElse(null);
+        // 원문은 로그에 남기지 않는다(ADM-08 정책 3).
+        recordAction(adminId, AdminAction.MEMBER_EMAIL_VIEW, AdminActionTargetType.MEMBER, memberId, memberId,
+                "이메일 원문 열람");
+        return new AdminResponse.MemberEmail(email);
+    }
+
+    @Override
+    public void recordAdminLogin(Long adminId) {
+        // 대상 회원 ID로 찾을 때 관리자 본인의 로그인이 섞이지 않게 target_member_id는 비운다(관리자 ID로 찾는다).
+        recordAction(adminId, AdminAction.ADMIN_LOGIN, AdminActionTargetType.MEMBER, adminId, null, "관리자 로그인");
+    }
+
     private void dismissPinReports(Long adminId, Long pinId, String memo) {
         pinCommandService.resetPinReportCount(pinId);
         reportCommandService.markPinReportsReviewed(pinId);
@@ -182,13 +231,81 @@ public class AdminCommandServiceImpl implements AdminCommandService {
                 "신고 반려", memo);
     }
 
-    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
+    @Override
+    public void excludeRankingTrack(Long adminId, Long trackId, String reason) {
+        if (weeklyTrackRankingCommandService.excludeTrack(trackId, adminId, reason)) {
+            recordAction(adminId, AdminAction.RANKING_TRACK_EXCLUDE, AdminActionTargetType.TRACK, trackId, null,
+                    "주간 랭킹 제외", reason);
+        }
+    }
+
+    @Override
+    public void includeRankingTrack(Long adminId, Long trackId) {
+        if (weeklyTrackRankingCommandService.includeTrack(trackId)) {
+            recordAction(adminId, AdminAction.RANKING_TRACK_INCLUDE, AdminActionTargetType.TRACK, trackId, null,
+                    "주간 랭킹 제외 해제");
+        }
+    }
+
+    @Override
+    public void saveGenreMapping(Long adminId, String itunesGenre, Long genreId) {
+        String genreName = genreName(genreId);
+        trackManagementCommandService.saveGenreMapping(itunesGenre, genreId, adminId);
+        recordAction(adminId, AdminAction.GENRE_MAPPING_CHANGE, AdminActionTargetType.GENRE_MAPPING, itunesGenre,
+                null, "장르 매핑: " + (genreName == null ? "매핑 안 함" : genreName));
+    }
+
+    @Override
+    public void overrideTrackGenre(Long adminId, Long trackId, Long genreId) {
+        String genreName = genreName(genreId);
+        trackManagementCommandService.overrideGenre(trackId, genreId);
+        recordAction(adminId, AdminAction.TRACK_GENRE_OVERRIDE, AdminActionTargetType.TRACK, trackId, null,
+                genreName == null ? "곡 장르 지정 해제" : "곡 장르 지정: " + genreName);
+    }
+
+    @Override
+    public void changeTrackYoutubeVideo(Long adminId, Long trackId, String youtubeVideoId) {
+        String previous = trackManagementCommandService.changeYoutubeVideo(trackId, youtubeVideoId);
+        if (!previous.equals(youtubeVideoId)) {
+            recordAction(adminId, AdminAction.TRACK_VIDEO_CHANGE, AdminActionTargetType.TRACK, trackId, null,
+                    "영상 교체: " + previous + " → " + youtubeVideoId);
+        }
+    }
+
+    @Override
+    public void clearTrackPlaybackFailure(Long adminId, Long trackId) {
+        if (trackManagementCommandService.clearPlaybackFailure(trackId)) {
+            recordAction(adminId, AdminAction.TRACK_PLAYBACK_FAILURE_CLEAR, AdminActionTargetType.TRACK, trackId,
+                    null, "재생 실패 캐시 초기화");
+        }
+    }
+
+    // 선택지(활성 플리맵 장르)에 없는 장르는 400. null은 해제라 이름도 null이다.
+    private String genreName(Long genreId) {
+        if (genreId == null) {
+            return null;
+        }
+        return memberQueryService.findActiveGenres().stream()
+                .filter(genre -> genre.genreId().equals(genreId))
+                .findFirst()
+                .orElseThrow(() -> new AdminException(AdminErrorCode.INVALID_GENRE))
+                .name();
+    }
+
+    // 처리 후 누적 벌점을 함께 남긴다. 자동 탈퇴하면 회원 하드 삭제와 함께 DB에서 지워진다(정책 2-2).
+    private void recordPenalty(Long adminId, Member member, PenaltyTargetType targetType, Long targetId,
+                               PenaltySanction sanction, String memo, int resolvedReportCount) {
+        penaltyHistoryRepository.save(PenaltyHistory.create(member.getId(), targetType, targetId,
+                member.getPenaltyPoint(), sanction, adminId, memo, resolvedReportCount));
+    }
+
+    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Object targetId,
                      Long targetMemberId, String summary) {
         recordAction(adminId, action, targetType, targetId, targetMemberId, summary, null);
     }
 
     // 처리와 같은 트랜잭션에서 저장한다. 저장이 실패하면 처리도 롤백된다(ADM-08 정책 2).
-    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Long targetId,
+    private void recordAction(Long adminId, AdminAction action, AdminActionTargetType targetType, Object targetId,
                      Long targetMemberId, String summary, String memo) {
         adminActionLogRepository.save(AdminActionLog.create(
                 adminId, action, targetType, targetId, targetMemberId, summary, memo, currentRequestIp()));

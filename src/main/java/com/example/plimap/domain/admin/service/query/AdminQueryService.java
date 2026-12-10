@@ -1,9 +1,13 @@
 package com.example.plimap.domain.admin.service.query;
 
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
+import com.example.plimap.domain.admin.enums.AdminAction;
+import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
+import java.time.LocalDate;
 
 public interface AdminQueryService {
 
@@ -18,4 +22,21 @@ public interface AdminQueryService {
     AdminResponse.InquiryPage getInquiries(InquiryCategory category, String cursor, Integer pageSize);
 
     AdminResponse.InquiryDetail getInquiryDetail(Long inquiryId);
+
+    AdminResponse.MemberListPage searchMembers(String query, MemberStatus status, AuthProvider provider,
+                                               boolean includeInternal, int page, int pageSize);
+
+    AdminResponse.MemberDetailV2 getMemberDetailV2(Long memberId);
+
+    AdminResponse.Dashboard getDashboard();
+
+    WeeklyRankingOverview getWeeklyRanking();
+
+    AdminResponse.GenreMappings getGenreMappings();
+
+    AdminResponse.TrackDetail getTrackDetail(Long trackId);
+
+    // from·to는 KST 날짜(양 끝 포함). 생략하면 오늘까지 최근 30일이다.
+    AdminResponse.ActionLogPage searchActionLogs(LocalDate from, LocalDate to, Long adminId, AdminAction action,
+                                                 Long targetMemberId, int page, int pageSize);
 }

@@ -7,6 +7,7 @@ import com.example.plimap.domain.home.entity.WeeklyTrackRankingItem;
 import com.example.plimap.domain.home.entity.WeeklyTrackRankingSnapshot;
 import com.example.plimap.domain.home.exception.HomeErrorCode;
 import com.example.plimap.domain.home.exception.HomeException;
+import com.example.plimap.domain.home.repository.RankingExcludedTrackRepository;
 import com.example.plimap.domain.home.repository.WeeklyTrackRankingItemRepository;
 import com.example.plimap.domain.home.repository.WeeklyTrackRankingSnapshotRepository;
 import com.example.plimap.domain.home.repository.lock.WeeklyTrackRankingLockRepository;
@@ -31,6 +32,24 @@ public class WeeklyTrackRankingCommandServiceImpl implements WeeklyTrackRankingC
     private final WeeklyTrackRankingItemRepository itemRepository;
     private final WeeklyTrackRankingLockRepository lockRepository;
     private final EntityManager entityManager;
+    private final RankingExcludedTrackRepository excludedTrackRepository;
+
+    // 현재 스냅샷은 다시 만들지 않고 다음 배치부터 집계에서 뺀다(ADM-06 정책 3).
+    @Override
+    @Transactional
+    public boolean excludeTrack(Long trackId, Long adminId, String reason) {
+        if (entityManager.find(Track.class, trackId) == null) {
+            throw new HomeException(HomeErrorCode.RANKING_TRACK_NOT_FOUND);
+        }
+        // 동시에 같은 곡을 제외해도 PK 충돌 없이 한 번만 들어가게 한다.
+        return excludedTrackRepository.insertIfAbsent(trackId, adminId, reason, Instant.now()) > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean includeTrack(Long trackId) {
+        return excludedTrackRepository.deleteByTrackId(trackId) > 0;
+    }
 
     @Override
     @Transactional(isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)

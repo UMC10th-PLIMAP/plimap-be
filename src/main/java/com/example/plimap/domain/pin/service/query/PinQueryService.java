@@ -13,6 +13,7 @@ import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.enums.PinSortType;
 import com.example.plimap.domain.place.entity.Place;
+import java.time.LocalDate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -72,4 +73,9 @@ public interface PinQueryService {
     boolean hasValidFeedToken(String token, Long memberId, Long placeId);
 
     Pagination<PinResponse.Feed> getHomeRecentPinList(Long memberId, String cursor, Integer pageSize, PinRequest.UserLocation request, Boolean within500m);
+
+    // [from, to] 기간(KST 등록일)의 일별 핀 등록 수. 등록이 없는 날은 결과에 없다.
+    Map<LocalDate, Long> countRegisteredPinsByDay(LocalDate from, LocalDate to);
+
+    long countActivePinsByTrackId(Long trackId);
 }

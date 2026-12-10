@@ -31,7 +31,9 @@ public class Track extends BaseEntity {
     @Column(name = "provider", nullable = false, length = 30)
     private String provider;
 
-    @Column(name = "provider_track_id", nullable = false, length = 255)
+    // 관리자 영상 교체(ADM-07)는 TrackRepository.updateProviderTrackId로만 한다.
+    // updatable = false로 핀 등록 중 엔티티 저장이 교체를 되돌리지 않게 한다.
+    @Column(name = "provider_track_id", nullable = false, length = 255, updatable = false)
     private String providerTrackId;
 
     @Column(name = "title", nullable = false, length = 200)
@@ -51,6 +53,16 @@ public class Track extends BaseEntity {
 
     @Column(name = "duration_ms")
     private Integer durationMs;
+
+    // 곡 관리(ADM-07)용 iTunes primaryGenreName. 이 컬럼이 생기기 전에 만든 곡은 null이다.
+    // 곡에 연결된 iTunes 곡 ID는 track_itunes_link에 따로 둔다(TrackRepository.linkItunesTrack).
+    @Column(name = "itunes_genre", length = 100)
+    private String itunesGenre;
+
+    // 곡 단위 지정 장르(genre.id). 매핑 표보다 우선한다(ADM-07 정책 2).
+    // TrackRepository.updateGenreOverride로만 바꾼다. updatable = false로 핀 등록 중 엔티티 저장이 관리자 지정을 되돌리지 않게 한다.
+    @Column(name = "genre_override_id", updatable = false)
+    private Long genreOverrideId;
 
     @Builder
     private Track(
@@ -93,4 +105,11 @@ public class Track extends BaseEntity {
                 .build();
     }
 
+    // 비어 있을 때만 채우고, 먼저 기록된 장르는 바꾸지 않는다.
+    // 장르 없는 캐시로 먼저 등록돼도 다음 등록 때 장르를 채운다.
+    public void recordItunesGenre(String itunesGenre) {
+        if (this.itunesGenre == null) {
+            this.itunesGenre = itunesGenre;
+        }
+    }
 }

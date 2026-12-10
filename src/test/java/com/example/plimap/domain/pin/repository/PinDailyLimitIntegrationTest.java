@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * 하루 1회 핀 등록 제한(정책 2-4)의 DB 기준을 검증한다: 삭제된 핀도 등록 기록으로 세고,
@@ -90,6 +91,25 @@ class PinDailyLimitIntegrationTest {
         savePin(member, null);
 
         assertThat(pinRepository.existsByMember_IdAndRegisteredOn(member.getId(), TODAY)).isFalse();
+    }
+
+    @Test
+    void 대시보드_일별_등록_수는_핀_행과_별도로_더해_두어_핀이_하드_삭제돼도_줄지_않는다() {
+        // given: 다른 데이터와 겹치지 않게 먼 과거 날짜를 쓴다
+        LocalDate day = LocalDate.of(2001, 1, 1);
+        Member member = saveMember();
+        savePin(member, day);
+        pinRepository.incrementDailyCount(day);
+        pinRepository.incrementDailyCount(day);
+        pinRepository.incrementDailyCount(day.plusDays(1));
+
+        // when: 회원 탈퇴로 그 핀이 하드 삭제된다
+        pinRepository.deleteByMemberId(member.getId());
+        List<Object[]> rows = pinRepository.countRegisteredByDay(day, day.plusDays(1));
+
+        // then
+        assertThat(rows).extracting(row -> row[0].toString(), row -> ((Number) row[1]).longValue())
+                .containsExactlyInAnyOrder(tuple("2001-01-01", 2L), tuple("2001-01-02", 1L));
     }
 
     private Member saveMember() {

@@ -70,8 +70,44 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
                                                 @Param("newKey") String newKey,
                                                 @Param("now") Instant now);
 
+    // 아래 두 갱신은 해당 컬럼만 바꾼다. 엔티티 전체를 저장하면 그사이 커밋된 벌점·정지를 되돌릴 수 있다(ADM-05).
+    @Modifying
+    @Query("update Member m set m.lastActiveAt = :now where m.id = :memberId")
+    void updateLastActiveAt(@Param("memberId") Long memberId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+        update Member m
+        set m.internal = :internal
+        where m.id = :memberId and m.deletedAt is null
+          and m.status <> com.example.plimap.domain.member.enums.MemberStatus.WITHDRAWN
+    """)
+    int updateInternal(@Param("memberId") Long memberId, @Param("internal") boolean internal);
+
     // 탈퇴 하드 삭제(정책 2-2). 팔로우·차단·소셜 계정 등은 DB의 ON DELETE CASCADE로 함께 지워진다.
     @Modifying
     @Query("delete from Member m where m.id = :memberId")
     void hardDeleteById(Long memberId);
+
+    // 대시보드 실사용자 수(ADM-01): 탈퇴·삭제·내부 계정·관리자를 뺀다. 전체는 joinedFrom에 아주 이른 시각을 준다.
+    @Query("""
+            select count(m) from Member m
+            where m.deletedAt is null
+              and m.status <> com.example.plimap.domain.member.enums.MemberStatus.WITHDRAWN
+              and m.internal = false
+              and m.role <> com.example.plimap.domain.member.enums.MemberRole.ADMIN
+              and m.createdAt >= :joinedFrom
+            """)
+    long countRealMembersJoinedSince(@Param("joinedFrom") Instant joinedFrom);
+
+    // 지금 정지 중인 실사용자 수. 정지가 끝났지만 아직 풀리지 않은(다음 요청 때 풀리는) 회원은 뺀다.
+    @Query("""
+            select count(m) from Member m
+            where m.deletedAt is null
+              and m.status = com.example.plimap.domain.member.enums.MemberStatus.SUSPENDED
+              and m.suspendedUntil > :now
+              and m.internal = false
+              and m.role <> com.example.plimap.domain.member.enums.MemberRole.ADMIN
+            """)
+    long countSuspendedRealMembers(@Param("now") Instant now);
 }

@@ -71,6 +71,19 @@ class CustomOAuthServiceIntegrationTest {
     }
 
     @Test
+    void 로그인에_성공하면_최근_접속_시각을_남긴다() {
+        Member member = memberRepository.saveAndFlush(Member.builder().build());
+        socialAccountRepository.saveAndFlush(
+                SocialAccount.create(member, AuthProvider.KAKAO, "active-subject", "active@example.com"));
+        Instant before = Instant.now();
+
+        customOAuthService.resolveMember(AuthProvider.KAKAO, new KakaoDTO("active-subject", "active@example.com", "예림"));
+
+        assertThat(memberRepository.findById(member.getId()).orElseThrow().getLastActiveAt())
+                .isAfterOrEqualTo(before.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+    }
+
+    @Test
     void 탈퇴_후_14일_안에는_같은_소셜_계정으로_재가입할_수_없고_다른_소셜_계정은_가능하다() {
         // given: 카카오로 가입한 회원이 탈퇴(재가입 제한 기록 후 소셜 계정 삭제)
         Member member = memberRepository.saveAndFlush(Member.builder().build());
