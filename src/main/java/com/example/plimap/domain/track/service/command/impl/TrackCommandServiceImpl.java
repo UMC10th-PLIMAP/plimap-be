@@ -78,8 +78,12 @@ public class TrackCommandServiceImpl implements TrackCommandService {
                 .orElseThrow(() -> new TrackException(TrackErrorCode.SELECTED_TRACK_CACHE_NOT_FOUND));
         String youtubeVideoId = getYoutubeVideoId(selectedTrack);
 
-        return trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
+        Track track = trackRepository.findByProviderAndProviderTrackId(YOUTUBE_PROVIDER, youtubeVideoId)
                 .orElseGet(() -> createTrack(selectedTrack, youtubeVideoId));
+        track.recordItunesGenre(selectedTrack.primaryGenreName());
+        // 싱글판·앨범판처럼 다른 iTunes 곡이 같은 영상으로 한 곡이 돼도 ID를 모두 남긴다(관리자 캐시 초기화용).
+        trackRepository.linkItunesTrack(selectedTrack.itunesTrackId(), track.getId());
+        return track;
     }
 
     private SelectedTrackCacheReader getSelectedTrackCacheReader() {
