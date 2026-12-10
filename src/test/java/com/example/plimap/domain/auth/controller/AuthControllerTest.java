@@ -79,6 +79,21 @@ class AuthControllerTest {
     }
 
     @Test
+    void 앱_리프레시_토큰을_웹_재발급에서_거부한다() {
+        String refresh = "app-refresh";
+        when(jwtUtil.isValid(refresh)).thenReturn(true);
+        when(jwtUtil.isRefreshToken(refresh)).thenReturn(true);
+        when(jwtUtil.getFcmSessionId(refresh)).thenReturn(java.util.UUID.randomUUID());
+        var request = new MockHttpServletRequest();
+        request.setCookies(new Cookie("refreshToken", refresh));
+
+        assertThatThrownBy(() -> controller.reissue(request, new MockHttpServletResponse()))
+                .isInstanceOfSatisfying(AuthException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN));
+        org.mockito.Mockito.verifyNoInteractions(refreshTokenService);
+    }
+
+    @Test
     void 탈퇴한_회원의_리프레시_토큰이면_재발급을_거부한다() {
         String refreshToken = "refresh-token";
         when(jwtUtil.isValid(refreshToken)).thenReturn(true);

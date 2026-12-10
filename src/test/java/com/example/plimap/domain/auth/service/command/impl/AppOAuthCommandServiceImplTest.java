@@ -1,5 +1,8 @@
 package com.example.plimap.domain.auth.service.command.impl;
 
+import com.example.plimap.domain.notification.service.command.FcmSessionCommandService;
+import java.util.UUID;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,11 +62,38 @@ class AppOAuthCommandServiceImplTest {
     private final MemberCommandService memberCommandService = mock(MemberCommandService.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
-    private final AppOAuthCommandServiceImpl service = new AppOAuthCommandServiceImpl(
-            customOAuthService, kakaoUserApiClient, idTokenVerifier, jwtUtil, refreshTokenService,
-            appLoginNonceService, memberRepository, socialAccountCommandService, memberCommandService,
-            eventPublisher, "google-app-client-id", "apple-app-client-id"
-    );
+    private final FcmSessionCommandService fcmSessions = mock(FcmSessionCommandService.class);
+
+    private final AppOAuthCommandServiceImpl service = service(true);
+
+    private AppOAuthCommandServiceImpl service(boolean sessionEnabled) {
+        return new AppOAuthCommandServiceImpl(
+                customOAuthService, kakaoUserApiClient, idTokenVerifier, jwtUtil, refreshTokenService,
+                appLoginNonceService, memberRepository, socialAccountCommandService, memberCommandService,
+                eventPublisher, fcmSessions, sessionEnabled, "google-app-client-id", "apple-app-client-id");
+    }
+
+    @Test
+    void FCM_세션이_꺼져_있으면_로그인시_기존_토큰_쌍을_발급한다() {
+        var response = new KakaoUserInfoResponse(12345L,
+                new KakaoUserInfoResponse.KakaoAccount("user@kakao.com", true,
+                        new KakaoUserInfoResponse.KakaoAccount.Profile("닉네임")));
+        when(kakaoUserApiClient.getUserInfo("kakao-access-token")).thenReturn(response);
+        Member member = mock(Member.class);
+        when(member.getId()).thenReturn(1L);
+        when(customOAuthService.resolveMember(eq(AuthProvider.KAKAO), any())).thenReturn(member);
+        when(jwtUtil.createAccessToken(any())).thenReturn("legacy-access");
+        when(jwtUtil.createRefreshToken(any())).thenReturn("legacy-refresh");
+        when(jwtUtil.getJti("legacy-refresh")).thenReturn("legacy-jti");
+        when(jwtUtil.getRefreshTokenExpiry()).thenReturn(Duration.ofDays(14));
+
+        var result = service(false).login(new AuthReqDTO.AppLogin(AuthProvider.KAKAO, "kakao-access-token", null));
+
+        assertThat(result.accessToken()).isEqualTo("legacy-access");
+        assertThat(result.refreshToken()).isEqualTo("legacy-refresh");
+        org.mockito.Mockito.verifyNoInteractions(fcmSessions);
+        verify(refreshTokenService).save(1L, "legacy-jti", Duration.ofDays(14), null);
+    }
 
     @Test
     void 카카오_액세스_토큰으로_로그인하면_회원을_조회하고_토큰을_발급한다() {
@@ -84,8 +114,10 @@ class AppOAuthCommandServiceImplTest {
         ArgumentCaptor<OAuthDTO> dtoCaptor = ArgumentCaptor.forClass(OAuthDTO.class);
         when(customOAuthService.resolveMember(eq(AuthProvider.KAKAO), dtoCaptor.capture())).thenReturn(member);
 
-        when(jwtUtil.createAccessToken(any())).thenReturn("access-token");
-        when(jwtUtil.createRefreshToken(any())).thenReturn("refresh-token");
+        UUID sessionId = UUID.randomUUID();
+        when(fcmSessions.create(1L, Duration.ofDays(14))).thenReturn(sessionId);
+        when(jwtUtil.createAccessToken(any(), eq(sessionId))).thenReturn("access-token");
+        when(jwtUtil.createRefreshToken(any(), eq(sessionId))).thenReturn("refresh-token");
         when(jwtUtil.getJti("refresh-token")).thenReturn("jti-1");
         when(jwtUtil.getRefreshTokenExpiry()).thenReturn(Duration.ofDays(14));
 
@@ -97,7 +129,7 @@ class AppOAuthCommandServiceImplTest {
         assertThat(result.status()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(dtoCaptor.getValue().getProviderSubject()).isEqualTo("12345");
         assertThat(dtoCaptor.getValue().getEmail()).isEqualTo("user@kakao.com");
-        verify(refreshTokenService).save(1L, "jti-1", Duration.ofDays(14));
+        verify(refreshTokenService).save(1L, "jti-1", Duration.ofDays(14), sessionId);
     }
 
     @Test
@@ -119,7 +151,7 @@ class AppOAuthCommandServiceImplTest {
 
         // then
         InOrder inOrder = inOrder(refreshTokenService, eventPublisher);
-        inOrder.verify(refreshTokenService).save(1L, "jti-1", Duration.ofDays(14));
+        inOrder.verify(refreshTokenService).save(1L, "jti-1", Duration.ofDays(14), null);
         inOrder.verify(eventPublisher).publishEvent(new AdminLoggedInEvent(1L));
     }
 
@@ -376,6 +408,60 @@ class AppOAuthCommandServiceImplTest {
         assertThat(result.accessToken()).isEqualTo("new-access-token");
         assertThat(result.refreshToken()).isEqualTo("new-refresh-token");
         verify(memberCommandService).recordActivity(1L);
+    }
+
+    @Test
+    void 앱_재발급은_검증된_FCM_세션_id를_새_토큰_쌍에_유지한다() {
+        String refresh = "valid-app-refresh";
+        UUID sessionId = UUID.randomUUID();
+        Duration lifetime = Duration.ofDays(14);
+        when(jwtUtil.isValid(refresh)).thenReturn(true);
+        when(jwtUtil.isRefreshToken(refresh)).thenReturn(true);
+        when(jwtUtil.getMemberId(refresh)).thenReturn(1L);
+        when(jwtUtil.getJti(refresh)).thenReturn("old-jti");
+        when(jwtUtil.getFcmSessionId(refresh)).thenReturn(sessionId);
+        when(jwtUtil.getRefreshTokenExpiry()).thenReturn(lifetime);
+        when(memberRepository.findByIdAndStatusAndDeletedAtIsNull(1L, MemberStatus.ACTIVE))
+                .thenReturn(Optional.of(mock(Member.class)));
+        when(jwtUtil.createAccessToken(any(), eq(sessionId))).thenReturn("new-access");
+        when(jwtUtil.createRefreshToken(any(), eq(sessionId))).thenReturn("new-refresh");
+        when(jwtUtil.getJti("new-refresh")).thenReturn("new-jti");
+        when(refreshTokenService.matches(1L, "old-jti", sessionId)).thenReturn(true);
+        when(refreshTokenService.rotateIfMatches(1L, "old-jti", "new-jti", lifetime, sessionId, false)).thenReturn(true);
+
+        var response = service(false).reissue(new AuthReqDTO.AppReissue(refresh));
+
+        assertThat(response.accessToken()).isEqualTo("new-access");
+        assertThat(response.refreshToken()).isEqualTo("new-refresh");
+        verify(fcmSessions).extend(1L, sessionId, lifetime);
+    }
+
+    @Test
+    void FCM_만료_연장에_실패하면_기존_리프레시를_소비하지_않는다() {
+        String refresh = "app-renewal-retry";
+        UUID sessionId = UUID.randomUUID();
+        Duration lifetime = Duration.ofDays(14);
+        when(jwtUtil.isValid(refresh)).thenReturn(true);
+        when(jwtUtil.isRefreshToken(refresh)).thenReturn(true);
+        when(jwtUtil.getMemberId(refresh)).thenReturn(1L);
+        when(jwtUtil.getJti(refresh)).thenReturn("old-jti");
+        when(jwtUtil.getFcmSessionId(refresh)).thenReturn(sessionId);
+        when(jwtUtil.getRefreshTokenExpiry()).thenReturn(lifetime);
+        when(memberRepository.findByIdAndStatusAndDeletedAtIsNull(1L, MemberStatus.ACTIVE))
+                .thenReturn(Optional.of(mock(Member.class)));
+        when(refreshTokenService.matches(1L, "old-jti", sessionId)).thenReturn(true);
+        org.mockito.Mockito.doThrow(new IllegalStateException("DB unavailable")).doNothing()
+                .when(fcmSessions).extend(1L, sessionId, lifetime);
+
+        assertThatThrownBy(() -> service.reissue(new AuthReqDTO.AppReissue(refresh)))
+                .isInstanceOf(IllegalStateException.class);
+        verify(refreshTokenService, org.mockito.Mockito.never())
+                .rotateIfMatches(eq(1L), eq("old-jti"), any(), eq(lifetime), eq(sessionId), eq(true));
+
+        when(jwtUtil.createRefreshToken(any(), eq(sessionId))).thenReturn("new-refresh");
+        when(jwtUtil.getJti("new-refresh")).thenReturn("new-jti");
+        when(refreshTokenService.rotateIfMatches(1L, "old-jti", "new-jti", lifetime, sessionId, true)).thenReturn(true);
+        assertThat(service.reissue(new AuthReqDTO.AppReissue(refresh)).refreshToken()).isEqualTo("new-refresh");
     }
 
     @Test

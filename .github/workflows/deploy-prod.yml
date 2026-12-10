@@ -123,6 +123,8 @@ jobs:
           PROD_CORS_ALLOWED_ORIGINS: ${{ vars.PROD_CORS_ALLOWED_ORIGINS }}
           PROD_OAUTH_ALLOWED_FRONTEND_ORIGINS: ${{ vars.PROD_OAUTH_ALLOWED_FRONTEND_ORIGINS }}
           PROD_GCS_BUCKET: ${{ vars.PROD_GCS_BUCKET }}
+          PROD_FCM_ENABLED: ${{ vars.PROD_FCM_ENABLED || 'false' }}
+          PROD_FCM_SESSION_ENABLED: ${{ vars.PROD_FCM_SESSION_ENABLED || 'false' }}
           PROD_VPC_NETWORK: ${{ vars.PROD_VPC_NETWORK }}
           PROD_VPC_SUBNET: ${{ vars.PROD_VPC_SUBNET }}
           PROD_PUBLIC_SMOKE_ENABLED: ${{ vars.PROD_PUBLIC_SMOKE_ENABLED }}
@@ -145,6 +147,8 @@ jobs:
           }
 
           ./scripts/gcp/deploy-prod.ps1 `
+            -FcmSessionEnabled $env:PROD_FCM_SESSION_ENABLED `
+            -FcmEnabled $env:PROD_FCM_ENABLED `
             -Image $env:DEPLOY_IMAGE `
             -DeployCommit $env:DEPLOY_SHA `
             -PublicBaseUrl $publicBaseUrl `
