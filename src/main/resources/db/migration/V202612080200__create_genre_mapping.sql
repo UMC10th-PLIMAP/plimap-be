@@ -17,3 +17,34 @@ ALTER TABLE track
     ADD CONSTRAINT fk_track_genre_override FOREIGN KEY (genre_override_id) REFERENCES genre (id);
 
 CREATE INDEX idx_track_itunes_genre ON track (itunes_genre);
+
+-- 기본 매핑(노션 ADM-07 부록 '노래 장르 14개'의 iTunes 장르 매핑 표). iTunes 검색(country=US)의 primaryGenreName 기준이다.
+-- 관리자가 아니라 배포 시 넣은 값이라 updated_by는 0으로 둔다.
+INSERT INTO genre_mapping (itunes_genre, genre_id, updated_by, updated_at)
+SELECT m.itunes_genre, g.id, 0, CURRENT_TIMESTAMP
+FROM (VALUES ('K-Pop', 'K-POP'),
+             ('Hip-Hop/Rap', '힙합/랩'),
+             ('Korean Hip-Hop', '힙합/랩'),
+             ('R&B/Soul', 'R&B/소울'),
+             ('Alternative', '인디'),
+             ('Korean Indie', '인디'),
+             ('Indie Pop', '인디'),
+             ('Indie Rock', '인디'),
+             ('Rock', '록/밴드'),
+             ('Korean Rock', '록/밴드'),
+             ('Pop', '팝'),
+             ('Dance', '댄스'),
+             ('Electronic', '댄스'),
+             ('Soundtrack', 'OST'),
+             ('Singer/Songwriter', '포크/어쿠스틱'),
+             ('Folk', '포크/어쿠스틱'),
+             ('Korean Folk-Pop', '포크/어쿠스틱'),
+             ('Trot', '트로트'),
+             ('Jazz', '재즈'),
+             ('J-Pop', 'J-POP'),
+             ('Anime', 'J-POP'),
+             ('Classical', '클래식'),
+             ('Orchestral', '클래식'),
+             ('New Age', '연주곡'),
+             ('Instrumental', '연주곡')) AS m(itunes_genre, genre_name)
+         JOIN genre g ON g.name = m.genre_name;

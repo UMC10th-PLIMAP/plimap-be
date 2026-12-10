@@ -49,6 +49,21 @@ class TrackManagementIntegrationTest {
     private int seq = 0;
 
     @Test
+    void 배포_시_노션_부록의_iTunes_장르_기본_매핑이_들어가_있다() {
+        // given
+        Long hipHop = jdbc.queryForObject("SELECT id FROM genre WHERE name = '힙합/랩'", Long.class);
+        Long jPop = jdbc.queryForObject("SELECT id FROM genre WHERE name = 'J-POP'", Long.class);
+
+        // when & then
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM genre_mapping WHERE updated_by = 0", Long.class))
+                .isEqualTo(25L);
+        assertThat(summary("Hip-Hop/Rap").mapped()).isTrue();
+        assertThat(summary("Hip-Hop/Rap").genreId()).isEqualTo(hipHop);
+        assertThat(summary("Korean Hip-Hop").genreId()).isEqualTo(hipHop);
+        assertThat(summary("Anime").genreId()).isEqualTo(jPop);
+    }
+
+    @Test
     void 매핑을_저장하고_덮어쓰며_매핑_안_함은_매핑_장르가_없다() {
         // given
         long genreId = firstGenreId();
