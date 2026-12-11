@@ -18,7 +18,10 @@ public class PinSkinProvider {
     public String getPinSkin(Long pinId) {
         LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneId.of("Asia/Seoul")));
 
-        if (now.isBefore(properties.getStartAt())
+        if (properties == null
+                || properties.getStartAt() == null
+                || properties.getEndAt() == null
+                || now.isBefore(properties.getStartAt())
                 || !now.isBefore(properties.getEndAt())) {
             return "DEFAULT";
         }

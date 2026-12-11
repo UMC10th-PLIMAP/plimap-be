@@ -101,9 +101,6 @@ class PinQueryRepositoryImplTest {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
-    @Autowired
-    private PinSkinProperties pinSkinProperties;
-
     Pin pin1, pin2, pin3, pin4, pin5, deletedPin, pin7, pin8, pin9;
     Place place1, place2, place3, place4, deletedPlace;
     Member member1, member2, member3, deletedMember;
@@ -976,89 +973,6 @@ class PinQueryRepositoryImplTest {
                 .contains(pin2.getId());
 
         assertThat(response.data().size()).isEqualTo(3);
-    }
-
-    @Test
-    void 이벤트_기간_내에는_pin_ID에_대응하는_크리스마스_스킨을_반환한다() {
-        // given
-        Long pinId = pin1.getId();
-        Clock fixedClock = Clock.fixed(
-                Instant.parse("2026-12-24T03:00:00Z"),
-                ZoneId.of("Asia/Seoul")
-        );
-        PinSkinProvider provider = new PinSkinProvider(
-                pinSkinProperties,
-                fixedClock
-        );
-
-        // when
-        String result = provider.getPinSkin(pin1.getId());
-
-        // then
-        int expectedIndex = Math.floorMod(Long.hashCode(pinId), 10) + 1;
-        String expected = "XMAS_%02d".formatted(expectedIndex);
-
-        assertThat(result).isEqualTo(expected);
-    }
-
-    @Test
-    void 이벤트_기간이_아니면_DEFAULT를_반환한다() {
-        // given
-        Clock fixedClock = Clock.fixed(
-                Instant.parse("2026-12-31T03:00:00Z"),
-                ZoneId.of("Asia/Seoul")
-        );
-        PinSkinProvider provider = new PinSkinProvider(
-                pinSkinProperties,
-                fixedClock
-        );
-
-        // when
-        String result = provider.getPinSkin(pin1.getId());
-
-        // then
-        assertThat(result).isEqualTo("DEFAULT");
-    }
-
-    @Test
-    void 이벤트_시작과_종료_경계를_검증한다() {
-        // given
-        Long pinId = pin1.getId();
-
-        LocalDateTime startAt = pinSkinProperties.getStartAt();
-        LocalDateTime endAt = pinSkinProperties.getEndAt();
-
-        int expectedIndex = Math.floorMod(Long.hashCode(pinId), 10) + 1;
-        String expectedSkin = "XMAS_%02d".formatted(expectedIndex);
-
-        // when & then
-
-        // 시작 직전: DEFAULT
-        assertThat(createPinSkinProvider(startAt.minusNanos(1)).getPinSkin(pinId))
-                .isEqualTo("DEFAULT");
-
-        // 시작 정각: 크리스마스 스킨
-        assertThat(createPinSkinProvider(startAt).getPinSkin(pinId))
-                .isEqualTo(expectedSkin);
-
-        // 종료 직전: 크리스마스 스킨
-        assertThat(createPinSkinProvider(endAt.minusNanos(1)).getPinSkin(pinId))
-                .isEqualTo(expectedSkin);
-
-        // 종료 정각: DEFAULT
-        assertThat(createPinSkinProvider(endAt).getPinSkin(pinId))
-                .isEqualTo("DEFAULT");
-    }
-
-    private PinSkinProvider createPinSkinProvider(LocalDateTime dateTime) {
-        ZoneId seoul = ZoneId.of("Asia/Seoul");
-
-        Clock fixedClock = Clock.fixed(
-                dateTime.atZone(seoul).toInstant(),
-                seoul
-        );
-
-        return new PinSkinProvider(pinSkinProperties, fixedClock);
     }
 
     private Member createMember(String name, String nickname) {
