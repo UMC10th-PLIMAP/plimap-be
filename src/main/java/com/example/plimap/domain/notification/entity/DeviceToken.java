@@ -32,13 +32,4 @@ public class DeviceToken extends BaseEntity {
 
     @Column(name = "token", nullable = false, columnDefinition = "text", unique = true)
     private String token;
-
-    private DeviceToken(Member member, String token) {
-        this.member = member;
-        this.token = token;
-    }
-
-    public static DeviceToken create(Member member, String token) {
-        return new DeviceToken(member, token);
-    }
 }
