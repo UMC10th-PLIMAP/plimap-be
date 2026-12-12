@@ -5,14 +5,17 @@ import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.notification.converter.NotificationConverter;
 import com.example.plimap.domain.notification.dto.response.NotificationResponse;
 import com.example.plimap.domain.notification.entity.Notification;
+import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.notification.repository.NotificationRepository;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
+import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
@@ -35,9 +38,10 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     private final PinQueryService pinQueryService;
     private final NotificationEmitterRegistry notificationEmitterRegistry;
     private final ProfileImageStorage profileImageStorage;
+    private final NotificationPushOutboxService pushOutbox;
 
     @Override
-    public void createFollowNotification(Long recipientId, Long actorId) {
+    public void createFollowNotification(Long recipientId, Long actorId, UUID eventId) {
         if (recipientId.equals(actorId)) {
             return;
         }
@@ -45,9 +49,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         Member recipient = memberQueryService.getActiveMember(recipientId);
         Member actor = memberQueryService.getActiveMember(actorId);
 
-        Notification saved = notificationRepository.save(
-                Notification.create(recipient, actor, null, NotificationType.FOLLOW));
-        pushAfterCommit(saved);
+        createActivityNotification(recipient, actor, null, NotificationType.FOLLOW, eventId);
     }
 
     @Override
@@ -67,7 +69,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     }
 
     @Override
-    public void createPinLikedNotification(Long recipientId, Long actorId, Long pinId) {
+    public void createPinLikedNotification(Long recipientId, Long actorId, Long pinId, UUID eventId) {
         if (recipientId.equals(actorId)) {
             return;
         }
@@ -77,8 +79,23 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         Pin pin = pinQueryService.getActivePin(pinId);
         initializePlaceAndTrack(pin);
 
-        Notification saved = notificationRepository.save(
-                Notification.create(recipient, actor, pin, NotificationType.PIN_LIKED));
+        createActivityNotification(recipient, actor, pin, NotificationType.PIN_LIKED, eventId);
+    }
+
+    private void createActivityNotification(Member recipient, Member actor, Pin pin,
+                                            NotificationType type, UUID eventId) {
+        NotificationChannelPolicy policy = NotificationChannelPolicy.forInAppType(type);
+        boolean candidateEnabled = pushOutbox.isCandidateEnabled(policy);
+        String key = policy.name() + ":" + eventId + ":" + recipient.getId();
+        Long pinId = pin == null ? null : pin.getId();
+        if (candidateEnabled && !pushOutbox.enqueue(key, eventId, policy, recipient.getId(), actor.getId(), pinId)) {
+            return;
+        }
+
+        Notification saved = notificationRepository.save(Notification.create(recipient, actor, pin, type));
+        if (candidateEnabled) {
+            pushOutbox.attachNotification(key, saved.getId());
+        }
         pushAfterCommit(saved);
     }
 

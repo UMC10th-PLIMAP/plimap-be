@@ -6,6 +6,7 @@ import com.example.plimap.domain.notification.dto.response.NotificationResponse;
 import com.example.plimap.domain.notification.entity.Notification;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.notification.repository.NotificationRepository;
+import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
@@ -14,6 +15,7 @@ import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -34,7 +36,8 @@ class NotificationCommandServiceImplTest {
     private final NotificationEmitterRegistry notificationEmitterRegistry = mock(NotificationEmitterRegistry.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
     private final NotificationCommandServiceImpl notificationCommandService = new NotificationCommandServiceImpl(
-            notificationRepository, memberQueryService, pinQueryService, notificationEmitterRegistry, profileImageStorage);
+            notificationRepository, memberQueryService, pinQueryService, notificationEmitterRegistry, profileImageStorage,
+            mock(NotificationPushOutboxService.class));
 
     @Test
     void 팔로우_알림을_생성하고_실시간으로_푸시한다() {
@@ -47,7 +50,7 @@ class NotificationCommandServiceImplTest {
         when(notificationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         // when
-        notificationCommandService.createFollowNotification(1L, 2L);
+        notificationCommandService.createFollowNotification(1L, 2L, UUID.randomUUID());
 
         // then
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
@@ -62,7 +65,7 @@ class NotificationCommandServiceImplTest {
     @Test
     void 자기_자신을_대상으로_한_팔로우_알림은_생성하지_않는다() {
         // when
-        notificationCommandService.createFollowNotification(1L, 1L);
+        notificationCommandService.createFollowNotification(1L, 1L, UUID.randomUUID());
 
         // then
         verify(notificationRepository, never()).save(any());
@@ -140,7 +143,7 @@ class NotificationCommandServiceImplTest {
         when(notificationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         // when
-        notificationCommandService.createPinLikedNotification(1L, 2L, 100L);
+        notificationCommandService.createPinLikedNotification(1L, 2L, 100L, UUID.randomUUID());
 
         // then
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
@@ -161,7 +164,7 @@ class NotificationCommandServiceImplTest {
     @Test
     void 자신의_핀에_스스로_좋아요_눌러도_알림을_생성하지_않는다() {
         // when
-        notificationCommandService.createPinLikedNotification(1L, 1L, 100L);
+        notificationCommandService.createPinLikedNotification(1L, 1L, 100L, UUID.randomUUID());
 
         // then
         verify(notificationRepository, never()).save(any());
