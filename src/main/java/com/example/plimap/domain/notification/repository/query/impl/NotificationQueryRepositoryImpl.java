@@ -59,10 +59,12 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 .leftJoin(placeTrack.track, track).fetchJoin()
                 .where(
                         notification.recipient.id.eq(memberId),
+                        notification.withdrawnAt.isNull(),
                         // 차단 관계(양방향)인 회원이 보낸 알림은 보여주지 않는다(정책 1-4).
                         Visibility.notBlocked(notification.actor.id, memberId),
                         // 알림을 만드는 사이 핀이 소프트 삭제되면 삭제된 핀을 가리키는 알림이 남을 수 있어 제외한다(#405).
-                        notification.pin.isNull().or(pin.deletedAt.isNull()),
+                        notification.pin.isNull().or(pin.deletedAt.isNull()
+                                .and(pin.reportCount.lt(Visibility.REPORT_HIDE_THRESHOLD))),
                         cursorCondition(parsedCursor)
                 )
                 .orderBy(notification.createdAt.desc(), notification.id.desc())

@@ -23,7 +23,7 @@ public class NotificationEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleMemberFollowed(MemberFollowedEvent event) {
         createSkippingDeletedTargets(() ->
-                notificationCommandService.createFollowNotification(event.followingId(), event.followerId()));
+                notificationCommandService.createFollowNotification(event.followingId(), event.followerId(), event.eventId()));
     }
 
     @Async("notificationTaskExecutor")
@@ -44,7 +44,8 @@ public class NotificationEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handlePinLiked(PinLikedEvent event) {
         createSkippingDeletedTargets(() ->
-                notificationCommandService.createPinLikedNotification(event.pinOwnerId(), event.likerId(), event.pinId()));
+                notificationCommandService.createPinLikedNotification(
+                        event.pinOwnerId(), event.likerId(), event.pinId(), event.eventId()));
     }
 
     // 원 트랜잭션 커밋 후 알림을 만들기 전에 핀이 삭제되거나 회원이 탈퇴할 수 있다. 조회 단계에서 대상이 없으면
@@ -54,7 +55,7 @@ public class NotificationEventListener {
         try {
             create.run();
         } catch (BusinessException | DataIntegrityViolationException exception) {
-            log.info("알림 대상이 삭제되어 알림을 만들지 않음: {}", exception.getMessage());
+            log.info("알림 트랜잭션을 완료하지 못함: {}", exception.getClass().getSimpleName());
         }
     }
 }

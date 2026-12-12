@@ -6,6 +6,7 @@ import com.example.plimap.domain.pin.entity.PinLike;
 import com.example.plimap.domain.pin.entity.PinLikeId;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -22,11 +23,11 @@ public interface PinLikeRepository extends JpaRepository<PinLike, PinLikeId> {
 
     @Modifying
     @Query(value = """
-        INSERT INTO pin_like (pin_id, member_id)
-        VALUES (:pinId, :memberId)
+        INSERT INTO pin_like (pin_id, member_id, notification_event_id, created_at, updated_at)
+        VALUES (:pinId, :memberId, :eventId, clock_timestamp(), clock_timestamp())
         ON CONFLICT (pin_id, member_id) DO NOTHING;
     """, nativeQuery = true)
-    int insertIfAbsent(Long pinId, Long memberId);
+    int insertIfAbsent(Long pinId, Long memberId, UUID eventId);
 
     @Modifying
     @Query(value = """
