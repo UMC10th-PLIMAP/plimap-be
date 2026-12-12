@@ -577,7 +577,8 @@ class PinControllerTest {
                         "dQw4w9WgXcQ",
                         30000,
                         false,
-                        true
+                        true,
+                        null
                 )
         );
 

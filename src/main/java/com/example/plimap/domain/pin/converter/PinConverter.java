@@ -149,7 +149,8 @@ public class PinConverter {
     public static PinResponse.PinPreview toPinPreview(
             Pin pin,
             String writerProfileImage,
-            Boolean hasBookmarkedPlace
+            Boolean hasBookmarkedPlace,
+            String pinSkin
     ) {
         return PinResponse.PinPreview.builder()
                 .placeId(pin.getPlace().getId())
@@ -164,6 +165,7 @@ public class PinConverter {
                 .clipStartMs(pin.getClipStartMs())
                 .hasBookmarkedPlace(hasBookmarkedPlace)
                 .feedOpen(pin.isFeedPublic())
+                .pinSkin(pinSkin)
                 .build();
     }
 

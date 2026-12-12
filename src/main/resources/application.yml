@@ -151,3 +151,10 @@ youtube:
     key: ${YOUTUBE_API_KEY}
     connect-timeout: 2s
     read-timeout: 5s
+
+# 크리스마스 pin skin 기간 설정
+pin:
+  skin:
+    christmas:
+      start-at: 2026-12-20T00:00:00
+      end-at: 2026-12-26T00:00:00
