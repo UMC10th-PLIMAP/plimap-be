@@ -17,10 +17,10 @@ class PinSkinProviderTest {
     private final Long pinId = 123L;
 
     private final LocalDateTime startAt =
-            LocalDateTime.of(2026, 12, 20, 0, 0);
+            LocalDateTime.of(2026, 12, 15, 0, 0);
 
     private final LocalDateTime endAt =
-            LocalDateTime.of(2026, 12, 26, 0, 0);
+            LocalDateTime.of(2026, 12, 31, 0, 0);
 
     @BeforeEach
     void setUp() {
@@ -33,7 +33,7 @@ class PinSkinProviderTest {
     void 이벤트_기간이_아니면_DEFAULT를_반환한다() {
         // given
         PinSkinProvider provider = createPinSkinProvider(
-                LocalDateTime.of(2026, 12, 31, 0, 0)
+                LocalDateTime.of(2026, 12, 12, 0, 0)
         );
 
         // when
