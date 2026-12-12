@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -49,5 +50,25 @@ public class NotificationPushOutboxService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void attachNotification(String key, Long notificationId) {
         repository.attachNotification(key, notificationId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void cancelActivity(Long recipient, Long actor, NotificationChannelPolicy policy, Long pinId) {
+        repository.cancelActivity(recipient, actor, policy.name(), pinId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void cancelBetween(Long first, Long second) {
+        repository.cancelBetween(first, second);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void cancelByPinIds(List<Long> pinIds) {
+        repository.cancelByPinIds(pinIds);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void cancelOrdinaryForMember(Long memberId) {
+        repository.cancelOrdinaryForMember(memberId);
     }
 }

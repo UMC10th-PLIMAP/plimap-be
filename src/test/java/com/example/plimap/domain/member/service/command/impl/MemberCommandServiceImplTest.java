@@ -400,6 +400,8 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 팔로우_중이_아니면_언팔로우_시_예외가_발생한다() {
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
         when(memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(MEMBER_ID, OTHER_MEMBER_ID)).thenReturn(0L);
 
         assertThatThrownBy(() -> memberCommandService.unfollow(MEMBER_ID, OTHER_MEMBER_ID))
@@ -409,6 +411,8 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 정상_요청이면_언팔로우한다() {
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
         when(memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(MEMBER_ID, OTHER_MEMBER_ID)).thenReturn(1L);
 
         memberCommandService.unfollow(MEMBER_ID, OTHER_MEMBER_ID);

@@ -14,7 +14,13 @@ import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.service.command.MemberInteractionLock;
+import com.example.plimap.domain.notification.repository.NotificationLifecycleRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -35,9 +41,10 @@ class NotificationCommandServiceImplTest {
     private final PinQueryService pinQueryService = mock(PinQueryService.class);
     private final NotificationEmitterRegistry notificationEmitterRegistry = mock(NotificationEmitterRegistry.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
+    private final NotificationLifecycleRepository lifecycle = mock(NotificationLifecycleRepository.class);
     private final NotificationCommandServiceImpl notificationCommandService = new NotificationCommandServiceImpl(
             notificationRepository, memberQueryService, pinQueryService, notificationEmitterRegistry, profileImageStorage,
-            mock(NotificationPushOutboxService.class));
+            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class));
 
     @Test
     void 팔로우_알림을_생성하고_실시간으로_푸시한다() {
@@ -45,12 +52,16 @@ class NotificationCommandServiceImplTest {
         Member recipient = mock(Member.class);
         Member actor = mock(Member.class);
         when(recipient.getId()).thenReturn(1L);
-        when(memberQueryService.getActiveMember(1L)).thenReturn(recipient);
-        when(memberQueryService.getActiveMember(2L)).thenReturn(actor);
+        when(memberQueryService.getMemberById(1L)).thenReturn(recipient);
+        when(memberQueryService.getMemberById(2L)).thenReturn(actor);
+        when(recipient.getStatus()).thenReturn(MemberStatus.ACTIVE);
+        when(actor.getStatus()).thenReturn(MemberStatus.ACTIVE);
         when(notificationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         // when
-        notificationCommandService.createFollowNotification(1L, 2L, UUID.randomUUID());
+        UUID eventId = UUID.randomUUID();
+        when(lifecycle.consumeFollow(1L, 2L, eventId)).thenReturn(Optional.of(Instant.now()));
+        notificationCommandService.createFollowNotification(1L, 2L, eventId);
 
         // then
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
@@ -92,6 +103,7 @@ class NotificationCommandServiceImplTest {
         when(track.getAlbumImageUrl()).thenReturn("https://example.com/album.jpg");
         when(pinQueryService.getActivePin(100L)).thenReturn(pin);
         when(memberQueryService.getActiveMember(1L)).thenReturn(author);
+        when(lifecycle.lockVisiblePin(100L)).thenReturn(true);
         when(memberQueryService.findAllFollowers(1L)).thenReturn(List.of(follower1, follower2));
         when(notificationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -138,20 +150,26 @@ class NotificationCommandServiceImplTest {
         when(place.getName()).thenReturn("여의도 한강공원");
         when(track.getAlbumImageUrl()).thenReturn("https://example.com/album.jpg");
         when(pinQueryService.getActivePin(100L)).thenReturn(pin);
-        when(memberQueryService.getActiveMember(1L)).thenReturn(recipient);
-        when(memberQueryService.getActiveMember(2L)).thenReturn(actor);
+        when(memberQueryService.getMemberById(1L)).thenReturn(recipient);
+        when(memberQueryService.getMemberById(2L)).thenReturn(actor);
+        when(recipient.getStatus()).thenReturn(MemberStatus.ACTIVE);
+        when(actor.getStatus()).thenReturn(MemberStatus.ACTIVE);
         when(notificationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
+        UUID eventId = UUID.randomUUID();
+        Instant likedAt = Instant.parse("2026-12-12T15:00:00Z");
+        when(lifecycle.lockVisiblePin(100L)).thenReturn(true);
+        when(lifecycle.consumeLike(100L, 2L, eventId)).thenReturn(Optional.of(likedAt));
+        when(lifecycle.addLike(eq(1L), eq(2L), eq(100L), any(), eq(likedAt))).thenReturn(1000L);
+        when(notificationRepository.findById(1000L)).thenReturn(Optional.of(
+                Notification.create(recipient, actor, pin, NotificationType.PIN_LIKED)));
+
         // when
-        notificationCommandService.createPinLikedNotification(1L, 2L, 100L, UUID.randomUUID());
+        notificationCommandService.createPinLikedNotification(1L, 2L, 100L, eventId);
 
         // then
-        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).save(captor.capture());
-        assertThat(captor.getValue().getType()).isEqualTo(NotificationType.PIN_LIKED);
-        assertThat(captor.getValue().getRecipient()).isSameAs(recipient);
-        assertThat(captor.getValue().getActor()).isSameAs(actor);
-        assertThat(captor.getValue().getPin()).isSameAs(pin);
+        verify(lifecycle).addLike(1L, 2L, 100L, LocalDate.of(2026, 12, 13), likedAt);
+        verify(notificationRepository).findById(1000L);
 
         ArgumentCaptor<NotificationResponse.Item> itemCaptor = ArgumentCaptor.forClass(NotificationResponse.Item.class);
         verify(notificationEmitterRegistry).sendToMember(eq(1L), eq("notification"), itemCaptor.capture());
@@ -169,6 +187,16 @@ class NotificationCommandServiceImplTest {
         // then
         verify(notificationRepository, never()).save(any());
         verify(notificationEmitterRegistry, never()).sendToMember(any(), anyString(), any());
+    }
+
+    @Test
+    void 재팔로우_24시간_경계는_포함한다() {
+        Instant unfollowedAt = Instant.parse("2026-12-12T03:00:00Z");
+        Instant boundary = unfollowedAt.plusSeconds(86400);
+
+        assertThat(NotificationCommandServiceImpl.withinRefollowWindow(unfollowedAt, boundary)).isTrue();
+        assertThat(NotificationCommandServiceImpl.withinRefollowWindow(unfollowedAt, boundary.plusNanos(1000))).isFalse();
+        assertThat(NotificationCommandServiceImpl.withinRefollowWindow(unfollowedAt, unfollowedAt.minusNanos(1000))).isFalse();
     }
 
     @Test

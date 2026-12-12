@@ -1,6 +1,7 @@
 package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
@@ -65,6 +66,9 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class PinCommandServiceImplTest {
+
+    @Mock
+    private MemberInteractionLock memberInteractionLock;
 
     @InjectMocks
     private PinCommandServiceImpl pinCommandService;
@@ -429,7 +433,7 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(member, "id", 1L);
         ReflectionTestUtils.setField(pin, "id", 1L);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L))
                 .thenReturn(Optional.of(pin));
 
         ReflectionTestUtils.setField(placeTrack, "id", 10L);
@@ -449,7 +453,7 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(member2, "id", 2L);
         ReflectionTestUtils.setField(pin, "id", 1L);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L))
                 .thenReturn(Optional.of(pin));
 
         assertThatThrownBy(() -> pinCommandService.deletePin(member2, 1L))
@@ -537,14 +541,15 @@ class PinCommandServiceImplTest {
 
         when(pinQueryRepository.getPinPreview(1L, 1L))
                 .thenReturn(Optional.of(pin));
-        when(pinLikeRepository.insertIfAbsent(1L, 1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L)).thenReturn(Optional.of(pin));
+        when(pinLikeRepository.insertIfAbsent(eq(1L), eq(1L), any()))
                 .thenReturn(1);
 
         // when
         pinCommandService.createPinLike(member, pin.getId());
 
         // then
-        verify(pinLikeRepository).insertIfAbsent(member.getId(), pin.getId());
+        verify(pinLikeRepository).insertIfAbsent(eq(pin.getId()), eq(member.getId()), any());
         verify(pinRepository).increaseLikeCount(1L);
 
         ArgumentCaptor<PinLikedEvent> eventCaptor = ArgumentCaptor.forClass(PinLikedEvent.class);
@@ -564,7 +569,8 @@ class PinCommandServiceImplTest {
         when(pinQueryRepository.getPinPreview(1L, 1L))
                 .thenReturn(Optional.of(pin));
 
-        when(pinLikeRepository.insertIfAbsent(1L, 1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L)).thenReturn(Optional.of(pin));
+        when(pinLikeRepository.insertIfAbsent(eq(1L), eq(1L), any()))
                 .thenReturn(0);
 
         when(pinRepository.findLikeCountById(1L))
@@ -578,7 +584,7 @@ class PinCommandServiceImplTest {
         assertThat(response.likedByMe()).isTrue();
         assertThat(response.likeCount()).isEqualTo(10);
 
-        verify(pinLikeRepository).insertIfAbsent(1L, 1L);
+        verify(pinLikeRepository).insertIfAbsent(eq(1L), eq(1L), any());
         verify(pinRepository, never()).increaseLikeCount(1L);
         verify(eventPublisher, never()).publishEvent(any(PinLikedEvent.class));
     }
@@ -593,6 +599,7 @@ class PinCommandServiceImplTest {
         when(pinRepository.findByIdAndDeletedAtIsNull(1L))
                 .thenReturn(Optional.of(pin));
 
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L)).thenReturn(Optional.of(pin));
         when(pinLikeRepository.deleteByPinIdAndMemberId(1L, 1L))
                 .thenReturn(1);
 

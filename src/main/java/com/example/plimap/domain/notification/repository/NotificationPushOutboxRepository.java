@@ -3,6 +3,7 @@ package com.example.plimap.domain.notification.repository;
 import com.example.plimap.domain.notification.entity.NotificationPushOutbox;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -29,4 +30,35 @@ public interface NotificationPushOutboxRepository extends Repository<Notificatio
              WHERE deduplication_key = :key
             """, nativeQuery = true)
     void attachNotification(String key, Long notificationId);
+
+    @Modifying
+    @Query(value = """
+            UPDATE notification_push_outbox SET status = 'CANCELLED', updated_at = clock_timestamp()
+            WHERE status = 'PENDING' AND recipient_id = :recipient AND actor_id = :actor
+              AND type = :type AND (CAST(:pinId AS bigint) IS NULL OR pin_id = :pinId)
+            """, nativeQuery = true)
+    void cancelActivity(Long recipient, Long actor, String type, Long pinId);
+
+    @Modifying
+    @Query(value = """
+            UPDATE notification_push_outbox SET status = 'CANCELLED', updated_at = clock_timestamp()
+            WHERE status = 'PENDING'
+              AND (recipient_id, actor_id) IN ((:first, :second), (:second, :first))
+            """, nativeQuery = true)
+    void cancelBetween(Long first, Long second);
+
+    @Modifying
+    @Query(value = """
+            UPDATE notification_push_outbox SET status = 'CANCELLED', updated_at = clock_timestamp()
+            WHERE status = 'PENDING' AND pin_id IN (:pinIds)
+            """, nativeQuery = true)
+    void cancelByPinIds(List<Long> pinIds);
+
+    @Modifying
+    @Query(value = """
+            UPDATE notification_push_outbox SET status = 'CANCELLED', updated_at = clock_timestamp()
+            WHERE status = 'PENDING' AND type <> 'SUSPENSION'
+              AND (recipient_id = :memberId OR actor_id = :memberId)
+            """, nativeQuery = true)
+    void cancelOrdinaryForMember(Long memberId);
 }

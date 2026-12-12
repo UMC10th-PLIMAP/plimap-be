@@ -1,6 +1,8 @@
 package com.example.plimap.domain.notification.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.notification.converter.NotificationConverter;
 import com.example.plimap.domain.notification.dto.response.NotificationResponse;
@@ -8,13 +10,18 @@ import com.example.plimap.domain.notification.entity.Notification;
 import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.notification.repository.NotificationRepository;
+import com.example.plimap.domain.notification.repository.NotificationLifecycleRepository;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
@@ -38,7 +45,12 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     private final PinQueryService pinQueryService;
     private final NotificationEmitterRegistry notificationEmitterRegistry;
     private final ProfileImageStorage profileImageStorage;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final Duration REFOLLOW_WINDOW = Duration.ofHours(24);
+
     private final NotificationPushOutboxService pushOutbox;
+    private final NotificationLifecycleRepository lifecycle;
+    private final MemberInteractionLock memberInteractionLock;
 
     @Override
     public void createFollowNotification(Long recipientId, Long actorId, UUID eventId) {
@@ -46,21 +58,51 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
             return;
         }
 
-        Member recipient = memberQueryService.getActiveMember(recipientId);
-        Member actor = memberQueryService.getActiveMember(actorId);
+        memberInteractionLock.lock(List.of(recipientId, actorId));
+        var followedAt = lifecycle.consumeFollow(recipientId, actorId, eventId);
+        if (followedAt.isEmpty() || lifecycle.isBlocked(recipientId, actorId)) {
+            return;
+        }
+        Member recipient = memberQueryService.getMemberById(recipientId);
+        Member actor = memberQueryService.getMemberById(actorId);
+        if (!isEligible(recipient, actor)) {
+            return;
+        }
 
-        createActivityNotification(recipient, actor, null, NotificationType.FOLLOW, eventId);
+        var recentUnfollow = lifecycle.findFollowHistory(recipientId, actorId)
+                .filter(history -> withinRefollowWindow(history.unfollowedAt(), followedAt.get()));
+        if (recentUnfollow.isPresent() && recentUnfollow.get().notificationId() != null) {
+            Long notificationId = recentUnfollow.get().notificationId();
+            if (lifecycle.restoreFollow(notificationId)) {
+                notificationRepository.findById(notificationId).ifPresent(this::pushAfterCommit);
+            }
+            // 이미 읽은 알림은 보이는 상태 그대로 유지한다.
+            return;
+        }
+        Notification saved = notificationRepository.save(Notification.create(recipient, actor, null, NotificationType.FOLLOW));
+        if (recentUnfollow.isEmpty()) {
+            enqueue(saved, actorId, eventId);
+        }
+        pushAfterCommit(saved);
     }
 
     @Override
     public void createPinCreatedNotifications(Long pinId, Long authorId) {
         Pin pin = pinQueryService.getActivePin(pinId);
+        // 어느 방향의 차단이든 작성자 행을 잠근다. 팔로워 전체를 쓰기 잠금할 필요는 없다.
+        memberInteractionLock.lock(List.of(authorId));
+        if (!lifecycle.lockVisiblePin(pinId)) {
+            return;
+        }
         initializePlaceAndTrack(pin);
         Member author = memberQueryService.getActiveMember(authorId);
         List<Member> followers = memberQueryService.findAllFollowers(authorId);
+        Set<Long> suppressed = lifecycle.findSuppressedPinRecipients(
+                followers.stream().map(Member::getId).toList(), authorId, pin.getCreatedAt());
 
         List<Notification> notifications = followers.stream()
                 .filter(follower -> !follower.getId().equals(authorId))
+                .filter(follower -> !suppressed.contains(follower.getId()))
                 .map(follower -> Notification.create(follower, author, pin, NotificationType.PIN_CREATED))
                 .toList();
 
@@ -74,35 +116,56 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
             return;
         }
 
-        Member recipient = memberQueryService.getActiveMember(recipientId);
-        Member actor = memberQueryService.getActiveMember(actorId);
-        Pin pin = pinQueryService.getActivePin(pinId);
-        initializePlaceAndTrack(pin);
-
-        createActivityNotification(recipient, actor, pin, NotificationType.PIN_LIKED, eventId);
-    }
-
-    private void createActivityNotification(Member recipient, Member actor, Pin pin,
-                                            NotificationType type, UUID eventId) {
-        NotificationChannelPolicy policy = NotificationChannelPolicy.forInAppType(type);
-        boolean candidateEnabled = pushOutbox.isCandidateEnabled(policy);
-        String key = policy.name() + ":" + eventId + ":" + recipient.getId();
-        Long pinId = pin == null ? null : pin.getId();
-        if (candidateEnabled && !pushOutbox.enqueue(key, eventId, policy, recipient.getId(), actor.getId(), pinId)) {
+        memberInteractionLock.lock(List.of(recipientId, actorId));
+        if (!lifecycle.lockVisiblePin(pinId)) {
             return;
         }
-
-        Notification saved = notificationRepository.save(Notification.create(recipient, actor, pin, type));
-        if (candidateEnabled) {
-            pushOutbox.attachNotification(key, saved.getId());
+        var likedAt = lifecycle.consumeLike(pinId, actorId, eventId);
+        if (likedAt.isEmpty() || lifecycle.isBlocked(recipientId, actorId)) {
+            return;
         }
-        pushAfterCommit(saved);
+        Member recipient = memberQueryService.getMemberById(recipientId);
+        Member actor = memberQueryService.getMemberById(actorId);
+        if (!isEligible(recipient, actor)) {
+            return;
+        }
+        Instant occurredAt = likedAt.get();
+        Long groupId = lifecycle.addLike(recipientId, actorId, pinId, occurredAt.atZone(KST).toLocalDate(), occurredAt);
+        Notification group = notificationRepository.findById(groupId).orElseThrow();
+        initializePlaceAndTrack(group.getPin());
+        Hibernate.initialize(group.getActor());
+        enqueue(group, actorId, eventId);
+        pushAfterCommit(group);
+    }
+
+    static boolean withinRefollowWindow(Instant unfollowedAt, Instant followedAt) {
+        return !followedAt.isBefore(unfollowedAt) && !followedAt.isAfter(unfollowedAt.plus(REFOLLOW_WINDOW));
+    }
+
+    private boolean isEligible(Member recipient, Member actor) {
+        return actor.getDeletedAt() == null && actor.getStatus() == MemberStatus.ACTIVE
+                && recipient.getDeletedAt() == null
+                && (recipient.getStatus() == MemberStatus.ACTIVE || recipient.getStatus() == MemberStatus.SUSPENDED);
+    }
+
+    private void enqueue(Notification notification, Long actorId, UUID eventId) {
+        var policy = NotificationChannelPolicy.forInAppType(notification.getType());
+        if (notification.getRecipient().getStatus() != MemberStatus.ACTIVE || !pushOutbox.isCandidateEnabled(policy)) {
+            return;
+        }
+        Long recipientId = notification.getRecipient().getId();
+        String key = policy.name() + ":" + eventId + ":" + recipientId;
+        Long pinId = notification.getPin() == null ? null : notification.getPin().getId();
+        if (pushOutbox.enqueue(key, eventId, policy, recipientId, actorId, pinId)) {
+            pushOutbox.attachNotification(key, notification.getId());
+        }
     }
 
     @Override
     // 클래스 레벨 REQUIRES_NEW를 오버라이드: 탈퇴 트랜잭션에 참여해야 이후 단계가 실패했을 때 함께 롤백된다.
     @Transactional
     public void deleteByMemberId(Long memberId) {
+        lifecycle.removeMemberContributions(memberId);
         notificationRepository.deleteByMemberId(memberId);
     }
 
@@ -112,6 +175,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         if (pinIds.isEmpty()) {
             return;
         }
+        pushOutbox.cancelByPinIds(pinIds);
         notificationRepository.deleteByPinIdIn(pinIds);
     }
 

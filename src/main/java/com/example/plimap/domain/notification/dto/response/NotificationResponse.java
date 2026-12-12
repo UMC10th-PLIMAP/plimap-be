@@ -37,6 +37,9 @@ public class NotificationResponse {
             @Schema(example = "false")
             boolean read,
 
-            Instant createdAt
+            Instant createdAt,
+
+            @Schema(description = "좋아요 알림에 표시할 행위자 수")
+            Integer actorCount
     ) {}
 }
