@@ -19,6 +19,7 @@ import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.entity.PlaceSource;
@@ -31,6 +32,8 @@ import com.example.plimap.global.external.storage.ProfileImageStorage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
@@ -90,6 +93,9 @@ class PinQueryServiceImplTest {
 
     @Mock
     private ClusterAndPinQueryRepository clusterAndPinRepository;
+
+    @Mock
+    private PinSkinProvider pinSkinProvider;
 
     @Spy
     private PinLocationValidator pinLocationValidator = new PinLocationValidator();
@@ -318,17 +324,20 @@ class PinQueryServiceImplTest {
         assertThat(result).isTrue();
     }
 
-    @Test
-    void 핀_상세조회에_성공한다() {
+    @ParameterizedTest
+    @ValueSource(strings = {"XMAS_02", "DEFAULT"})
+    void 핀_상세조회에_성공하고_해당_핀의_스킨을_반환한다(String pinSkin) {
         // given
         when(pinQueryRepository.getPinPreview(pin.getId(), 1L))
                 .thenReturn(Optional.ofNullable(pin));
+        when(pinSkinProvider.getPinSkin(pin.getId())).thenReturn(pinSkin);
 
         // when
         PinResponse.PinPreview result = pinQueryService.getPinPreview(pin.getId(), 1L);
 
         // then
         verify(pinQueryRepository).getPinPreview(pin.getId(), 1L);
+        assertThat(result.pinSkin()).isEqualTo(pinSkin);
         assertThat(result.introduction()).isEqualTo(pin.getIntroduction());
         assertThat(result.clipStartMs()).isEqualTo(pin.getClipStartMs());
         assertThat(result.writerNickname()).isEqualTo(pin.getMember().getNickname());

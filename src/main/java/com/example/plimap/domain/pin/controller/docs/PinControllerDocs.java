@@ -623,7 +623,7 @@ public interface PinControllerDocs {
 
     @Operation(
             summary = "PIN 상세 보기",
-            description = "특정 PIN을 조회합니다. 대표핀 대신 해당 핀의 미리보기를 보여줘야할 때 사용한다.(Figma 기준 화면: FD-01-04)"
+            description = "특정 PIN의 미리보기를 조회합니다. pinSkin은 시즌 중 해당 PIN의 스킨 코드를, 시즌 외에는 DEFAULT를 반환합니다. (Figma 기준 화면: FD-01-04)"
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "404",
