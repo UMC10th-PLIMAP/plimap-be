@@ -126,7 +126,8 @@ public class AuthController implements AuthControllerDocs {
     @PostMapping("/reissue")
     public ApiResponse<Void> reissue(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = TokenResolver.resolveRefreshToken(request);
-        if (refreshToken == null || !jwtUtil.isValid(refreshToken) || !jwtUtil.isRefreshToken(refreshToken)) {
+        if (refreshToken == null || !jwtUtil.isValid(refreshToken) || !jwtUtil.isRefreshToken(refreshToken)
+                || jwtUtil.getFcmSessionId(refreshToken) != null) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
         }
 

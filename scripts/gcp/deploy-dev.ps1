@@ -8,7 +8,9 @@ param(
     [string]$FrontendRedirectUri = "",
     [string]$CorsAllowedOrigins = "",
     [string]$OAuthAllowedFrontendOrigins = "",
-    [string]$ProfileImageBucket = "profile-images"
+    [string]$ProfileImageBucket = "profile-images",
+    [ValidateSet("true", "false")][string]$FcmEnabled = "false",
+    [ValidateSet("true", "false")][string]$FcmSessionEnabled = "false"
 )
 
 Set-StrictMode -Version Latest
@@ -239,6 +241,9 @@ function Write-EnvironmentFile {
 
     $lines = @(
         "SPRING_PROFILES_ACTIVE: 'dev'",
+        "FCM_ENABLED: '$FcmEnabled'",
+        "FCM_SESSION_ENABLED: '$FcmSessionEnabled'",
+        "FCM_PROJECT_ID: '$ProjectId'",
         "PUBLIC_BASE_URL: $(ConvertTo-YamlSingleQuoted $PublicOrigin)",
         "CORS_ALLOWED_ORIGINS: $(ConvertTo-YamlSingleQuoted $CorsAllowedOrigins)",
         "OAUTH_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted $FrontendRedirectUri)",

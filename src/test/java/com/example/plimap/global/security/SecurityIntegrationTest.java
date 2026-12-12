@@ -1,6 +1,8 @@
 package com.example.plimap.global.security;
 
 import com.example.plimap.domain.auth.controller.AuthController;
+import com.example.plimap.domain.notification.controller.FcmDeviceTokenController;
+import com.example.plimap.domain.notification.service.command.FcmSessionCommandService;
 import com.example.plimap.domain.auth.service.command.AppOAuthCommandService;
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
@@ -44,6 +46,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -52,7 +55,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = {
         SecurityIntegrationTest.TestController.class,
         SecurityIntegrationTest.AdminTestController.class,
-        AuthController.class
+        AuthController.class,
+        FcmDeviceTokenController.class
 })
 @Import({
         SecurityConfig.class,
@@ -114,9 +118,13 @@ class SecurityIntegrationTest {
     @MockitoBean
     private AppOAuthCommandService appOAuthCommandService;
 
+@MockitoBean
+    private FcmSessionCommandService fcmSessionCommandService;
+
     @BeforeEach
     void setUp() {
         Member member = Member.builder().build();
+        ReflectionTestUtils.setField(member, "id", 1L);
         when(jwtUtil.isValid(ACCESS_TOKEN)).thenReturn(true);
         when(jwtUtil.isAccessToken(ACCESS_TOKEN)).thenReturn(true);
         when(jwtUtil.getMemberId(ACCESS_TOKEN)).thenReturn(1L);
@@ -203,6 +211,45 @@ class SecurityIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.isSuccess").value(false))
                 .andExpect(jsonPath("$.code").value("COMMON_401_UNAUTHORIZED"));
+    }
+
+    @Test
+    void 미인증_토큰_등록_요청은_거부한다() throws Exception {
+        mockMvc.perform(put("/api/v1/notifications/device-token")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token")
+                        .contentType("application/json")
+                        .content("{\"token\":\"test-fcm-token\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("COMMON_401_UNAUTHORIZED"));
+    }
+
+    @Test
+    void 기존_JWT의_v2_토큰_등록에는_재로그인_오류를_반환한다() throws Exception {
+        mockMvc.perform(put("/api/v1/notifications/device-token")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType("application/json")
+                        .content("{\"token\":\"test-fcm-token\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("FCM_RELOGIN_REQUIRED"));
+    }
+
+    @Test
+    void 서명된_세션으로_등록하고_본문_없이_삭제한다() throws Exception {
+        var sessionId = java.util.UUID.randomUUID();
+        when(jwtUtil.getFcmSessionId(ACCESS_TOKEN)).thenReturn(sessionId);
+        mockMvc.perform(put("/api/v1/notifications/device-token")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType("application/json")
+                        .content("{\"token\":\"test-fcm-token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_DEVICE_TOKEN_REGISTERED_SUCCESS"));
+        mockMvc.perform(delete("/api/v1/notifications/device-token")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_DEVICE_TOKEN_DELETED_SUCCESS"));
+
+        verify(fcmSessionCommandService).register(1L, sessionId, "test-fcm-token");
+        verify(fcmSessionCommandService).delete(1L, sessionId);
     }
 
     @Test

@@ -1,5 +1,9 @@
 package com.example.plimap.domain.auth.service.command.impl;
 
+import com.example.plimap.domain.notification.service.command.FcmSessionCommandService;
+import java.time.Duration;
+import java.util.UUID;
+
 import com.example.plimap.domain.auth.dto.AppleDTO;
 import com.example.plimap.domain.auth.dto.GoogleDTO;
 import com.example.plimap.domain.auth.dto.KakaoDTO;
@@ -57,6 +61,8 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
     private final SocialAccountCommandService socialAccountCommandService;
     private final MemberCommandService memberCommandService;
     private final ApplicationEventPublisher eventPublisher;
+    private final FcmSessionCommandService fcmSessions;
+    private final boolean fcmSessionEnabled;
     private final String googleAppClientId;
     private final String appleAppClientId;
 
@@ -71,6 +77,8 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
             SocialAccountCommandService socialAccountCommandService,
             MemberCommandService memberCommandService,
             ApplicationEventPublisher eventPublisher,
+            FcmSessionCommandService fcmSessions,
+            @Value("${plimap.fcm.session-enabled:false}") boolean fcmSessionEnabled,
             @Value("${app-oauth.google.client-id}") String googleAppClientId,
             @Value("${app-oauth.apple.client-id}") String appleAppClientId
     ) {
@@ -84,13 +92,14 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         this.socialAccountCommandService = socialAccountCommandService;
         this.memberCommandService = memberCommandService;
         this.eventPublisher = eventPublisher;
+        this.fcmSessions = fcmSessions;
+        this.fcmSessionEnabled = fcmSessionEnabled;
         this.googleAppClientId = googleAppClientId;
         this.appleAppClientId = appleAppClientId;
     }
 
-    // 의도적으로 @Transactional을 붙이지 않는다: 여기서 직접 하는 일은 JWT 서명(순수 연산)과
-    // RefreshTokenService.save()(Redis)뿐이라 JPA 트랜잭션이 필요 없다. DB 쓰기(회원 조회/생성)는
-    // customOAuthService.resolveMember()가 자체 @Transactional 경계 안에서 전담한다.
+    // 회원 처리와 FCM 세션 생성은 각 서비스의 DB 트랜잭션에서 수행한다.
+    // 외부 인증 호출과 Redis 저장은 DB 잠금을 유지하는 동안 실행하지 않는다.
     @Override
     public AuthResponse.AppLogin login(AuthReqDTO.AppLogin request) {
         OAuthDTO dto = resolveOAuthDTO(request);
@@ -112,9 +121,12 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
         }
 
         AuthMember authMember = new AuthMember(member);
-        String accessToken = jwtUtil.createAccessToken(authMember);
-        String refreshToken = jwtUtil.createRefreshToken(authMember);
-        refreshTokenService.save(member.getId(), jwtUtil.getJti(refreshToken), jwtUtil.getRefreshTokenExpiry());
+        UUID sessionId = fcmSessionEnabled ? fcmSessions.create(member.getId(), jwtUtil.getRefreshTokenExpiry()) : null;
+        String accessToken = sessionId == null ? jwtUtil.createAccessToken(authMember)
+                : jwtUtil.createAccessToken(authMember, sessionId);
+        String refreshToken = sessionId == null ? jwtUtil.createRefreshToken(authMember)
+                : jwtUtil.createRefreshToken(authMember, sessionId);
+        refreshTokenService.save(member.getId(), jwtUtil.getJti(refreshToken), jwtUtil.getRefreshTokenExpiry(), sessionId);
         // 세션(갱신 토큰 저장)이 만들어진 뒤에 남긴다(ADM-08 ADMIN_LOGIN).
         if (member.getRole() == MemberRole.ADMIN) {
             eventPublisher.publishEvent(new AdminLoggedInEvent(member.getId()));
@@ -138,14 +150,24 @@ public class AppOAuthCommandServiceImpl implements AppOAuthCommandService {
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         AuthMember authMember = new AuthMember(member);
 
-        String newAccessToken = jwtUtil.createAccessToken(authMember);
-        String newRefreshToken = jwtUtil.createRefreshToken(authMember);
-        boolean rotated = refreshTokenService.rotateIfMatches(
-                memberId,
-                jwtUtil.getJti(refreshToken),
-                jwtUtil.getJti(newRefreshToken),
-                jwtUtil.getRefreshTokenExpiry()
-        );
+        UUID sessionId = jwtUtil.getFcmSessionId(refreshToken);
+        String currentJti = jwtUtil.getJti(refreshToken);
+        Duration lifetime = jwtUtil.getRefreshTokenExpiry();
+        if (sessionId != null) {
+            if (!refreshTokenService.matches(memberId, currentJti, sessionId)) {
+                throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
+            }
+            // DB 오류 시 기존 refresh를 그대로 두어 동일 요청을 재시도할 수 있다.
+            fcmSessions.extend(memberId, sessionId, lifetime);
+        }
+        String newAccessToken = sessionId == null ? jwtUtil.createAccessToken(authMember)
+                : jwtUtil.createAccessToken(authMember, sessionId);
+        String newRefreshToken = sessionId == null ? jwtUtil.createRefreshToken(authMember)
+                : jwtUtil.createRefreshToken(authMember, sessionId);
+        String newJti = jwtUtil.getJti(newRefreshToken);
+        boolean rotated = sessionId == null
+                ? refreshTokenService.rotateIfMatches(memberId, currentJti, newJti, lifetime)
+                : refreshTokenService.rotateIfMatches(memberId, currentJti, newJti, lifetime, sessionId, fcmSessionEnabled);
         if (!rotated) {
             throw new AuthException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
         }

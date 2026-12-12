@@ -59,6 +59,16 @@ class SwaggerErrorResponsesOpenApiIntegrationTest {
     }
 
     @Test
+    void FCM_토큰_등록과_삭제를_알림_v1_경로로_노출한다() throws Exception {
+        JsonNode paths = fetchOpenApi().path("paths");
+        JsonNode deviceToken = paths.path("/api/v1/notifications/device-token");
+
+        assertThat(deviceToken.has("put")).isTrue();
+        assertThat(deviceToken.has("delete")).isTrue();
+        assertThat(paths.has("/api/v2/notifications/device-token")).isFalse();
+    }
+
+    @Test
     void 모든_API의_실패_응답은_공통_스키마와_named_example을_노출한다() throws Exception {
         JsonNode openApi = fetchOpenApi();
 

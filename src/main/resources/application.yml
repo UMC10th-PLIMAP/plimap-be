@@ -83,6 +83,10 @@ springdoc:
 
 # CORS 설정
 plimap:
+  fcm:
+    enabled: ${FCM_ENABLED:false}
+    session-enabled: ${FCM_SESSION_ENABLED:false}
+    project-id: ${FCM_PROJECT_ID:plimap}
   monitoring:
     startup:
       enabled: ${PLIMAP_STARTUP_MONITORING_ENABLED:false}

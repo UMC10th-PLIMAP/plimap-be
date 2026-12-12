@@ -6,6 +6,8 @@ param(
     [string]$Region = "asia-northeast3",
     [ValidatePattern("^[a-z](?:[a-z0-9-]{0,33}[a-z0-9])?$")]
     [string]$ServiceName = "plimap-api-prod",
+    [ValidateSet("true", "false")][string]$FcmEnabled = "false",
+    [ValidateSet("true", "false")][string]$FcmSessionEnabled = "false",
     [Parameter(Mandatory)]
     [ValidateNotNullOrEmpty()]
     [string]$Image,
@@ -50,6 +52,9 @@ $StartupProbePolicy = $StartupProbePolicy.ToLowerInvariant()
 . (Join-Path $PSScriptRoot "container-image.ps1")
 . (Join-Path $PSScriptRoot "startup-experiment.ps1")
 Assert-StartupExperimentCombination -AppCdsEnabled $AppCdsEnabled -SpringAotEnabled $SpringAotEnabled -StartupProbePolicy $StartupProbePolicy
+if ($FcmEnabled -eq "true" -and $SpringAotEnabled -eq "true") {
+    throw "FCM must use the non-AOT runtime."
+}
 
 $runtimeServiceAccount = "plimap-api-prod@$ProjectId.iam.gserviceaccount.com"
 $secretMap = [ordered]@{
@@ -761,6 +766,9 @@ function Write-EnvironmentFile {
 
     $lines = @(
         "SPRING_PROFILES_ACTIVE: 'prod'",
+        "FCM_ENABLED: '$FcmEnabled'",
+        "FCM_SESSION_ENABLED: '$FcmSessionEnabled'",
+        "FCM_PROJECT_ID: '$ProjectId'",
         "PUBLIC_BASE_URL: $(ConvertTo-YamlSingleQuoted $PublicOrigin)",
         "CORS_ALLOWED_ORIGINS: $(ConvertTo-YamlSingleQuoted $CorsAllowedOrigins)",
         "OAUTH_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted $FrontendRedirectUri)",
