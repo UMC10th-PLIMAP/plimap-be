@@ -107,7 +107,7 @@ public class NotificationLifecycleRepository {
                     ORDER BY created_at DESC, id DESC LIMIT 1
                 ))
                 ON CONFLICT (recipient_id, actor_id) DO UPDATE SET
-                    unfollowed_at = EXCLUDED.unfollowed_at, notification_id = EXCLUDED.notification_id
+                    unfollowed_at = EXCLUDED.unfollowed_at, notification_id = COALESCE(EXCLUDED.notification_id, notification_follow_history.notification_id)
                 """).param("recipient", recipientId).param("actor", actorId).update();
         jdbc.sql("""
                 UPDATE notification SET withdrawn_at = clock_timestamp(), withdrawal_reason = 'UNFOLLOW',

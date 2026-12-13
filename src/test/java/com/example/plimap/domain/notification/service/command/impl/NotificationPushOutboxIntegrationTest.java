@@ -236,8 +236,8 @@ class NotificationPushOutboxIntegrationTest {
         Long first = createMember();
         Long second = createMember();
         Long pin = createPin(recipient);
-        like(pin, first);
-        like(pin, second);
+        fixedLike(pin, first);
+        fixedLike(pin, second);
 
         cancelLike(pin, second);
         cancelLike(pin, second);
@@ -251,7 +251,7 @@ class NotificationPushOutboxIntegrationTest {
 
         cancelLike(pin, first);
         assertThat(queries.findNotifications(recipient, null, 10).data()).isEmpty();
-        like(pin, first);
+        fixedLike(pin, first);
         assertThat(notificationCount(recipient)).isEqualTo(1);
         assertThat(outboxCount(recipient, "CANCELLED")).isEqualTo(2);
         assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
@@ -262,7 +262,7 @@ class NotificationPushOutboxIntegrationTest {
         Long recipient = createMember();
         Long actor = createMember();
         Long pin = createPin(recipient);
-        like(pin, actor);
+        fixedLike(pin, actor);
         jdbc.update("UPDATE notification SET read_at = clock_timestamp() WHERE recipient_id = ?", recipient);
 
         cancelLike(pin, actor);
@@ -314,8 +314,8 @@ class NotificationPushOutboxIntegrationTest {
         Long pin = createPin(recipient);
         memberCommands.follow(blocked, recipient);
         memberCommands.follow(recipient, blocked);
-        like(pin, remaining);
-        like(pin, blocked);
+        fixedLike(pin, remaining);
+        fixedLike(pin, blocked);
 
         memberCommands.block(recipient, blocked);
         memberCommands.unblock(recipient, blocked);
@@ -328,7 +328,7 @@ class NotificationPushOutboxIntegrationTest {
         assertThat(outboxCount(recipient, "CANCELLED")).isEqualTo(2);
         assertThat(outboxCount(blocked, "CANCELLED")).isEqualTo(1);
         memberCommands.follow(blocked, recipient);
-        like(pin, blocked);
+        fixedLike(pin, blocked);
         assertThat(queries.findNotifications(recipient, null, 10).data()).hasSize(2);
         assertThat(outboxCount(recipient, "PENDING")).isEqualTo(3);
     }
@@ -338,7 +338,7 @@ class NotificationPushOutboxIntegrationTest {
         Long recipient = createMember();
         Long actor = createMember();
         Long pin = createPin(recipient);
-        like(pin, actor);
+        fixedLike(pin, actor);
         for (int count = 0; count < 9; count++) {
             pinCommands.increaseReportCount(pin);
         }
@@ -357,10 +357,10 @@ class NotificationPushOutboxIntegrationTest {
         Long recipient = createMember();
         Long actor = createMember();
         Long pin = createPin(recipient);
-        like(pin, actor);
+        fixedLike(pin, actor);
         memberCommands.applySanction(recipient, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "테스트");
         Long otherActor = createMember();
-        like(pin, otherActor);
+        fixedLike(pin, otherActor);
         memberCommands.follow(otherActor, recipient);
 
         assertThat(notificationCount(recipient)).isEqualTo(2);
@@ -368,7 +368,7 @@ class NotificationPushOutboxIntegrationTest {
         assertThat(outboxCount(recipient, "PENDING")).isZero();
 
         Long otherPin = createPin(actor);
-        like(otherPin, recipient);
+        fixedLike(otherPin, recipient);
         assertThat(notificationCount(actor)).isZero();
         assertThat(outboxCount(actor, "PENDING")).isZero();
     }
@@ -379,8 +379,8 @@ class NotificationPushOutboxIntegrationTest {
         Long first = createMember();
         Long leaving = createMember();
         Long pin = createPin(recipient);
-        like(pin, first);
-        like(pin, leaving);
+        fixedLike(pin, first);
+        fixedLike(pin, leaving);
 
         withdrawals.withdrawByPenalty(leaving);
 
@@ -399,7 +399,7 @@ class NotificationPushOutboxIntegrationTest {
         UUID previous = projectLikeAt(pin, recipient, actor, "2026-12-12T14:00:00Z");
         jdbc.update("UPDATE pin SET like_count = 1 WHERE id = ?", pin);
         cancelLike(pin, actor);
-        like(pin, actor);
+        fixedLike(pin, actor);
 
         notifications.createPinLikedNotification(recipient, actor, pin, previous);
 
@@ -515,6 +515,33 @@ class NotificationPushOutboxIntegrationTest {
         assertThat(outboxCount(owner, "PENDING")).isZero();
     }
 
+    @Test
+    void 지연된_재팔로우_사이에_언팔로우해도_회수_대상을_유지한다() {
+        Long recipient = createMember();
+        Long actor = createMember();
+        memberCommands.follow(actor, recipient);
+        Long original = queries.findNotifications(recipient, null, 10).data().getFirst().notificationId();
+        memberCommands.unfollow(actor, recipient);
+        // 재팔로우 AFTER_COMMIT 처리가 실행되기 전에 다시 언팔로우한 상황이다.
+        transactions.executeWithoutResult(status ->
+                events.publishEvent(new com.example.plimap.domain.member.event.MemberUnfollowedEvent(actor, recipient)));
+        memberCommands.follow(actor, recipient);
+        assertThat(queries.findNotifications(recipient, null, 10).data())
+                .extracting(item -> item.notificationId()).containsExactly(original);
+        assertThat(outboxCount(recipient, "PENDING")).isZero();
+    }
+
+    @Test
+    void 핀_생성_알림과_팔로워_탈퇴가_경합해도_완료된다() throws Exception {
+        Long author = createMember();
+        Long follower = createMember();
+        memberCommands.follow(follower, author);
+        Long pin = createPin(author);
+        race(() -> notifications.createPinCreatedNotifications(pin, author),
+                () -> withdrawals.withdrawByPenalty(follower));
+        assertThat(notificationCount(follower)).isZero();
+    }
+
     private void raceAfterMutation(Runnable mutation, Runnable contender) throws Exception {
         CountDownLatch changed = new CountDownLatch(1);
         CountDownLatch competing = new CountDownLatch(1);
@@ -544,6 +571,11 @@ class NotificationPushOutboxIntegrationTest {
         return eventId;
     }
 
+    private void fixedLike(Long pin, Long actor) {
+        Long owner = jdbc.queryForObject("SELECT member_id FROM pin WHERE id = ?", Long.class, pin);
+        projectLikeAt(pin, owner, actor, "2026-12-12T14:00:00Z");
+        jdbc.update("UPDATE pin SET like_count = like_count + 1 WHERE id = ?", pin);
+    }
     private void like(Long pin, Long actor) {
         pinCommands.createPinLike(members.findById(actor).orElseThrow(), pin);
     }

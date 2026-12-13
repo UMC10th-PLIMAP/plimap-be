@@ -75,9 +75,12 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
             Long notificationId = recentUnfollow.get().notificationId();
             if (lifecycle.restoreFollow(notificationId)) {
                 notificationRepository.findById(notificationId).ifPresent(this::pushAfterCommit);
+                return;
             }
-            // 이미 읽은 알림은 보이는 상태 그대로 유지한다.
-            return;
+            if (notificationRepository.findById(notificationId)
+                    .filter(notification -> notification.getWithdrawnAt() == null).isPresent()) {
+                return;
+            }
         }
         Notification saved = notificationRepository.save(Notification.create(recipient, actor, null, NotificationType.FOLLOW));
         if (recentUnfollow.isEmpty()) {
@@ -89,14 +92,17 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     @Override
     public void createPinCreatedNotifications(Long pinId, Long authorId) {
         Pin pin = pinQueryService.getActivePin(pinId);
-        // 어느 방향의 차단이든 작성자 행을 잠근다. 팔로워 전체를 쓰기 잠금할 필요는 없다.
-        memberInteractionLock.lock(List.of(authorId));
+        List<Long> participants = new java.util.ArrayList<>(
+                memberQueryService.findAllFollowers(authorId).stream().map(Member::getId).toList());
+        participants.add(authorId);
+        memberInteractionLock.lock(participants);
         if (!lifecycle.lockVisiblePin(pinId)) {
             return;
         }
         initializePlaceAndTrack(pin);
         Member author = memberQueryService.getActiveMember(authorId);
         List<Member> followers = memberQueryService.findAllFollowers(authorId);
+        followers = followers.stream().filter(member -> participants.contains(member.getId())).toList();
         Set<Long> suppressed = lifecycle.findSuppressedPinRecipients(
                 followers.stream().map(Member::getId).toList(), authorId, pin.getCreatedAt());
 

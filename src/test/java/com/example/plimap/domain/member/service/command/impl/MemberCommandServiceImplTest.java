@@ -689,7 +689,7 @@ class MemberCommandServiceImplTest {
         assertThat(member.getLastPenaltyPeriod()).isEqualTo(SuspensionPeriod.ONE_DAY);
         verify(memberRepository).save(member);
         verify(memberFollowRepository, never()).deleteByIdFollowerId(any());
-        verify(eventPublisher, never()).publishEvent(any());
+        verify(eventPublisher).publishEvent(new com.example.plimap.domain.member.event.MemberSuspendedEvent(MEMBER_ID));
     }
 
     @Test
