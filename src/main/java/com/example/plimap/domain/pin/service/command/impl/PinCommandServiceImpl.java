@@ -2,6 +2,7 @@ package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
+import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import com.example.plimap.domain.pin.converter.PinConverter;
 import com.example.plimap.domain.pin.dto.PinLocationRow;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
@@ -12,6 +13,8 @@ import com.example.plimap.domain.pin.entity.PinTag;
 import com.example.plimap.domain.pin.entity.Tag;
 import com.example.plimap.domain.pin.event.PinCreatedEvent;
 import com.example.plimap.domain.pin.event.PinLikedEvent;
+import com.example.plimap.domain.pin.event.PinLikeCancelledEvent;
+import com.example.plimap.domain.pin.event.PinHiddenByReportsEvent;
 import com.example.plimap.domain.pin.event.PinsDeletedEvent;
 import com.example.plimap.domain.pin.exception.*;
 import com.example.plimap.domain.pin.repository.PinLikeRepository;
@@ -29,6 +32,7 @@ import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import com.example.plimap.global.visibility.Visibility;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
@@ -63,6 +67,7 @@ public class PinCommandServiceImpl implements PinCommandService {
     private final PlaceAccessTokenRepository placeAccessTokenRepository;
     private final PinQueryRepository pinQueryRepository;
     private final Clock clock;
+    private final MemberInteractionLock memberInteractionLock;
 
     @Override
     public PinResponse.Summary createPin(Member currentMember, PinRequest.Create request) {
@@ -168,10 +173,14 @@ public class PinCommandServiceImpl implements PinCommandService {
 
     @Override
     public void deletePin(Member currentMember, Long pinId) {
-        Pin pin = getPin(pinId);
+        // 탈퇴·제재와 동일하게 소유자 회원을 먼저 잠근 뒤 핀의 현재 상태를 확인한다.
+        memberInteractionLock.lock(List.of(currentMember.getId()));
+        Pin pin = pinRepository.findByIdAndDeletedAtIsNullForUpdate(pinId)
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
         validateMemberAuthorization(currentMember.getId(), pin.getMember().getId());
-        eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.delete();
+        pinRepository.flush();
+        eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         deleteEmptyPlaceTracks(List.of(locationOf(pin)));
     }
 
@@ -180,21 +189,17 @@ public class PinCommandServiceImpl implements PinCommandService {
         // 뷰어에게 보이지 않는 핀(차단·신고 누적 숨김)은 좋아요도 누를 수 없다(정책 1-4).
         Pin pin = pinQueryRepository.getPinPreview(pinId, currentMember.getId())
                 .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
-        int inserted = pinLikeRepository.insertIfAbsent(
-                pinId,
-                currentMember.getId()
-        );
+        lockLikeInteraction(pin, currentMember.getId());
+        // 잠금을 기다리는 동안 차단되거나 숨김 처리되었는지 다시 확인한다.
+        pinQueryRepository.getPinPreview(pinId, currentMember.getId())
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
+        PinLikedEvent event = new PinLikedEvent(pinId, pin.getMember().getId(), currentMember.getId());
+        int inserted = pinLikeRepository.insertIfAbsent(pinId, currentMember.getId(), event.eventId());
 
         if (inserted == 1) {
             pinRepository.increaseLikeCount(pinId);
 
-            eventPublisher.publishEvent(
-                    new PinLikedEvent(
-                            pinId,
-                            pin.getMember().getId(),
-                            currentMember.getId()
-                    )
-            );
+            eventPublisher.publishEvent(event);
         }
 
         Integer likeCount = pinRepository.findLikeCountById(pinId);
@@ -204,7 +209,8 @@ public class PinCommandServiceImpl implements PinCommandService {
 
     @Override
     public PinResponse.LikeCount deletePinLike(Member currentMember, Long pinId) {
-        getPin(pinId);
+        Pin pin = getPin(pinId);
+        lockLikeInteraction(pin, currentMember.getId());
         int deleted = pinLikeRepository.deleteByPinIdAndMemberId(
                 pinId,
                 currentMember.getId()
@@ -212,6 +218,7 @@ public class PinCommandServiceImpl implements PinCommandService {
 
         if (deleted == 1) {
             pinRepository.decreaseLikeCount(pinId);
+            eventPublisher.publishEvent(new PinLikeCancelledEvent(pinId, pin.getMember().getId(), currentMember.getId()));
         }
 
         Integer likeCount = pinRepository.findLikeCountById(pinId);
@@ -219,9 +226,18 @@ public class PinCommandServiceImpl implements PinCommandService {
         return PinConverter.toLikeCount(likeCount, false);
     }
 
+    private void lockLikeInteraction(Pin pin, Long actorId) {
+        memberInteractionLock.lock(List.of(actorId, pin.getMember().getId()));
+        pinRepository.findByIdAndDeletedAtIsNullForUpdate(pin.getId())
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
+    }
+
     @Override
     public void increaseReportCount(Long pinId) {
         pinRepository.increaseReportCount(pinId);
+        if (Integer.valueOf(Visibility.REPORT_HIDE_THRESHOLD).equals(pinRepository.findReportCountById(pinId))) {
+            eventPublisher.publishEvent(new PinHiddenByReportsEvent(pinId));
+        }
     }
 
     @Override

@@ -56,6 +56,12 @@ public class Notification extends BaseEntity {
     @Column(name = "type", nullable = false, length = 20)
     private NotificationType type;
 
+    @Column(name = "actor_count", nullable = false)
+    private int actorCount = 1;
+
+    @Column(name = "withdrawn_at")
+    private Instant withdrawnAt;
+
     @Column(name = "read_at")
     private Instant readAt;
 

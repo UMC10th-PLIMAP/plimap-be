@@ -29,7 +29,7 @@ class NotificationEventListenerTest {
         listener.handleMemberFollowed(event);
 
         // then
-        verify(notificationCommandService).createFollowNotification(2L, 1L);
+        verify(notificationCommandService).createFollowNotification(2L, 1L, event.eventId());
     }
 
     @Test
@@ -53,27 +53,29 @@ class NotificationEventListenerTest {
         listener.handlePinLiked(event);
 
         // then
-        verify(notificationCommandService).createPinLikedNotification(1L, 2L, 100L);
+        verify(notificationCommandService).createPinLikedNotification(1L, 2L, 100L, event.eventId());
     }
 
     @Test
     void 알림을_만들기_전에_핀이_삭제되면_예외_없이_건너뛴다() {
         // given
+        PinLikedEvent event = new PinLikedEvent(100L, 1L, 2L);
         doThrow(new PinException(PinErrorCode.PIN_NOT_FOUND))
-                .when(notificationCommandService).createPinLikedNotification(1L, 2L, 100L);
+                .when(notificationCommandService).createPinLikedNotification(1L, 2L, 100L, event.eventId());
 
         // when & then
-        assertThatCode(() -> listener.handlePinLiked(new PinLikedEvent(100L, 1L, 2L))).doesNotThrowAnyException();
+        assertThatCode(() -> listener.handlePinLiked(event)).doesNotThrowAnyException();
     }
 
     @Test
     void 알림_저장_직전에_회원이_탈퇴해_FK에_걸리면_예외_없이_건너뛴다() {
         // given
+        MemberFollowedEvent event = new MemberFollowedEvent(1L, 2L);
         doThrow(new DataIntegrityViolationException("fk_notification_actor"))
-                .when(notificationCommandService).createFollowNotification(2L, 1L);
+                .when(notificationCommandService).createFollowNotification(2L, 1L, event.eventId());
 
         // when & then
-        assertThatCode(() -> listener.handleMemberFollowed(new MemberFollowedEvent(1L, 2L))).doesNotThrowAnyException();
+        assertThatCode(() -> listener.handleMemberFollowed(event)).doesNotThrowAnyException();
     }
 
     @Test

@@ -10,6 +10,9 @@ import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
+import com.example.plimap.domain.member.event.MembersBlockedEvent;
+import com.example.plimap.domain.member.event.MemberSuspendedEvent;
+import com.example.plimap.domain.member.event.MemberUnfollowedEvent;
 import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
@@ -272,6 +275,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.ALREADY_FOLLOWING);
         }
 
+        MemberFollowedEvent event = new MemberFollowedEvent(followerId, followingId);
         try {
             memberFollowRepository.saveAndFlush(MemberFollow.create(follower, following));
         } catch (DataIntegrityViolationException e) {
@@ -280,7 +284,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.ALREADY_FOLLOWING, e);
         }
 
-        eventPublisher.publishEvent(new MemberFollowedEvent(followerId, followingId));
+        memberFollowRepository.recordNotificationEvent(followerId, followingId, event.eventId());
+        eventPublisher.publishEvent(event);
     }
 
     @Override
@@ -290,10 +295,13 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.CANNOT_UNFOLLOW_SELF);
         }
 
+        memberRepository.findByIdAndDeletedAtIsNullForUpdate(Math.min(followerId, followingId));
+        memberRepository.findByIdAndDeletedAtIsNullForUpdate(Math.max(followerId, followingId));
         long deletedCount = memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(followerId, followingId);
         if (deletedCount == 0) {
             throw new MemberException(MemberErrorCode.NOT_FOLLOWING);
         }
+        eventPublisher.publishEvent(new MemberUnfollowedEvent(followerId, followingId));
     }
 
     @Override
@@ -321,6 +329,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         if (memberBlockRepository.insertIfAbsent(blockerId, blockedId, source.name()) == 0) {
             throw new MemberException(MemberErrorCode.ALREADY_BLOCKED);
         }
+        eventPublisher.publishEvent(new MembersBlockedEvent(blockerId, blockedId));
     }
 
     // 같은 두 회원에 대한 팔로우와 차단이 동시에 실행되면 차단 뒤에도 팔로우 행이 남을 수 있다.
@@ -369,6 +378,9 @@ public class MemberCommandServiceImpl implements MemberCommandService {
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         boolean withdrawalRequired = member.applySanction(period, reasonCategory, reasonDetail);
         memberRepository.save(member);
+        if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
+            eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
+        }
         return withdrawalRequired;
     }
 
@@ -380,6 +392,9 @@ public class MemberCommandServiceImpl implements MemberCommandService {
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         boolean withdrawalRequired = member.applyPenalty(reasonCategory, reasonDetail);
         memberRepository.save(member);
+        if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
+            eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
+        }
         return withdrawalRequired;
     }
 

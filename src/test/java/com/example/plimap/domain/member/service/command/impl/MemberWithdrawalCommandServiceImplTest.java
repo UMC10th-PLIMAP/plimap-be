@@ -84,12 +84,12 @@ class MemberWithdrawalCommandServiceImplTest {
                 reportCommandService, pinCommandService, placeTrackCommandService, memberRepository, eventPublisher);
         order.verify(withdrawnBanCommandService).banMember(MEMBER_ID, WithdrawnBanReason.VOLUNTARY);
         order.verify(socialAccountCommandService).unlink(MEMBER_ID, "reauth");
-        order.verify(notificationCommandService).deleteByMemberId(MEMBER_ID);
         order.verify(reportCommandService).deleteReportsByReporter(MEMBER_ID);
         order.verify(reportCommandService).deleteReportsAgainstMember(MEMBER_ID);
         order.verify(pinCommandService).decreaseLikeCount(99L);
         order.verify(pinCommandService).hardDeleteLikesByMember(MEMBER_ID);
         order.verify(placeTrackCommandService).hardDeleteLikesByMember(MEMBER_ID);
+        order.verify(notificationCommandService).deleteByMemberId(MEMBER_ID);
         order.verify(pinCommandService).hardDeleteAllByMember(MEMBER_ID);
         order.verify(memberRepository).hardDeleteById(MEMBER_ID);
         order.verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));

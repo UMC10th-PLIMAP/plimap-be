@@ -4,6 +4,7 @@ import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -20,6 +21,13 @@ public interface MemberFollowRepository extends JpaRepository<MemberFollow, Memb
     List<MemberFollow> findAllByIdFollowingId(
             @Param("followingId") Long followingId,
             @Param("status") MemberStatus status);
+
+    @Modifying
+    @Query(value = """
+            UPDATE member_follow SET notification_event_id = :eventId, notification_event_at = clock_timestamp()
+            WHERE follower_id = :actorId AND following_id = :recipientId
+            """, nativeQuery = true)
+    void recordNotificationEvent(Long actorId, Long recipientId, UUID eventId);
 
     long deleteByIdFollowerIdAndIdFollowingId(Long followerId, Long followingId);
 

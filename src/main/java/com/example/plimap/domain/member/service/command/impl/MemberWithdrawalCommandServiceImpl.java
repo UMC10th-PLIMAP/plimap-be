@@ -94,14 +94,16 @@ public class MemberWithdrawalCommandServiceImpl implements MemberWithdrawalComma
         String profileImageObjectKey = member.getProfileImageObjectKey();
 
         // 알림·신고는 member를 ON DELETE RESTRICT로 참조한다. 내가 한 신고는 처리 전 신고만 대상 누적에서 뺀다(정책 1-5).
-        notificationCommandService.deleteByMemberId(memberId);
         reportCommandService.deleteReportsByReporter(memberId);
         reportCommandService.deleteReportsAgainstMember(memberId);
 
         // 내가 누른 좋아요는 FK CASCADE로도 지워지지만, 그 전에 대상의 좋아요 수를 보정해야 한다.
-        pinQueryService.findPinIdsLikedByMember(memberId).forEach(pinCommandService::decreaseLikeCount);
+        pinQueryService.findPinIdsLikedByMember(memberId).stream().sorted().forEach(pinCommandService::decreaseLikeCount);
         pinCommandService.hardDeleteLikesByMember(memberId);
         placeTrackCommandService.hardDeleteLikesByMember(memberId);
+
+        // 알림 묶음 갱신은 좋아요 수를 보정할 핀 행을 확보한 뒤 실행한다.
+        notificationCommandService.deleteByMemberId(memberId);
 
         // 핀(RESTRICT): 핀의 신고·알림 정리와 남은 핀이 0건인 곡 정리까지 함께 한다(정책 2-5).
         pinCommandService.hardDeleteAllByMember(memberId);
