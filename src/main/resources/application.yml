@@ -86,6 +86,7 @@ plimap:
   fcm:
     enabled: ${FCM_ENABLED:false}
     outbox-enabled: ${FCM_OUTBOX_ENABLED:false}
+    worker-enabled: ${FCM_WORKER_ENABLED:false}
     session-enabled: ${FCM_SESSION_ENABLED:false}
     project-id: ${FCM_PROJECT_ID:plimap}
   monitoring:

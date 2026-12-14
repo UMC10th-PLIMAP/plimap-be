@@ -1,0 +1,182 @@
+package com.example.plimap.domain.notification.repository;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@RequiredArgsConstructor
+public class NotificationPushDeliveryRepository {
+    private final JdbcClient jdbc;
+
+    // 논리 작업은 취소 로직과 공유하는 PENDING 상태를 유지하며 임대 ID로 소유권을 구분한다.
+    public Optional<Long> claim(UUID leaseId) {
+        jdbc.sql("""
+                UPDATE notification_push_delivery d SET status = 'CANCELLED', updated_at = clock_timestamp()
+                FROM notification_push_outbox o
+                WHERE o.id = d.outbox_id AND o.status IN ('CANCELLED','EXPIRED')
+                  AND d.status IN ('PENDING','RETRY','SENDING')
+                """).update();
+        return jdbc.sql("""
+                WITH candidate AS (
+                    SELECT id FROM notification_push_outbox
+                    WHERE status = 'PENDING' AND available_at <= clock_timestamp()
+                      AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+                    ORDER BY available_at, id FOR UPDATE SKIP LOCKED LIMIT 1
+                )
+                UPDATE notification_push_outbox o
+                SET lease_id = :lease, lease_until = clock_timestamp() + interval '120 seconds',
+                    updated_at = clock_timestamp()
+                FROM candidate c WHERE o.id = c.id RETURNING o.id
+                """).param("lease", leaseId).query(Long.class).optional();
+    }
+
+    public boolean lockLease(Long id, UUID lease) {
+        return jdbc.sql("""
+                SELECT id FROM notification_push_outbox WHERE id = :id AND lease_id = :lease
+                  AND lease_until > clock_timestamp() FOR UPDATE
+                """).param("id", id).param("lease", lease).query(Long.class).optional().isPresent();
+    }
+
+    public boolean isEligible(Long id) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM notification_push_outbox o
+                    JOIN member receiver ON receiver.id = o.recipient_id
+                    JOIN member actor ON actor.id = o.actor_id
+                    WHERE o.id = :id AND o.status = 'PENDING' AND o.expires_at > clock_timestamp()
+                      AND receiver.status = 'ACTIVE' AND receiver.deleted_at IS NULL
+                      AND actor.status = 'ACTIVE' AND actor.deleted_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM member_block b
+                          WHERE (b.blocker_id, b.blocked_id) IN
+                                ((o.recipient_id, o.actor_id), (o.actor_id, o.recipient_id)))
+                      AND (
+                        (o.type = 'FOLLOW' AND EXISTS (SELECT 1 FROM member_follow f
+                            WHERE f.follower_id = o.actor_id AND f.following_id = o.recipient_id))
+                        OR
+                        (o.type = 'PIN_LIKED' AND EXISTS (
+                            SELECT 1 FROM pin p JOIN pin_like l ON l.pin_id = p.id
+                            WHERE p.id = o.pin_id AND p.member_id = o.recipient_id
+                              AND p.deleted_at IS NULL AND p.report_count < :threshold
+                              AND l.member_id = o.actor_id))
+                      )
+                )
+                """).param("id", id)
+                .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
+                .query(Boolean.class).single();
+    }
+
+    public void cancel(Long id) {
+        jdbc.sql("""
+                UPDATE notification_push_outbox SET status =
+                    CASE WHEN expires_at <= clock_timestamp() THEN 'EXPIRED' ELSE 'CANCELLED' END,
+                    lease_id = NULL, lease_until = NULL, updated_at = clock_timestamp()
+                WHERE id = :id AND status = 'PENDING'
+                """).param("id", id).update();
+        jdbc.sql("""
+                UPDATE notification_push_delivery SET status = 'CANCELLED', updated_at = clock_timestamp()
+                WHERE outbox_id = :id AND status IN ('PENDING','RETRY','SENDING')
+                """).param("id", id).update();
+    }
+
+    public void createDeliveries(Long id) {
+        jdbc.sql("""
+                INSERT INTO notification_push_delivery (outbox_id, session_id, registration_version, next_attempt_at)
+                SELECT o.id, s.id, d.registration_version, clock_timestamp()
+                FROM notification_push_outbox o
+                JOIN device_token d ON d.member_id = o.recipient_id
+                JOIN fcm_session s ON s.id = d.fcm_session_id AND s.member_id = d.member_id
+                WHERE o.id = :id AND NOT o.deliveries_initialized
+                  AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
+                ON CONFLICT ON CONSTRAINT uk_push_delivery_session DO NOTHING
+                """).param("id", id).update();
+        jdbc.sql("UPDATE notification_push_outbox SET deliveries_initialized = true WHERE id = :id")
+                .param("id", id).update();
+        jdbc.sql("""
+                UPDATE notification_push_delivery SET status = 'RETRY', updated_at = clock_timestamp()
+                WHERE outbox_id = :id AND status = 'SENDING'
+                """).param("id", id).update();
+    }
+
+    public List<Long> dueDeliveries(Long id) {
+        return jdbc.sql("""
+                SELECT id FROM notification_push_delivery WHERE outbox_id = :id
+                  AND status IN ('PENDING','RETRY') AND next_attempt_at <= clock_timestamp()
+                ORDER BY id
+                """).param("id", id).query(Long.class).list();
+    }
+
+    public Optional<Attempt> prepare(Long outboxId, Long deliveryId) {
+        var attempt = jdbc.sql("""
+                SELECT d.token, p.session_id, p.registration_version, p.attempts + 1 AS attempt,
+                       o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id
+                FROM notification_push_delivery p
+                JOIN notification_push_outbox o ON o.id = p.outbox_id
+                JOIN device_token d ON d.fcm_session_id = p.session_id
+                  AND d.member_id = o.recipient_id AND d.registration_version = p.registration_version
+                JOIN fcm_session s ON s.id = d.fcm_session_id AND s.member_id = d.member_id
+                WHERE p.id = :delivery AND o.id = :outbox AND p.status IN ('PENDING','RETRY')
+                  AND p.attempts < 3 AND p.next_attempt_at <= clock_timestamp()
+                  AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
+                """).param("delivery", deliveryId).param("outbox", outboxId)
+                .query((rs, row) -> new Attempt(rs.getString("token"), rs.getObject("session_id", UUID.class),
+                        rs.getObject("registration_version", UUID.class), rs.getInt("attempt"),
+                        rs.getString("type"), rs.getObject("pin_id", Long.class), rs.getLong("actor_id"),
+                        rs.getObject("notification_id", Long.class), rs.getLong("outbox_id"))).optional();
+        if (attempt.isPresent()) {
+            jdbc.sql("""
+                    UPDATE notification_push_delivery SET status = 'SENDING', attempts = attempts + 1,
+                        updated_at = clock_timestamp() WHERE id = :id
+                    """).param("id", deliveryId).update();
+        } else {
+            jdbc.sql("""
+                    UPDATE notification_push_delivery SET status = CASE WHEN attempts >= 3 THEN 'FAILED' ELSE 'CANCELLED' END,
+                        failure_reason = CASE WHEN attempts >= 3 THEN 'ATTEMPTS_EXHAUSTED' ELSE 'REGISTRATION_CHANGED' END,
+                        updated_at = clock_timestamp() WHERE id = :id AND status IN ('PENDING','RETRY')
+                    """).param("id", deliveryId).update();
+        }
+        return attempt;
+    }
+
+    public void record(Long deliveryId, String status, String reason, int delaySeconds) {
+        jdbc.sql("""
+                UPDATE notification_push_delivery SET status = :status, failure_reason = :reason,
+                    next_attempt_at = clock_timestamp() + :delay * interval '1 second',
+                    updated_at = clock_timestamp()
+                WHERE id = :id AND status = 'SENDING'
+                """).param("id", deliveryId).param("status", status).param("reason", reason)
+                .param("delay", delaySeconds).update();
+    }
+
+    public void finish(Long id, UUID lease) {
+        jdbc.sql("""
+                UPDATE notification_push_outbox o SET
+                    status = CASE WHEN EXISTS (SELECT 1 FROM notification_push_delivery d
+                        WHERE d.outbox_id = o.id AND d.status IN ('PENDING','RETRY','SENDING'))
+                        THEN 'PENDING' ELSE 'COMPLETED' END,
+                    available_at = LEAST(o.expires_at - interval '1 microsecond',
+                        COALESCE((SELECT min(d.next_attempt_at) FROM notification_push_delivery d
+                        WHERE d.outbox_id = o.id AND d.status IN ('PENDING','RETRY')), o.available_at)),
+                    lease_id = NULL, lease_until = NULL, updated_at = clock_timestamp()
+                WHERE o.id = :id AND lease_id = :lease AND status = 'PENDING'
+                """).param("id", id).param("lease", lease).update();
+    }
+
+    // 토큰이 자동 생성된 toString()에 포함되지 않도록 일반 클래스를 사용한다.
+    @lombok.Getter
+    @lombok.RequiredArgsConstructor
+    public static class Attempt {
+        private final String token;
+        private final UUID sessionId;
+        private final UUID registrationVersion;
+        private final int attempt;
+        private final String type;
+        private final Long pinId;
+        private final Long actorId;
+        private final Long notificationId;
+        private final Long outboxId;
+    }
+}
