@@ -76,6 +76,63 @@ class NotificationPushWorkerIntegrationTest {
     }
 
     @Test
+    void 선점_트랜잭션이_열려있으면_두번째_워커는_잠긴_후보를_건너뛴다() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> transactions.executeWithoutResult(tx -> {
+                assertThat(repository.claim(UUID.randomUUID())).contains(outboxId);
+                locked.countDown();
+                try {
+                    assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(exception);
+                }
+            }));
+            try {
+                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+                var second = executor.submit(() -> { worker.poll(); return true; });
+                assertThat(second.get(5, TimeUnit.SECONDS)).isTrue();
+                verifyNoInteractions(sender);
+            } finally {
+                release.countDown();
+            }
+            first.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void 이전_워커의_늦은_실패가_새_워커의_성공을_덮어쓰지_않는다() throws Exception {
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(sender.send(any(), any(), any(), any())).thenAnswer(call -> {
+            if (calls.incrementAndGet() == 1) {
+                sending.countDown();
+                assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+                throw new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE);
+            }
+            return "accepted";
+        });
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var old = executor.submit(worker::poll);
+            try {
+                assertThat(sending.await(10, TimeUnit.SECONDS)).isTrue();
+                jdbc.update("UPDATE notification_push_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE id = ?", outboxId);
+                worker.poll();
+                assertThat(states()).containsExactly("ACCEPTED");
+            } finally {
+                release.countDown();
+            }
+            old.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(states()).containsExactly("ACCEPTED");
+        assertThat(status()).isEqualTo("COMPLETED");
+        assertThat(attempts()).isEqualTo(2);
+    }
+
+    @Test
     void 다중_디바이스에_트랜잭션_밖에서_한번씩_발송한다() {
         UUID another = sessions.create(recipient, Duration.ofDays(14));
         sessions.register(recipient, another, "mock-second-" + UUID.randomUUID());

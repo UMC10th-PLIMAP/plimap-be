@@ -25,7 +25,7 @@ public class NotificationPushWorker {
     private final TransactionTemplate transactions;
     private final Clock clock;
 
-    @Scheduled(fixedDelayString = "${plimap.fcm.worker-delay-ms:5000}")
+    @Scheduled(scheduler = "fcmWorkerTaskScheduler", fixedDelayString = "${plimap.fcm.worker-delay-ms:5000}")
     public void poll() {
         // 한 번에 한 논리 작업을 처리해 다음 작업의 임대가 대기 중 만료되는 것을 방지한다.
         UUID lease = UUID.randomUUID();
