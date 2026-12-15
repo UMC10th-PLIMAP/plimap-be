@@ -18,12 +18,12 @@ public class NotificationPushDeliveryRepository {
                 UPDATE notification_push_delivery d SET status = 'CANCELLED', updated_at = clock_timestamp()
                 FROM notification_push_outbox o
                 WHERE o.id = d.outbox_id AND o.status IN ('CANCELLED','EXPIRED')
-                  AND d.status IN ('PENDING','RETRY','SENDING')
+                  AND (d.status IN ('PENDING','RETRY') OR (d.status = 'SENDING' AND (o.lease_until IS NULL OR o.lease_until <= clock_timestamp())))
                 """).update();
         return jdbc.sql("""
                 WITH candidate AS (
                     SELECT id FROM notification_push_outbox
-                    WHERE status = 'PENDING' AND available_at <= clock_timestamp()
+                    WHERE status = 'PENDING' AND available_at <= clock_timestamp() AND expires_at > clock_timestamp()
                       AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     ORDER BY available_at, id FOR UPDATE SKIP LOCKED LIMIT 1
                 )
@@ -34,6 +34,17 @@ public class NotificationPushDeliveryRepository {
                 """).param("lease", leaseId).query(Long.class).optional();
     }
 
+    public void expireBatch() {
+        jdbc.sql("""
+                WITH expired AS (
+                    SELECT id FROM notification_push_outbox
+                    WHERE status = 'PENDING' AND expires_at <= clock_timestamp()
+                    ORDER BY expires_at, id FOR UPDATE SKIP LOCKED LIMIT 100
+                )
+                UPDATE notification_push_outbox o SET status = 'EXPIRED', updated_at = clock_timestamp()
+                FROM expired e WHERE o.id = e.id
+                """).update();
+    }
     public boolean lockLease(Long id, UUID lease) {
         return jdbc.sql("""
                 SELECT id FROM notification_push_outbox WHERE id = :id AND lease_id = :lease
@@ -73,12 +84,12 @@ public class NotificationPushDeliveryRepository {
         jdbc.sql("""
                 UPDATE notification_push_outbox SET status =
                     CASE WHEN expires_at <= clock_timestamp() THEN 'EXPIRED' ELSE 'CANCELLED' END,
-                    lease_id = NULL, lease_until = NULL, updated_at = clock_timestamp()
+                    updated_at = clock_timestamp()
                 WHERE id = :id AND status = 'PENDING'
                 """).param("id", id).update();
         jdbc.sql("""
                 UPDATE notification_push_delivery SET status = 'CANCELLED', updated_at = clock_timestamp()
-                WHERE outbox_id = :id AND status IN ('PENDING','RETRY','SENDING')
+                WHERE outbox_id = :id AND status IN ('PENDING','RETRY')
                 """).param("id", id).update();
     }
 
@@ -143,7 +154,7 @@ public class NotificationPushDeliveryRepository {
 
     public void record(Long deliveryId, String status, String reason, int delaySeconds) {
         jdbc.sql("""
-                UPDATE notification_push_delivery SET status = :status, failure_reason = :reason,
+                UPDATE notification_push_delivery SET status = CASE WHEN :status = 'RETRY' AND NOT EXISTS (SELECT 1 FROM notification_push_outbox o WHERE o.id = notification_push_delivery.outbox_id AND o.status = 'PENDING' AND o.expires_at > clock_timestamp()) THEN 'CANCELLED' ELSE :status END, failure_reason = :reason,
                     next_attempt_at = clock_timestamp() + :delay * interval '1 second',
                     updated_at = clock_timestamp()
                 WHERE id = :id AND status = 'SENDING'

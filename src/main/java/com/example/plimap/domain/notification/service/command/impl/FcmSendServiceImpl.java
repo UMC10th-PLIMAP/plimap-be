@@ -29,7 +29,16 @@ public class FcmSendServiceImpl implements FcmSendService {
         try {
             return firebaseMessaging.send(message);
         } catch (FirebaseMessagingException e) {
-            throw new FcmSendFailure(reasonOf(e.getMessagingErrorCode()));
+            FcmSendFailure.Reason reason = reasonOf(e.getMessagingErrorCode());
+            if (reason == FcmSendFailure.Reason.OTHER && e.getHttpResponse() != null) {
+                reason = switch (e.getHttpResponse().getStatusCode()) {
+                    case 500 -> FcmSendFailure.Reason.INTERNAL;
+                    case 429 -> FcmSendFailure.Reason.QUOTA_EXCEEDED;
+                    case 503 -> FcmSendFailure.Reason.UNAVAILABLE;
+                    default -> reason;
+                };
+            }
+            throw new FcmSendFailure(reason, retryAfter(e));
         }
     }
 
@@ -42,7 +51,32 @@ public class FcmSendServiceImpl implements FcmSendService {
             case INVALID_ARGUMENT -> FcmSendFailure.Reason.INVALID_ARGUMENT;
             case UNAVAILABLE -> FcmSendFailure.Reason.UNAVAILABLE;
             case QUOTA_EXCEEDED -> FcmSendFailure.Reason.QUOTA_EXCEEDED;
+            case INTERNAL -> FcmSendFailure.Reason.INTERNAL;
             default -> FcmSendFailure.Reason.OTHER;
         };
+    }
+
+    private java.time.Instant retryAfter(FirebaseMessagingException exception) {
+        if (exception.getHttpResponse() == null) {
+            return null;
+        }
+        Object header = exception.getHttpResponse().getHeaders().entrySet().stream()
+                .filter(entry -> entry.getKey().equalsIgnoreCase("Retry-After"))
+                .map(Map.Entry::getValue).findFirst().orElse(null);
+        String value = header instanceof java.util.List<?> values
+                ? (values.isEmpty() ? null : String.valueOf(values.getFirst()))
+                : (header == null ? null : String.valueOf(header));
+        if (value == null) {
+            return null;
+        }
+        try {
+            if (value.trim().matches("[0-9]+")) {
+                return java.time.Instant.now().plusSeconds(Long.parseLong(value.trim()));
+            }
+            return java.time.ZonedDateTime.parse(value.trim(),
+                    java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+        } catch (java.time.DateTimeException | NumberFormatException exceptionIgnored) {
+            return null;
+        }
     }
 }

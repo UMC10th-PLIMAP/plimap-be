@@ -132,6 +132,68 @@ class NotificationPushWorkerIntegrationTest {
         assertThat(attempts()).isEqualTo(2);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CANCEL_ACCEPT", "EXPIRE_ACCEPT", "CANCEL_RETRY", "EXPIRE_RETRY"})
+    void 취소_및_만료_정리가_진행중_발송의_수락_결과를_덮어쓰지_않는다(String scenario) throws Exception {
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(sender.send(any(), any(), any(), any())).thenAnswer(call -> {
+            sending.countDown();
+            assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+            if (scenario.endsWith("RETRY")) { throw new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE); }
+            return "accepted";
+        });
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var active = executor.submit(worker::poll);
+            try {
+                assertThat(sending.await(10, TimeUnit.SECONDS)).isTrue();
+                if (scenario.startsWith("CANCEL")) {
+                    memberCommands.unfollow(actor, recipient);
+                } else {
+                    jdbc.update("UPDATE notification_push_outbox SET available_at = clock_timestamp() - interval '2 days', expires_at = clock_timestamp() - interval '1 day' WHERE id = ?", outboxId);
+                }
+                worker.poll();
+                assertThat(states()).containsExactly("SENDING");
+            } finally {
+                release.countDown();
+            }
+            active.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(states()).containsExactly(scenario.endsWith("RETRY") ? "CANCELLED" : "ACCEPTED");
+        assertThat(status()).isEqualTo(scenario.startsWith("CANCEL") ? "CANCELLED" : "EXPIRED");
+    }
+
+    @Test
+    void 서버가_지정한_시각_전에_재시도하지_않는다() {
+        java.time.Instant retryAt = java.time.Instant.now().plusSeconds(300);
+        when(sender.send(any(), any(), any(), any()))
+                .thenThrow(new FcmSendFailure(FcmSendFailure.Reason.INTERNAL, retryAt));
+        worker.poll();
+        java.time.Instant scheduled = jdbc.queryForObject(
+                "SELECT next_attempt_at FROM notification_push_delivery WHERE outbox_id = ?",
+                java.time.OffsetDateTime.class, outboxId).toInstant();
+        assertThat(scheduled).isAfterOrEqualTo(retryAt);
+        worker.poll();
+        verify(sender).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void 대량_만료_후보를_제한적으로_정리하고_유효_후보를_선점한다() {
+        jdbc.update("""
+                INSERT INTO notification_push_outbox
+                    (recipient_id, actor_id, type, event_id, deduplication_key,
+                     available_at, expires_at, status, created_at, updated_at)
+                SELECT ?, ?, 'FOLLOW', gen_random_uuid(), gen_random_uuid()::text,
+                    clock_timestamp() - interval '2 days', clock_timestamp() - interval '1 day',
+                    'PENDING', clock_timestamp(), clock_timestamp() FROM generate_series(1, 250)
+                """, recipient, actor);
+        worker.poll();
+        verify(sender).send(any(), any(), any(), any());
+        assertThat(status()).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND status = 'EXPIRED'",
+                Integer.class, recipient)).isEqualTo(100);
+    }
+
     @Test
     void 다중_디바이스에_트랜잭션_밖에서_한번씩_발송한다() {
         UUID another = sessions.create(recipient, Duration.ofDays(14));

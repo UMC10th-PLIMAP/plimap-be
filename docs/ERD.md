@@ -1131,3 +1131,40 @@ CREATE TABLE pin_daily_count
 | 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |
 | 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |
 | 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
+
+## FCM Outbox 및 Delivery
+
+`V202612141900__add_notification_push_delivery.sql` 기준이다.
+
+| 테이블 | 주요 컬럼 및 제약 |
+|---|---|
+| notification_push_outbox | 기존 후보 정보 외 deliveries_initialized BOOLEAN NOT NULL DEFAULT false, lease_id UUID nullable, lease_until TIMESTAMPTZ nullable |
+| notification_push_delivery | id BIGINT PK, outbox_id BIGINT NOT NULL, session_id UUID NOT NULL, registration_version UUID NOT NULL |
+| Delivery 처리 정보 | status VARCHAR(20), attempts INTEGER >= 0, next_attempt_at TIMESTAMPTZ, failure_reason VARCHAR(40) nullable, created_at 및 updated_at |
+| 관계 | Outbox 1 : N Delivery. fk_push_delivery_outbox는 ON DELETE CASCADE |
+| 중복 방지 | uk_push_delivery_session UNIQUE(outbox_id, session_id) |
+| 조회 인덱스 | Outbox의 PENDING 조건부 available_at/id 인덱스, Delivery의 outbox_id/status/next_attempt_at 인덱스 |
+
+Delivery는 FCM 토큰을 복제하지 않는다. session_id와 registration_version은 발송 당시 등록의 스냅샷이며
+fcm_session에 대한 FK는 없다. 세션 삭제와 별개로 시도 결과를 보존하고, 발송 직전 현재 등록을 확인한다.
+
+```mermaid
+erDiagram
+    notification_push_outbox ||--o{ notification_push_delivery : "ON DELETE CASCADE"
+    notification_push_outbox {
+        bigint id PK
+        boolean deliveries_initialized
+        uuid lease_id
+        timestamptz lease_until
+    }
+    notification_push_delivery {
+        bigint id PK
+        bigint outbox_id FK
+        uuid session_id
+        uuid registration_version
+        varchar status
+        integer attempts
+        timestamptz next_attempt_at
+        varchar failure_reason
+    }
+```

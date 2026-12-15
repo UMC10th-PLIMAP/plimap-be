@@ -41,3 +41,22 @@ FCM 수락 직후 결과 저장 전에 중단되면 같은 푸시가 재발송�
 검증과 외부 호출 사이의 로그아웃·차단·탈퇴는 원자적으로 묶을 수 없고 이미 수락된 푸시를 회수할 수 없다.
 토큰 갱신 이후 기존 버전의 Delivery는 취소하며 새 버전으로 자동 재발송하지 않는다.
 일일 상한, 시간당 제한, 야간 보류, 수신 설정은 후속 단계다.
+
+## 리뷰 후 취소·만료 및 재시도 처리
+
+유효 임대를 가진 SENDING은 취소 정리에서 보존한다. 취소 또는 만료 후에도 해당 임대의 ACCEPTED/FAILED 결과를 기록하며,
+재시도가 필요한 결과는 CANCELLED로 종료한다. 만료된 이전 임대의 결과는 계속 거부한다.
+선점은 expires_at이 현재보다 미래인 후보만 대상으로 한다. 만료 상태 전이는 회당 최대 100건을 SKIP LOCKED로 처리한다.
+
+INTERNAL(500), UNAVAILABLE(503), QUOTA_EXCEEDED(429)를 재시도 대상으로 분류한다.
+Retry-After의 초 단위 및 RFC 1123 날짜를 해석하며 기존 backoff보다 늦은 시각을 적용한다.
+없거나 유효하지 않은 헤더는 기존 backoff를 사용한다. 429는 최소 60초부터 시작하며 최대 Worker 시도는 3회다.
+
+Firebase Admin Java 9.12.0은 기본 authorized request factory에서 503에 4회 추가 재시도를 설정한다.
+FirebaseOptions의 공개 API에는 FCM retry config나 request initializer 주입 기능이 없다.
+비공개 MessagingClient builder 또는 internal 패키지를 운영 코드에서 사용하지 않았다.
+공개 HttpTransport와 Mock 응답을 통한 테스트로 SDK 호출 1회가 HTTP 요청 5회가 되는 동작을 검증한다.
+따라서 현재 3회 제한은 Worker 호출 횟수이며 HTTP 전송 횟수를 제한하거나 각 SDK 내부 재시도에서 DB를 재검증하지 못한다.
+활성화 전 공개 제어 API를 제공하는 SDK 또는 별도 HTTP v1 단일 요청 어댑터 채택을 결정해야 한다.
+후자는 ADC 인증과 오류 변환·timeout·재시도 제어의 추가 구현 및 검증이 필요하다.
+현재 기본 비활성화를 유지하며 이 제약이 해결되기 전 실제 서비스 발송을 활성화하지 않는다.

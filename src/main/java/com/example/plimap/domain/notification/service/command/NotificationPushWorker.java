@@ -28,6 +28,7 @@ public class NotificationPushWorker {
     @Scheduled(scheduler = "fcmWorkerTaskScheduler", fixedDelayString = "${plimap.fcm.worker-delay-ms:5000}")
     public void poll() {
         // 한 번에 한 논리 작업을 처리해 다음 작업의 임대가 대기 중 만료되는 것을 방지한다.
+        transactions.executeWithoutResult(status -> deliveries.expireBatch());
         UUID lease = UUID.randomUUID();
         Long id = transactions.execute(status -> deliveries.claim(lease).orElse(null));
         if (id == null) {
@@ -82,11 +83,16 @@ public class NotificationPushWorker {
                     payload(attempt));
         } catch (FcmSendFailure failure) {
             reason = failure.getReason().name();
-            boolean retryable = failure.getReason() == FcmSendFailure.Reason.UNAVAILABLE
+            boolean retryable = failure.getReason() == FcmSendFailure.Reason.INTERNAL
+                    || failure.getReason() == FcmSendFailure.Reason.UNAVAILABLE
                     || failure.getReason() == FcmSendFailure.Reason.QUOTA_EXCEEDED;
             result = retryable && attempt.getAttempt() < 3 ? "RETRY" : "FAILED";
             delay = (failure.getReason() == FcmSendFailure.Reason.QUOTA_EXCEEDED ? 60 : 30)
                     * (1 << (attempt.getAttempt() - 1));
+            if (failure.getRetryAfter() != null) {
+                long seconds = java.time.Duration.between(clock.instant(), failure.getRetryAfter()).getSeconds() + 1;
+                delay = (int) Math.max(delay, Math.min(Integer.MAX_VALUE, seconds));
+            }
             if (failure.getReason() == FcmSendFailure.Reason.UNREGISTERED) {
                 sessions.deleteUnregistered(attempt.getSessionId(), attempt.getToken(), attempt.getRegistrationVersion());
             }

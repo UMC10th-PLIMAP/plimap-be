@@ -39,6 +39,45 @@ class FcmSendServiceImplTest {
     }
 
     @Test
+    void HTTP_오류와_RetryAfter를_해석한다() throws Exception {
+        for (int status : new int[]{500, 429, 503}) {
+            FirebaseMessagingException failure = mock(FirebaseMessagingException.class);
+            var response = mock(com.google.firebase.IncomingHttpResponse.class);
+            when(response.getStatusCode()).thenReturn(status);
+            when(response.getHeaders()).thenReturn(Map.of("Retry-After", java.util.List.of("120")));
+            when(failure.getHttpResponse()).thenReturn(response);
+            when(messaging.send(any(Message.class))).thenThrow(failure);
+            java.time.Instant before = java.time.Instant.now().plusSeconds(120);
+            assertThatThrownBy(() -> service.send("mock-token", "제목", "본문", Map.of()))
+                    .isInstanceOfSatisfying(FcmSendFailure.class, error -> {
+                        assertThat(error.getReason()).isEqualTo(switch (status) {
+                            case 500 -> FcmSendFailure.Reason.INTERNAL;
+                            case 429 -> FcmSendFailure.Reason.QUOTA_EXCEEDED;
+                            default -> FcmSendFailure.Reason.UNAVAILABLE;
+                        });
+                        assertThat(error.getRetryAfter()).isAfterOrEqualTo(before);
+                    });
+        }
+    }
+
+    @Test
+    void RetryAfter_날짜와_잘못된_헤더를_처리한다() throws Exception {
+        FirebaseMessagingException failure = mock(FirebaseMessagingException.class);
+        var response = mock(com.google.firebase.IncomingHttpResponse.class);
+        when(failure.getHttpResponse()).thenReturn(response);
+        when(failure.getMessagingErrorCode()).thenReturn(MessagingErrorCode.INTERNAL);
+        when(messaging.send(any(Message.class))).thenThrow(failure);
+        for (String value : new String[]{"Wed, 16 Dec 2026 08:00:00 GMT", "invalid", "-1"}) {
+            when(response.getHeaders()).thenReturn(Map.of("retry-after", value));
+            assertThatThrownBy(() -> service.send("mock-token", "제목", "본문", Map.of()))
+                    .isInstanceOfSatisfying(FcmSendFailure.class, error -> {
+                        assertThat(error.getRetryAfter()).isEqualTo(value.startsWith("Wed")
+                                ? java.time.Instant.parse("2026-12-16T08:00:00Z") : null);
+                    });
+        }
+    }
+
+    @Test
     void 주요_FCM_오류를_구분한다() throws Exception {
         // given
         for (MessagingErrorCode code : new MessagingErrorCode[]{
