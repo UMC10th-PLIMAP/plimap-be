@@ -67,6 +67,7 @@ class NotificationPushOutboxIntegrationTest {
     @Autowired private NotificationPushOutboxService outbox;
     @MockitoBean private FirebaseApp firebaseApp;
     @MockitoBean private FirebaseMessaging firebaseMessaging;
+    @MockitoBean private com.example.plimap.global.external.fcm.FcmHttpClient fcmHttpClient;
     @MockitoBean private NotificationEmitterRegistry sse;
 
     @Test

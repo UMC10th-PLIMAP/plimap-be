@@ -195,6 +195,25 @@ class NotificationPushWorkerIntegrationTest {
     }
 
     @Test
+    void 잔여_임대가_부족하면_시도없이_반환하고_새_선점에서_이어간다() {
+        UUID lease = UUID.randomUUID();
+        transactions.executeWithoutResult(tx -> {
+            assertThat(repository.claim(lease)).contains(outboxId);
+            repository.createDeliveries(outboxId);
+            jdbc.update("UPDATE notification_push_outbox SET lease_until = clock_timestamp() + interval '25 seconds' WHERE id = ?", outboxId);
+            assertThat(repository.hasSendBudget(outboxId, lease)).isFalse();
+            assertThat(attempts()).isZero();
+            repository.finish(outboxId, lease);
+        });
+        assertThat(status()).isEqualTo("PENDING");
+        assertThat(states()).containsExactly("PENDING");
+        verifyNoInteractions(sender);
+        worker.poll();
+        assertThat(attempts()).isEqualTo(1);
+        assertThat(states()).containsExactly("ACCEPTED");
+    }
+
+    @Test
     void 다중_디바이스에_트랜잭션_밖에서_한번씩_발송한다() {
         UUID another = sessions.create(recipient, Duration.ofDays(14));
         sessions.register(recipient, another, "mock-second-" + UUID.randomUUID());

@@ -55,6 +55,9 @@ public class NotificationPushWorker {
                         deliveries.cancel(id);
                         return null;
                     }
+                    if (!deliveries.hasSendBudget(id, lease)) {
+                        return null;
+                    }
                     return deliveries.prepare(id, deliveryId).orElse(null);
                 });
                 if (attempt != null) {

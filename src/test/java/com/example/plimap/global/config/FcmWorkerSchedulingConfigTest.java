@@ -65,6 +65,7 @@ class FcmWorkerSchedulingConfigTest {
         when(rows.claim(any())).thenReturn(Optional.of(1L));
         when(rows.lockLease(any(), any())).thenReturn(true);
         when(rows.isEligible(1L)).thenReturn(true);
+        when(rows.hasSendBudget(any(), any())).thenReturn(true);
         when(rows.dueDeliveries(1L)).thenReturn(List.of(10L));
         when(rows.prepare(1L, 10L)).thenReturn(Optional.of(new Attempt("mock-only", UUID.randomUUID(),
                 UUID.randomUUID(), 1, "FOLLOW", null, 2L, 3L, 1L)));

@@ -52,6 +52,14 @@ public class NotificationPushDeliveryRepository {
                 """).param("id", id).param("lease", lease).query(Long.class).optional().isPresent();
     }
 
+    public boolean hasSendBudget(Long id, UUID lease) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM notification_push_outbox
+                    WHERE id = :id AND lease_id = :lease
+                      AND lease_until > clock_timestamp() + interval '30 seconds')
+                """).param("id", id).param("lease", lease).query(Boolean.class).single();
+    }
+
     public boolean isEligible(Long id) {
         return jdbc.sql("""
                 SELECT EXISTS (
