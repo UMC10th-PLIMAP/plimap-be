@@ -306,6 +306,36 @@ class NotificationPushWorkerIntegrationTest {
     }
 
     @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void 토큰_정리_실패에도_결과를_보존하고_다음_기기를_처리한다(
+            org.springframework.boot.test.system.CapturedOutput output) {
+        // given
+        UUID another = sessions.create(recipient, Duration.ofDays(14));
+        sessions.register(recipient, another, "mock-second-" + UUID.randomUUID());
+        var failingCleanup = mock(FcmSessionCommandService.class);
+        String sensitiveMessage = "mock-sensitive-cleanup-detail";
+        doThrow(new IllegalStateException(sensitiveMessage)).when(failingCleanup)
+                .deleteUnregistered(any(), any(), any());
+        worker = new NotificationPushWorker(repository, sender, failingCleanup, transactions, Clock.systemUTC());
+        when(sender.send(any(), any(), any(), any()))
+                .thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNREGISTERED))
+                .thenReturn("accepted");
+
+        // when
+        worker.poll();
+
+        // then
+        assertThat(states()).containsExactly("FAILED", "ACCEPTED");
+        assertThat(status()).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT failure_reason FROM notification_push_delivery WHERE outbox_id = ? AND status = 'FAILED'",
+                String.class, outboxId)).isEqualTo("UNREGISTERED");
+        verify(sender, times(2)).send(any(), any(), any(), any());
+        verify(failingCleanup).deleteUnregistered(any(), any(), any());
+        assertThat(output.getOut()).contains("푸시 토큰 정리 실패.", "IllegalStateException")
+                .doesNotContain(sensitiveMessage);
+    }
+
+    @Test
     void UNREGISTERED는_발송한_등록만_삭제한다() {
         when(sender.send(any(), any(), any(), any())).thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNREGISTERED));
         worker.poll();

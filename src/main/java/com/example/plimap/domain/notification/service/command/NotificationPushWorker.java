@@ -97,7 +97,12 @@ public class NotificationPushWorker {
                 delay = (int) Math.max(delay, Math.min(Integer.MAX_VALUE, seconds));
             }
             if (failure.getReason() == FcmSendFailure.Reason.UNREGISTERED) {
-                sessions.deleteUnregistered(attempt.getSessionId(), attempt.getToken(), attempt.getRegistrationVersion());
+                try {
+                    sessions.deleteUnregistered(attempt.getSessionId(), attempt.getToken(), attempt.getRegistrationVersion());
+                } catch (RuntimeException exception) {
+                    log.warn("푸시 토큰 정리 실패. outboxId={}, deliveryId={}, errorType={}",
+                            outboxId, deliveryId, exception.getClass().getSimpleName());
+                }
             }
         } catch (RuntimeException exception) {
             // 알 수 없는 발송 오류는 원문을 저장하지 않고 종료한다.
