@@ -31,11 +31,17 @@ public interface NotificationControllerDocs {
                     - FOLLOW: 다른 회원이 나를 팔로우했을 때
                     - PIN_CREATED: 내가 팔로우한 회원이 PIN을 등록했을 때
                     - PIN_LIKED: 다른 회원이 내 PIN에 좋아요를 눌렀을 때
+
+                    **actorCount**
+                    - PIN_LIKED: 묶음의 표시 행위자 수이며 기존 단일 좋아요 알림은 1입니다.
+                    - FOLLOW, PIN_CREATED: null입니다.
+                    - actorId와 actorNickname은 묶음에서 가장 최근 유효 행위자를 나타냅니다.
                     """
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "200",
+                    useReturnTypeSchema = true,
                     content = @Content(examples = @ExampleObject(value = """
                     {
                       "isSuccess": true,
@@ -55,7 +61,38 @@ public interface NotificationControllerDocs {
                             "placeName": "여의도 한강공원",
                             "albumImageUrl": "https://example.com/album.jpg",
                             "read": false,
-                            "createdAt": "2026-07-29T10:00:00Z"
+                            "createdAt": "2026-07-29T10:00:00Z",
+                            "actorCount": 1
+                          },
+                          {
+                            "notificationId": 2,
+                            "type": "PIN_LIKED",
+                            "actorId": 3,
+                            "actorNickname": "음악산책",
+                            "actorProfileImageUrl": null,
+                            "isFollowing": false,
+                            "isFollowingViewer": false,
+                            "pinId": 11,
+                            "placeName": "서울숲",
+                            "albumImageUrl": null,
+                            "read": false,
+                            "createdAt": "2026-07-29T09:00:00Z",
+                            "actorCount": 3
+                          },
+                          {
+                            "notificationId": 3,
+                            "type": "FOLLOW",
+                            "actorId": 4,
+                            "actorNickname": "노래수집",
+                            "actorProfileImageUrl": null,
+                            "isFollowing": false,
+                            "isFollowingViewer": true,
+                            "pinId": null,
+                            "placeName": null,
+                            "albumImageUrl": null,
+                            "read": false,
+                            "createdAt": "2026-07-29T08:00:00Z",
+                            "actorCount": null
                           }
                         ],
                         "nextCursor": null,
@@ -112,6 +149,8 @@ public interface NotificationControllerDocs {
 
                     - 연결 직후 `connect` 이벤트가 한 번 전송됩니다.
                     - 이후 알림이 생성될 때마다 `notification` 이벤트로 알림 목록 조회와 동일한 형식의 데이터가 전송됩니다.
+                    - notification 데이터에는 actorCount가 포함됩니다. 좋아요는 표시 행위자 수(단일 1), 다른 유형은 null입니다.
+                    - 좋아요 묶음 갱신과 팔로우 복구 시 기존 notificationId의 데이터가 다시 전달될 수 있습니다.
                     - 약 20초 간격으로 `heartbeat` 이벤트가 전송되어 연결 유지에 사용됩니다.
                     - 연결은 약 50초마다 서버에서 정상 종료되며, 클라이언트는 `EventSource`의 기본 자동 재연결 동작으로 다시 구독해야 합니다.
                     - 연결이 끊긴 짧은 순간에 생성된 알림은 실시간으로 전달되지 않을 수 있으며, 이 경우 알림 목록 조회 API로 확인할 수 있습니다.

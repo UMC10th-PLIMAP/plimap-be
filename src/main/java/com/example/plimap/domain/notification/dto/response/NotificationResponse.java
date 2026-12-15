@@ -6,6 +6,7 @@ import java.time.Instant;
 
 public class NotificationResponse {
 
+    @Schema(name = "NotificationItem")
     public record Item(
             Long notificationId,
 
@@ -39,7 +40,8 @@ public class NotificationResponse {
 
             Instant createdAt,
 
-            @Schema(description = "좋아요 알림에 표시할 행위자 수")
+            @Schema(description = "좋아요 알림의 표시 행위자 수. 기존 단일 좋아요는 1, 좋아요 이외의 유형은 null",
+                    example = "3", nullable = true)
             Integer actorCount
     ) {}
 }
