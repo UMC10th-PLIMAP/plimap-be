@@ -5,21 +5,24 @@ import com.example.plimap.domain.member.entity.QMemberFollow;
 import com.example.plimap.domain.notification.converter.NotificationConverter;
 import com.example.plimap.domain.notification.dto.Pagination;
 import com.example.plimap.domain.notification.entity.QNotification;
+import com.example.plimap.domain.notification.enums.NotificationCategory;
 import com.example.plimap.domain.notification.exception.NotificationException;
 import com.example.plimap.domain.notification.repository.query.NotificationQueryRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationRow;
+import com.example.plimap.domain.notification.repository.query.NotificationVisibility;
+import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.pin.entity.QPin;
 import com.example.plimap.domain.place.entity.QPlace;
 import com.example.plimap.domain.track.entity.QPlaceTrack;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
-import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.NumberPath;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.Instant;
+import java.time.Clock;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +35,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     private static final String INVALID_CURSOR_MESSAGE = "잘못된 커서 값입니다.";
 
     private final JPAQueryFactory queryFactory;
+    private final Clock clock;
 
     private final QNotification notification = QNotification.notification;
     private final QMember member = QMember.member;
@@ -41,7 +45,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     private final QTrack track = QTrack.track;
 
     @Override
-    public Pagination<NotificationRow> findNotifications(Long memberId, String cursor, Integer pageSize) {
+    public Pagination<NotificationRow> findNotifications(Long memberId, String cursor, Integer pageSize, NotificationCategory category) {
         Cursor parsedCursor = parseCursor(cursor);
 
         List<NotificationRow> notifications = queryFactory
@@ -58,13 +62,8 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 .leftJoin(pin.placeTrack, placeTrack).fetchJoin()
                 .leftJoin(placeTrack.track, track).fetchJoin()
                 .where(
-                        notification.recipient.id.eq(memberId),
-                        notification.withdrawnAt.isNull(),
-                        // 차단 관계(양방향)인 회원이 보낸 알림은 보여주지 않는다(정책 1-4).
-                        Visibility.notBlocked(notification.actor.id, memberId),
-                        // 알림을 만드는 사이 핀이 소프트 삭제되면 삭제된 핀을 가리키는 알림이 남을 수 있어 제외한다(#405).
-                        notification.pin.isNull().or(pin.deletedAt.isNull()
-                                .and(pin.reportCount.lt(Visibility.REPORT_HIDE_THRESHOLD))),
+                        NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(clock.instant())),
+                        notification.type.in(category.types()),
                         cursorCondition(parsedCursor)
                 )
                 .orderBy(notification.createdAt.desc(), notification.id.desc())
@@ -86,6 +85,14 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 : null;
 
         return NotificationConverter.toPagination(notifications, nextCursor, hasNext, pageSize);
+    }
+
+    @Override
+    public long countUnread(Long memberId) {
+        return queryFactory.select(notification.count()).from(notification)
+                .where(NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(clock.instant())),
+                        notification.readAt.isNull())
+                .fetchOne();
     }
 
     // 수신자 -> 알림 발신자 방향. FOLLOW 알림에서 "내가 이 사람을 맞팔로우하는지" 버튼 상태에 사용.

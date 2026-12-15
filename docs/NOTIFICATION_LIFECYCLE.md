@@ -1,0 +1,68 @@
+# 알림 조회 및 보관 정책
+
+## API 계약
+
+모든 API는 기존 Bearer Access Token 또는 쿠키 인증과 `ApiResponse`를 사용한다. 기존 정지·탈퇴 접근 제한 및 쿠키 요청의 CSRF 정책도 유지한다.
+
+| Method | Endpoint | 요청 및 응답 |
+| --- | --- | --- |
+| GET | `/api/v1/notifications` | 기존 `pageSize`, `cursor` 유지. 선택적 `category=ALL\|MAJOR\|SERVICE`, 기본 ALL. 기존 페이지·Item 구조 유지 |
+| PATCH | `/api/v1/notifications/{notificationId}/read` | 양수 ID, 본문 없음. HTTP 200, `NOTIFICATION_READ_SUCCESS`, `result: null` |
+| PATCH | `/api/v1/notifications/read-all` | 본문 없음. HTTP 200, `NOTIFICATION_ALL_READ_SUCCESS`, `result: {"readThrough":"2026-12-14T03:30:00Z"}` |
+| GET | `/api/v1/notifications/unread-count` | HTTP 200, `NOTIFICATION_UNREAD_COUNT_RETRIEVED_SUCCESS`, `result: {"unreadCount":12}` |
+| GET | `/api/v1/notifications/settings` | HTTP 200, `NOTIFICATION_SETTINGS_RETRIEVED_SUCCESS`, `result: {"likeAndSaveEnabled":true,"followEnabled":true}` |
+| PATCH | `/api/v1/notifications/settings` | 전달한 boolean 필드만 변경. HTTP 200, `NOTIFICATION_SETTINGS_UPDATED_SUCCESS`, 변경 후 두 설정 반환 |
+
+- MAJOR는 좋아요·팔로우, SERVICE는 현재 빈 목록이다. PIN_CREATED는 ALL에서만 제공한다.
+- 필터를 바꿀 때는 이전 커서를 폐기한다. 응답에 category 필드를 새로 추가하지 않는다.
+- 개별 읽음의 타인 소유·미존재·회수·차단·핀 숨김·만료는 모두 HTTP 404 `COMMON_404_NOT_FOUND`다.
+- 0 이하 알림 ID는 HTTP 400 `COMMON_400_VALIDATION_FAILED`(`알림 ID는 1 이상이어야 합니다.`), ID 및 category 형식 오류는 `COMMON_400_TYPE_MISMATCH`다.
+- 전체 읽음은 readThrough 이하에 생성된 가시 알림만 처리한다. 동시 생성 알림이 있을 수 있으므로 응답 후 목록·미읽음 수를 다시 조회한다.
+- 기존 SSE 이벤트와 actorCount를 유지한다. 읽음·삭제 전용 SSE 이벤트는 추가하지 않는다.
+- 서버는 실제 미읽음 수를 반환한다. 99+ 문자열과 iOS 아이콘 배지 숫자 표시는 FE 정책으로 구분한다.
+
+전달받은 이전 API 명세의 경로·필터 값·응답 코드 및 필드와 일치한다. 보관 정책에 따라 30일 만료도 읽음 404 대상에 포함한다.
+
+## 가시성 및 읽음
+
+- 목록, 미읽음 수, 개별·전체 읽음은 같은 가시성 조건을 사용한다.
+- 본인 수신 알림 중 회수되지 않았고 양방향 차단이 없으며 생성 후 30일 미만인 알림만 대상이다.
+- 연결된 핀이 삭제되거나 신고 누적 숨김 기준에 도달한 알림도 제외한다.
+- 주요 알림은 현재 `PIN_LIKED`, `FOLLOW`이며 소식 알림 생성 유형은 아직 구현하지 않았다.
+- `PIN_CREATED`는 기획 분류 확정 전까지 전체 목록에서만 기존 동작을 유지한다.
+- 읽음 요청은 최초 `read_at`을 유지한다. 숨겨진 알림 및 타인의 알림은 개별 읽음 대상이 아니다.
+- 미읽음 수는 묶음의 행위자 수가 아닌 알림 행 수이며, 99개를 넘더라도 실제 개수를 사용한다.
+- 읽음 처리로 Outbox 및 Delivery 상태를 바꾸지 않는다. 좋아요 추가·팔로우 복구 시 기존 읽음 유지 정책도 변경하지 않는다.
+- 목록 정렬과 커서는 기존 `created_at DESC, id DESC`를 유지한다. 시간은 UTC ISO 8601이며 상대시간 표시는 FE 책임이다.
+- 목록 및 SSE `notification` 이벤트의 `actorCount`는 좋아요 알림에서 표시 행위자 수, 다른 유형에서 null이다.
+
+## 30일 보관 및 정리
+
+- 기준은 `created_at`이며 묶음 갱신 시각 또는 읽음 시각으로 보관 기간을 연장하지 않는다.
+- `created_at <= 현재 시각 - 30일`이면 조회·집계·읽음 대상에서 제외한다.
+- 기존 공통 스케줄러에서 시작 60초 후부터 60초 간격으로 최대 100건을 삭제한다.
+- `FOR UPDATE SKIP LOCKED`로 잠긴 알림을 건너뛰며 다중 인스턴스에서도 서로 다른 행을 정리한다.
+- 만료 후보의 수신·표시 행위자 회원을 ID 오름차순으로 먼저 잠그고 후보 ID와 만료 조건을 재검증한다. 언팔로우·차단의 회원→알림 잠금 순서와 맞춰 FK의 팔로우 이력 갱신 경합을 줄인다.
+- `V202612152000__index_notification_retention.sql`은 `(created_at, id)` 인덱스만 추가한다. 기존 Migration과 데이터는 수정하지 않는다.
+- 기존 FK에 따라 좋아요 기여 이력은 삭제된다. Outbox 및 팔로우 이력의 알림 참조만 null이 되며 행 자체는 유지된다.
+- Delivery는 Outbox에 연결되어 있으므로 알림 삭제로 삭제되거나 발송 상태가 변경되지 않는다.
+- 팔로우 이력의 `unfollowed_at`, `blocked_at`은 보존되므로 24시간 재발송 제한 및 차단 이력은 알림 보관 기간과 독립적이다.
+- 24시간 내 재팔로우여도 생성 후 30일이 지난 알림은 복구/재사용하지 않는다. 물리 삭제된 경우와 동일하게 새 인앱을 생성하되 푸시는 계속 억제한다. 기존 생성 시각은 변경하지 않으며 SSE 전송 시에도 만료를 확인한다.
+- Cloud Run 요청 기반 CPU에서는 정리 주기를 보장하지 않는다. 실행이 늦어져도 만료 알림은 API에 노출되지 않으며 다음 실행에서 정리를 이어간다.
+- 새 외부 스케줄러, GCP 리소스 및 배포 설정은 추가하지 않는다.
+
+## Migration 적용 시 유의사항
+
+추가 인덱스는 기존 Flyway 트랜잭션에서 생성된다. 운영 데이터가 많으면 생성 동안 쓰기 대기가 발생할 수 있으므로 머지 후 배포 전 데이터 규모와 적용 시간을 확인해야 한다.
+
+## 푸시 수신 설정
+
+- `likeAndSaveEnabled`: 좋아요·최초 저장·누적 저장 푸시 통합 설정. `followEnabled`: 팔로우 푸시 설정.
+- 두 값 모두 기본 true다. 설정 행이 없는 기존·신규 회원도 true로 조회하며 첫 변경 시 저장한다. `V202612152100__create_notification_settings.sql`은 회원 FK CASCADE를 가진 설정 테이블만 추가한다.
+- PATCH에서 생략한 필드는 유지한다. `{}`는 `COMMON_400_VALIDATION_FAILED` / `변경할 알림 설정을 하나 이상 입력해 주세요.`, 명시적 null은 같은 코드 / `알림 설정은 null일 수 없습니다.`다. boolean이 아닌 필드 타입이나 잘못된 JSON은 `COMMON_400_MALFORMED_JSON`이다.
+- 인증 회원 ID만 사용하며 정지·탈퇴 접근 제한은 기존 정책을 유지한다. OS 알림 권한은 별도로 관리한다.
+- OFF여도 인앱 생성·조회·SSE는 유지하고 필수 푸시는 설정 대상에서 제외한다. 저장 및 필수 알림의 실제 생성은 이번 작업에서 구현하지 않는다.
+- 이번 요청에 따라 OFF 시 대기 Outbox와 미발송 Delivery를 원자적으로 취소한다. ON으로 바꿔도 복원하지 않는다. 이전 명세의 취소 정책 미확정 항목을 이번 요구사항으로 구체화했다.
+- 원본 이벤트 발생 시각과 BE 내부 재활성화 시각을 비교해 OFF 기간 이벤트가 ON 이후 지연 처리되어도 소급 후보를 생성하지 않는다. 같은 ON 값 재요청은 재활성화 기준을 갱신하지 않는다.
+- 재활성화 시각은 회원 잠금 획득 후 PostgreSQL `clock_timestamp()`에서 읽어 원본 좋아요·팔로우 이벤트와 같은 DB 시계를 사용한다. 이 판정에는 애플리케이션 Clock을 사용하지 않는다.
+- 설정 저장과 후보 생성은 기존 회원 행 잠금으로 직렬화한다. 유효 임대의 SENDING 결과는 보존하며 이미 준비/진행 중인 외부 요청의 회수는 보장하지 않는다.

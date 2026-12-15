@@ -48,6 +48,7 @@ class NotificationPushWorkerIntegrationTest {
     @Autowired private MemberRepository members;
     @Autowired private MemberCommandService memberCommands;
     @Autowired private EntityManager entityManager;
+    @Autowired private NotificationSettingsCommandService settings;
     private FcmSendService sender;
     private NotificationPushWorker worker;
     private Long recipient;
@@ -282,6 +283,78 @@ class NotificationPushWorkerIntegrationTest {
         verify(sender, times(3)).send(any(), any(), any(), any());
         assertThat(attempts()).isEqualTo(3);
         assertThat(states()).containsExactly("FAILED");
+    }
+
+    @Test
+    void 설정_OFF_후_ON으로_돌려도_기존_후보는_발송하지_않는다() {
+        // when
+        settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, false, false));
+        settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, true, false));
+        worker.poll();
+
+        // then
+        verifyNoInteractions(sender);
+        assertThat(status()).isEqualTo("CANCELLED");
+        assertThat(states()).isEmpty();
+    }
+
+    @Test
+    void 재시도_전_OFF는_후보와_Delivery를_취소하고_시도를_늘리지_않는다() {
+        // given
+        when(sender.send(any(), any(), any(), any())).thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE));
+        worker.poll();
+        assertThat(states()).containsExactly("RETRY");
+
+        // when
+        settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, false, false));
+        settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, true, false));
+        makeDue();
+        worker.poll();
+
+        // then
+        verify(sender).send(any(), any(), any(), any());
+        assertThat(attempts()).isEqualTo(1);
+        assertThat(states()).containsExactly("CANCELLED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 워커는_최초발송과_재시도_준비시_현재_수신설정을_재검증한다(boolean retry) {
+        // given
+        if (retry) {
+            when(sender.send(any(), any(), any(), any())).thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE));
+            worker.poll();
+            makeDue();
+        }
+        jdbc.update("INSERT INTO notification_settings (member_id, follow_enabled) VALUES (?, false)", recipient);
+
+        // when
+        worker.poll();
+
+        // then
+        if (retry) {
+            verify(sender).send(any(), any(), any(), any());
+            assertThat(attempts()).isEqualTo(1);
+        } else {
+            verifyNoInteractions(sender);
+        }
+        assertThat(status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void 발송중_OFF_전환이어도_이미_수락된_결과는_보존한다() {
+        // given
+        when(sender.send(any(), any(), any(), any())).thenAnswer(call -> {
+            settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, false, false));
+            return "accepted";
+        });
+
+        // when
+        worker.poll();
+
+        // then
+        assertThat(status()).isEqualTo("CANCELLED");
+        assertThat(states()).containsExactly("ACCEPTED");
     }
 
     @Test

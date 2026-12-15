@@ -2,6 +2,7 @@ package com.example.plimap.domain.notification.service.command;
 
 import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
 import com.example.plimap.domain.notification.repository.NotificationPushOutboxRepository;
+import com.example.plimap.domain.notification.repository.NotificationSettingsRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,14 +21,17 @@ public class NotificationPushOutboxService {
     private final NotificationPushOutboxRepository repository;
     private final Clock clock;
     private final boolean enabled;
+    private final NotificationSettingsRepository settings;
 
     public NotificationPushOutboxService(
             NotificationPushOutboxRepository repository,
             Clock clock,
+            NotificationSettingsRepository settings,
             @Value("${plimap.fcm.enabled:false}") boolean fcmEnabled,
             @Value("${plimap.fcm.outbox-enabled:false}") boolean outboxEnabled) {
         this.repository = repository;
         this.clock = clock;
+        this.settings = settings;
         this.enabled = fcmEnabled && outboxEnabled;
     }
 
@@ -38,7 +42,17 @@ public class NotificationPushOutboxService {
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean enqueue(String key, UUID eventId, NotificationChannelPolicy policy,
                            Long recipientId, Long actorId, Long pinId) {
+        return enqueue(key, eventId, policy, recipientId, actorId, pinId, clock.instant());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean enqueue(String key, UUID eventId, NotificationChannelPolicy policy,
+                           Long recipientId, Long actorId, Long pinId, Instant occurredAt) {
         if (!isCandidateEnabled(policy)) {
+            return false;
+        }
+
+        if (!settings.allows(recipientId, policy, occurredAt)) {
             return false;
         }
 

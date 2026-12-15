@@ -6,6 +6,14 @@ import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.notification.dto.Pagination;
 import com.example.plimap.domain.notification.entity.Notification;
+import com.example.plimap.domain.notification.enums.NotificationCategory;
+import com.example.plimap.domain.notification.service.command.NotificationReadCommandService;
+import com.example.plimap.domain.notification.service.command.NotificationRetentionService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
 import com.example.plimap.domain.notification.exception.NotificationException;
@@ -33,6 +41,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +52,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @Import(PostgisContainerConfiguration.class)
 @Transactional
 class NotificationQueryRepositoryImplTest {
+
+    @MockitoBean private Clock clock;
+    @Autowired private NotificationReadCommandService readService;
+    @Autowired private NotificationRetentionService retention;
+    private Instant now;
 
     @Autowired
     private NotificationQueryRepository notificationQueryRepository;
@@ -82,6 +96,8 @@ class NotificationQueryRepositoryImplTest {
 
     @BeforeEach
     void setup() {
+        now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now);
         recipient = memberRepository.save(createMember("받는이", "받는이닉네임"));
         actor = memberRepository.save(createMember("보낸이", "보낸이닉네임"));
 
@@ -117,6 +133,8 @@ class NotificationQueryRepositoryImplTest {
 
         entityManager.flush();
         entityManager.clear();
+        now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now);
     }
 
     @Test
@@ -235,7 +253,7 @@ class NotificationQueryRepositoryImplTest {
     void 생성_시각이_같으면_id_내림차순으로_보조_정렬하고_페이지_간_누락이나_중복이_없다() {
         // given
         Member tieRecipient = memberRepository.save(createMember("동시받는이", "동시받는이닉네임"));
-        String sameCreatedAt = "2026-07-01T00:00:00Z";
+        String sameCreatedAt = now.minusSeconds(60).toString();
         Long tieId1 = insertFollowNotification(tieRecipient.getId(), actor.getId(), sameCreatedAt);
         Long tieId2 = insertFollowNotification(tieRecipient.getId(), actor.getId(), sameCreatedAt);
         Long tieId3 = insertFollowNotification(tieRecipient.getId(), actor.getId(), sameCreatedAt);
@@ -288,6 +306,221 @@ class NotificationQueryRepositoryImplTest {
         // then
         assertThat(page.data()).extracting(row -> row.notification().getId())
                 .containsExactly(followNotification.getId());
+    }
+
+    @Test
+    void 주요_필터는_좋아요와_팔로우만_반환하고_핀생성은_전체에서만_유지한다() {
+        // when
+        var main = notificationQueryRepository.findNotifications(recipient.getId(), null, 10, NotificationCategory.MAJOR);
+        var news = notificationQueryRepository.findNotifications(recipient.getId(), null, 10, NotificationCategory.SERVICE);
+
+        // then
+        assertThat(main.data()).extracting(row -> row.notification().getType())
+                .containsExactly(NotificationType.PIN_LIKED, NotificationType.FOLLOW);
+        assertThat(news.data()).isEmpty();
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data()).hasSize(3);
+    }
+
+    @Test
+    void 읽음_처리는_멱등이며_다른_알림은_미읽음으로_유지한다() {
+        // when
+        readService.markRead(recipient.getId(), followNotification.getId());
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(10));
+        readService.markRead(recipient.getId(), followNotification.getId());
+        entityManager.clear();
+
+        // then
+        assertThat(notificationRepository.findById(followNotification.getId()).orElseThrow().getReadAt()).isEqualTo(now);
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(2);
+    }
+
+    @Test
+    void 타인의_알림과_없는_알림은_읽을_수_없다() {
+        // when / then
+        assertThat(catchThrowable(() -> readService.markRead(actor.getId(), followNotification.getId())))
+                .isInstanceOf(NotificationException.class);
+        assertThat(catchThrowable(() -> readService.markRead(recipient.getId(), Long.MAX_VALUE)))
+                .isInstanceOf(NotificationException.class);
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(3);
+    }
+
+    @Test
+    void 회수된_알림은_목록과_집계_읽음처리에서_제외한다() {
+        // given
+        jdbcTemplate.update("UPDATE notification SET withdrawn_at = now(), withdrawal_reason = 'UNFOLLOW' WHERE id = ?", followNotification.getId());
+
+        // when / then
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data()).hasSize(2);
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(2);
+        assertThat(catchThrowable(() -> readService.markRead(recipient.getId(), followNotification.getId())))
+                .isInstanceOf(NotificationException.class);
+        readService.markAllRead(recipient.getId());
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT read_at IS NULL FROM notification WHERE id = ?", Boolean.class, followNotification.getId())).isTrue();
+    }
+
+    @Test
+    void 차단과_신고숨김은_목록_미읽음_전체읽음에_같이_적용한다() {
+        // given
+        jdbcTemplate.update("UPDATE pin SET report_count = 10 WHERE id = ?", pinLikedNotification.getPin().getId());
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(1);
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data()).hasSize(1);
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')", actor.getId(), recipient.getId());
+
+        // when
+        readService.markAllRead(recipient.getId());
+
+        // then
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isZero();
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data()).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE recipient_id = ? AND read_at IS NULL", Integer.class, recipient.getId())).isEqualTo(3);
+    }
+
+    @Test
+    void 전체읽음은_본인의_보이는_알림만_멱등으로_처리한다() {
+        // given
+        Notification other = notificationRepository.saveAndFlush(Notification.create(actor, recipient, null, NotificationType.FOLLOW));
+
+        // when
+        readService.markAllRead(recipient.getId());
+        readService.markAllRead(recipient.getId());
+
+        // then
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isZero();
+        entityManager.clear();
+        assertThat(notificationRepository.findById(other.getId()).orElseThrow().isRead()).isFalse();
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data())
+                .allSatisfy(row -> assertThat(row.notification().isRead()).isTrue());
+    }
+
+    @Test
+    void 좋아요_묶음은_행위자_수와_무관하게_한건으로_센다() {
+        // given
+        jdbcTemplate.update("UPDATE notification SET actor_count = 5 WHERE id = ?", pinLikedNotification.getId());
+
+        // then
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(3);
+    }
+
+    @Test
+    void 생성후_30일_경계는_목록_집계_읽음_정리에_동일하게_적용한다() {
+        // given
+        Instant cutoff = now.minus(Duration.ofDays(30));
+        Long expired = insertFollowNotification(recipient.getId(), actor.getId(), cutoff.toString());
+        Long valid = insertFollowNotification(recipient.getId(), actor.getId(), cutoff.plusNanos(1000).toString());
+
+        // when / then
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(4);
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data())
+                .extracting(row -> row.notification().getId()).contains(valid).doesNotContain(expired);
+        assertThat(catchThrowable(() -> readService.markRead(recipient.getId(), expired))).isInstanceOf(NotificationException.class);
+        readService.markAllRead(recipient.getId());
+        assertThat(jdbcTemplate.queryForObject("SELECT read_at IS NULL FROM notification WHERE id = ?", Boolean.class, expired)).isTrue();
+        assertThat(retention.deleteExpiredBatch()).isEqualTo(1);
+        entityManager.clear();
+        assertThat(notificationRepository.existsById(expired)).isFalse();
+        assertThat(notificationRepository.existsById(valid)).isTrue();
+    }
+
+    @Test
+    void 만료정리는_100건으로_제한하고_다음_실행에서_이어간다() {
+        // given
+        jdbcTemplate.update("""
+                INSERT INTO notification (recipient_id, actor_id, type, created_at, updated_at)
+                SELECT ?, ?, 'FOLLOW', ?::timestamptz, ?::timestamptz FROM generate_series(1, 101)
+                """, recipient.getId(), actor.getId(), now.minus(Duration.ofDays(31)).toString(), now.toString());
+
+        // when / then
+        assertThat(retention.deleteExpiredBatch()).isEqualTo(100);
+        assertThat(retention.deleteExpiredBatch()).isEqualTo(1);
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(3);
+    }
+
+    @Test
+    void 알림_삭제는_푸시상태와_재팔로우_억제이력을_보존한다() {
+        // given
+        Long expired = insertFollowNotification(recipient.getId(), actor.getId(), now.minus(Duration.ofDays(31)).toString());
+        Long outbox = jdbcTemplate.queryForObject("""
+                INSERT INTO notification_push_outbox (recipient_id, actor_id, notification_id, type,
+                    event_id, deduplication_key, available_at, expires_at, status, created_at, updated_at)
+                VALUES (?, ?, ?, 'FOLLOW', ?, ?, now(), now() + interval '1 day', 'PENDING', now(), now()) RETURNING id
+                """, Long.class, recipient.getId(), actor.getId(), expired, UUID.randomUUID(), UUID.randomUUID().toString());
+        jdbcTemplate.update("""
+                INSERT INTO notification_push_delivery (outbox_id, session_id, registration_version, status, attempts, next_attempt_at)
+                VALUES (?, ?, ?, 'SENDING', 1, now())
+                """, outbox, UUID.randomUUID(), UUID.randomUUID());
+        jdbcTemplate.update("INSERT INTO notification_follow_history (recipient_id, actor_id, notification_id, unfollowed_at) VALUES (?, ?, ?, now())",
+                recipient.getId(), actor.getId(), expired);
+        jdbcTemplate.update("INSERT INTO notification_like_contribution (notification_id, actor_id, occurred_at) VALUES (?, ?, now())", expired, actor.getId());
+
+        // when
+        retention.deleteExpiredBatch();
+
+        // then
+        assertThat(jdbcTemplate.queryForObject("SELECT notification_id IS NULL AND status = 'PENDING' FROM notification_push_outbox WHERE id = ?", Boolean.class, outbox)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM notification_push_delivery WHERE outbox_id = ?", String.class, outbox)).isEqualTo("SENDING");
+        assertThat(jdbcTemplate.queryForObject("SELECT notification_id IS NULL AND unfollowed_at IS NOT NULL FROM notification_follow_history WHERE recipient_id = ? AND actor_id = ?", Boolean.class, recipient.getId(), actor.getId())).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification_like_contribution WHERE notification_id = ?", Integer.class, expired)).isZero();
+    }
+
+    @Test
+    void 미읽음수는_99를_넘어도_실제_개수를_반환한다() {
+        // given
+        jdbcTemplate.update("""
+                INSERT INTO notification (recipient_id, actor_id, type)
+                SELECT ?, ?, 'FOLLOW' FROM generate_series(1, 100)
+                """, recipient.getId(), actor.getId());
+
+        // when / then
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(103);
+    }
+
+    @Test
+    void 주요_필터에서도_커서_페이지가_누락없이_이어진다() {
+        // when
+        var first = notificationQueryRepository.findNotifications(recipient.getId(), null, 1, NotificationCategory.MAJOR);
+        var second = notificationQueryRepository.findNotifications(recipient.getId(), first.nextCursor(), 1, NotificationCategory.MAJOR);
+
+        // then
+        assertThat(first.data()).extracting(row -> row.notification().getId()).containsExactly(pinLikedNotification.getId());
+        assertThat(second.data()).extracting(row -> row.notification().getId()).containsExactly(followNotification.getId());
+        assertThat(second.hasNext()).isFalse();
+    }
+
+    @Test
+    void 읽음처리는_Outbox와_Delivery의_상태를_변경하지_않는다() {
+        // given
+        Long outbox = jdbcTemplate.queryForObject("""
+                INSERT INTO notification_push_outbox (recipient_id, actor_id, notification_id, type,
+                    event_id, deduplication_key, available_at, expires_at, status, created_at, updated_at)
+                VALUES (?, ?, ?, 'FOLLOW', ?, ?, now(), now() + interval '1 day', 'PENDING', now(), now()) RETURNING id
+                """, Long.class, recipient.getId(), actor.getId(), followNotification.getId(), UUID.randomUUID(), UUID.randomUUID().toString());
+        jdbcTemplate.update("""
+                INSERT INTO notification_push_delivery (outbox_id, session_id, registration_version, status, attempts, next_attempt_at)
+                VALUES (?, ?, ?, 'RETRY', 1, now())
+                """, outbox, UUID.randomUUID(), UUID.randomUUID());
+
+        // when
+        readService.markRead(recipient.getId(), followNotification.getId());
+        readService.markAllRead(recipient.getId());
+
+        // then
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM notification_push_outbox WHERE id = ?", String.class, outbox)).isEqualTo("PENDING");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM notification_push_delivery WHERE outbox_id = ?", String.class, outbox)).isEqualTo("RETRY");
+    }
+
+    @Test
+    void 전체읽음은_readThrough_이후에_생성된_알림을_읽지_않는다() {
+        // given
+        Long later = insertFollowNotification(recipient.getId(), actor.getId(), now.plusSeconds(1).toString());
+
+        // when
+        Instant readThrough = readService.markAllRead(recipient.getId());
+
+        // then
+        assertThat(readThrough).isEqualTo(now);
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT read_at IS NULL FROM notification WHERE id = ?", Boolean.class, later)).isTrue();
     }
 
     private Member createMember(String name, String nickname) {

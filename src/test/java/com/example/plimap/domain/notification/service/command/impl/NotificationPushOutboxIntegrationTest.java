@@ -32,6 +32,19 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest;
+import com.example.plimap.domain.notification.dto.response.NotificationResponse;
+import com.example.plimap.domain.notification.service.command.NotificationSettingsCommandService;
+import com.example.plimap.domain.notification.service.query.NotificationSettingsQueryService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
+import com.example.plimap.domain.notification.repository.NotificationSettingsRepository;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -65,10 +78,295 @@ class NotificationPushOutboxIntegrationTest {
     @Autowired private PinCommandService pinCommands;
     @Autowired private NotificationQueryService queries;
     @Autowired private NotificationPushOutboxService outbox;
+    @Autowired private NotificationSettingsCommandService settings;
+    @Autowired private NotificationSettingsQueryService settingsQuery;
+    @Autowired private NotificationSettingsRepository settingsRepository;
+    @MockitoBean private Clock clock;
     @MockitoBean private FirebaseApp firebaseApp;
     @MockitoBean private FirebaseMessaging firebaseMessaging;
     @MockitoBean private com.example.plimap.global.external.fcm.FcmHttpClient fcmHttpClient;
     @MockitoBean private NotificationEmitterRegistry sse;
+
+    @BeforeEach
+    void currentClock() {
+        org.mockito.Mockito.when(clock.instant()).thenAnswer(call -> Instant.now());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 1})
+    void 재팔로우는_30일_미만만_복구하고_경계부터_신규_알림으로_대체한다(long elapsedMicros) {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        memberCommands.follow(actor, recipient);
+        Long original = queries.findNotifications(recipient, null, 10).data().getFirst().notificationId();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant created = now.minus(Duration.ofDays(30)).minusNanos(elapsedMicros * 1000);
+        jdbc.update("UPDATE notification SET created_at = ?::timestamptz WHERE id = ?", created.toString(), original);
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now);
+        memberCommands.unfollow(actor, recipient);
+        org.mockito.Mockito.clearInvocations(sse);
+
+        // when
+        memberCommands.follow(actor, recipient);
+
+        // then
+        var visible = queries.findNotifications(recipient, null, 10).data();
+        assertThat(visible).hasSize(1);
+        if (elapsedMicros < 0) {
+            assertThat(visible.getFirst().notificationId()).isEqualTo(original);
+        } else {
+            assertThat(visible.getFirst().notificationId()).isNotEqualTo(original);
+        }
+        assertThat(queries.countUnread(recipient)).isEqualTo(1);
+        assertThat(outboxCount(recipient, "PENDING")).isZero();
+        var emitted = org.mockito.ArgumentCaptor.forClass(NotificationResponse.Item.class);
+        verify(sse).sendToMember(eq(recipient), eq("notification"), emitted.capture());
+        assertThat(emitted.getValue().notificationId()).isEqualTo(visible.getFirst().notificationId());
+        assertThat(jdbc.queryForObject("SELECT created_at FROM notification WHERE id = ?", java.time.OffsetDateTime.class, original).toInstant()).isEqualTo(created);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 만료알림의_물리삭제_여부와_무관하게_새_인앱을_만들고_푸시를_억제한다(boolean physicallyDeleted) {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        memberCommands.follow(actor, recipient);
+        Long original = queries.findNotifications(recipient, null, 10).data().getFirst().notificationId();
+        jdbc.update("UPDATE notification SET created_at = clock_timestamp() - interval '31 days', read_at = clock_timestamp() WHERE id = ?", original);
+        memberCommands.unfollow(actor, recipient);
+        if (physicallyDeleted) {
+            jdbc.update("DELETE FROM notification WHERE id = ?", original);
+        }
+
+        // when
+        memberCommands.follow(actor, recipient);
+
+        // then
+        var visible = queries.findNotifications(recipient, null, 10).data();
+        assertThat(visible).hasSize(1);
+        assertThat(visible.getFirst().notificationId()).isNotEqualTo(original);
+        assertThat(visible.getFirst().read()).isFalse();
+        assertThat(outboxCount(recipient, "PENDING")).isZero();
+    }
+
+    @Test
+    void 기존_및_신규_회원의_설정_기본값은_ON이며_부분변경은_다른_설정을_유지한다() {
+        // given
+        Long existing = createMember();
+        jdbc.update("INSERT INTO notification_settings (member_id) VALUES (?)", existing);
+        Long fresh = createMember();
+
+        // when / then
+        for (Long member : java.util.List.of(existing, fresh)) {
+            assertThat(settingsQuery.getSettings(member).likeAndSaveEnabled()).isTrue();
+            assertThat(settingsQuery.getSettings(member).followEnabled()).isTrue();
+            settings.updateSettings(member, new NotificationSettingsRequest(false, null, false));
+            assertThat(settingsQuery.getSettings(member).likeAndSaveEnabled()).isFalse();
+            assertThat(settingsQuery.getSettings(member).followEnabled()).isTrue();
+        }
+    }
+
+    @Test
+    void 좋아요_OFF는_인앱과_SSE를_유지하고_팔로우_푸시는_허용한다() {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        Long pin = createPin(recipient);
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false));
+
+        // when
+        projectLikeAt(pin, recipient, actor, Instant.now().toString());
+        memberCommands.follow(actor, recipient);
+
+        // then
+        assertThat(notificationCount(recipient)).isEqualTo(2);
+        assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT type FROM notification_push_outbox WHERE recipient_id = ? AND status = 'PENDING'", String.class, recipient)).containsExactly("FOLLOW");
+        verify(sse, times(2)).sendToMember(eq(recipient), eq("notification"), any());
+    }
+
+    @Test
+    void 팔로우_OFF는_좋아요_및_필수_후보를_제한하지_않는다() {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        Long pin = createPin(recipient);
+        settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false));
+
+        // when
+        memberCommands.follow(actor, recipient);
+        projectLikeAt(pin, recipient, actor, Instant.now().toString());
+        transactions.executeWithoutResult(tx -> outbox.enqueue(UUID.randomUUID().toString(), UUID.randomUUID(),
+                NotificationChannelPolicy.SUSPENSION, recipient, null, null));
+
+        // then
+        assertThat(jdbc.queryForList("SELECT type FROM notification_push_outbox WHERE recipient_id = ? AND status = 'PENDING'", String.class, recipient))
+                .containsExactlyInAnyOrder("PIN_LIKED", "SUSPENSION");
+        assertThat(notificationCount(recipient)).isEqualTo(2);
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, false, false));
+        transactions.executeWithoutResult(tx -> outbox.enqueue(UUID.randomUUID().toString(), UUID.randomUUID(),
+                NotificationChannelPolicy.SUSPENSION, recipient, null, null));
+        assertThat(jdbc.queryForList("SELECT type FROM notification_push_outbox WHERE recipient_id = ? AND status = 'PENDING'", String.class, recipient))
+                .containsExactly("SUSPENSION", "SUSPENSION");
+    }
+
+    @Test
+    void OFF기간_이벤트의_지연처리는_ON_이후에도_푸시후보를_생성하지_않는다() {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        Long pin = createPin(recipient);
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false));
+        Instant occurred = Instant.now();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(true, null, false));
+
+        // when
+        projectLikeAt(pin, recipient, actor, occurred.toString());
+        settings.updateSettings(recipient, new NotificationSettingsRequest(true, null, false));
+
+        // then
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        assertThat(outboxCount(recipient, "PENDING")).isZero();
+        projectLikeAt(pin, recipient, createMember(), Instant.now().toString());
+        assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-3600,PIN_LIKED", "3600,PIN_LIKED", "-3600,FOLLOW", "3600,FOLLOW"})
+    void 앱시계_오차와_무관하게_DB시각으로_지연이벤트를_차단하고_정상이벤트를_허용한다(
+            long appOffsetSeconds, NotificationChannelPolicy type) {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        Long pin = createPin(recipient);
+        org.mockito.Mockito.when(clock.instant()).thenAnswer(call -> Instant.now().plusSeconds(appOffsetSeconds));
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, false, false));
+        UUID delayedEvent = UUID.randomUUID();
+        if (type == NotificationChannelPolicy.PIN_LIKED) {
+            jdbc.update("INSERT INTO pin_like (pin_id, member_id, notification_event_id, created_at) VALUES (?, ?, ?, clock_timestamp())",
+                    pin, actor, delayedEvent);
+        } else {
+            insertFollow(recipient, actor, delayedEvent);
+        }
+        Instant beforeOn = databaseTime();
+
+        // when
+        settings.updateSettings(recipient, new NotificationSettingsRequest(true, true, false));
+        Instant afterOn = databaseTime();
+        var enabled = settingsRepository.find(recipient);
+        if (type == NotificationChannelPolicy.PIN_LIKED) {
+            notifications.createPinLikedNotification(recipient, actor, pin, delayedEvent);
+        } else {
+            notifications.createFollowNotification(recipient, actor, delayedEvent);
+        }
+
+        // then
+        assertThat(enabled.likeAndSaveEnabledSince()).isBetween(beforeOn, afterOn);
+        assertThat(enabled.followEnabledSince()).isEqualTo(enabled.likeAndSaveEnabledSince());
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        assertThat(candidateCount(delayedEvent)).isZero();
+        Long freshActor = createMember();
+        if (type == NotificationChannelPolicy.PIN_LIKED) {
+            like(pin, freshActor);
+        } else {
+            memberCommands.follow(freshActor, recipient);
+        }
+        assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
+        settings.updateSettings(recipient, new NotificationSettingsRequest(true, true, false));
+        assertThat(settingsRepository.find(recipient).likeAndSaveEnabledSince()).isEqualTo(enabled.likeAndSaveEnabledSince());
+        assertThat(settingsRepository.find(recipient).followEnabledSince()).isEqualTo(enabled.followEnabledSince());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 1})
+    void DB_재활성화_직전은_차단하고_동일시각과_이후는_허용한다(long deltaMicros) {
+        // given
+        Long recipient = createMember();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, false, false));
+        settings.updateSettings(recipient, new NotificationSettingsRequest(true, true, false));
+        Instant since = settingsRepository.find(recipient).likeAndSaveEnabledSince();
+
+        // when / then
+        for (var type : java.util.List.of(NotificationChannelPolicy.PIN_LIKED, NotificationChannelPolicy.FOLLOW)) {
+            assertThat(settingsRepository.allows(recipient, type, since.plusNanos(deltaMicros * 1000)))
+                    .isEqualTo(deltaMicros >= 0);
+        }
+    }
+
+    @Test
+    void 회원잠금_대기후_트랜잭션_시작시각이_아닌_DB현재시각을_사용한다() throws Exception {
+        // given
+        Long recipient = createMember();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, false, false));
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch transactionStarted = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var blocker = executor.submit(() -> transactions.executeWithoutResult(tx -> {
+                jdbc.queryForObject("SELECT id FROM member WHERE id = ? FOR NO KEY UPDATE", Long.class, recipient);
+                held.countDown();
+                await(release);
+            }));
+            try {
+                await(held);
+                var enable = executor.submit(() -> transactions.execute(tx -> {
+                    jdbc.queryForObject("SELECT CURRENT_TIMESTAMP", java.time.OffsetDateTime.class);
+                    transactionStarted.countDown();
+                    return settings.updateSettings(recipient, new NotificationSettingsRequest(true, true, false));
+                }));
+                await(transactionStarted);
+                Instant beforeRelease = databaseTime();
+
+                // when
+                release.countDown();
+                blocker.get(10, TimeUnit.SECONDS);
+                enable.get(10, TimeUnit.SECONDS);
+
+                // then
+                assertThat(settingsRepository.find(recipient).likeAndSaveEnabledSince()).isAfterOrEqualTo(beforeRelease);
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    private Instant databaseTime() {
+        return jdbc.queryForObject("SELECT clock_timestamp()", java.time.OffsetDateTime.class).toInstant();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void 설정_OFF와_좋아요가_경합해도_대기후보를_남기지_않는다(boolean offFirst) throws Exception {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        Long pin = createPin(recipient);
+        Runnable disable = () -> settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false));
+        Runnable like = () -> like(pin, actor);
+
+        // when
+        raceAfterMutation(offFirst ? disable : like, offFirst ? like : disable);
+
+        // then
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        assertThat(outboxCount(recipient, "PENDING")).isZero();
+    }
+
+    @Test
+    void 두_설정의_동시_부분변경은_서로의_값을_유실하지_않는다() throws Exception {
+        // given
+        Long recipient = createMember();
+
+        // when
+        race(() -> settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false)),
+                () -> settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false)));
+
+        // then
+        assertThat(settingsQuery.getSettings(recipient).likeAndSaveEnabled()).isFalse();
+        assertThat(settingsQuery.getSettings(recipient).followEnabled()).isFalse();
+    }
 
     @Test
     void 좋아요와_팔로우_커밋은_인앱_알림과_후보를_함께_저장한다() {

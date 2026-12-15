@@ -44,7 +44,7 @@ class NotificationCommandServiceImplTest {
     private final NotificationLifecycleRepository lifecycle = mock(NotificationLifecycleRepository.class);
     private final NotificationCommandServiceImpl notificationCommandService = new NotificationCommandServiceImpl(
             notificationRepository, memberQueryService, pinQueryService, notificationEmitterRegistry, profileImageStorage,
-            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class));
+            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class), java.time.Clock.systemUTC());
 
     @Test
     void 팔로우_알림을_생성하고_실시간으로_푸시한다() {
@@ -56,7 +56,7 @@ class NotificationCommandServiceImplTest {
         when(memberQueryService.getMemberById(2L)).thenReturn(actor);
         when(recipient.getStatus()).thenReturn(MemberStatus.ACTIVE);
         when(actor.getStatus()).thenReturn(MemberStatus.ACTIVE);
-        when(notificationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(notificationRepository.save(any())).thenAnswer(invocation -> persisted(invocation.getArgument(0)));
 
         // when
         UUID eventId = UUID.randomUUID();
@@ -105,7 +105,11 @@ class NotificationCommandServiceImplTest {
         when(memberQueryService.getActiveMember(1L)).thenReturn(author);
         when(lifecycle.lockVisiblePin(100L)).thenReturn(true);
         when(memberQueryService.findAllFollowers(1L)).thenReturn(List.of(follower1, follower2));
-        when(notificationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(notificationRepository.saveAll(any())).thenAnswer(invocation -> {
+            List<Notification> values = invocation.getArgument(0);
+            values.forEach(this::persisted);
+            return values;
+        });
 
         // when
         notificationCommandService.createPinCreatedNotifications(100L, 1L);
@@ -154,7 +158,7 @@ class NotificationCommandServiceImplTest {
         when(memberQueryService.getMemberById(2L)).thenReturn(actor);
         when(recipient.getStatus()).thenReturn(MemberStatus.ACTIVE);
         when(actor.getStatus()).thenReturn(MemberStatus.ACTIVE);
-        when(notificationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(notificationRepository.save(any())).thenAnswer(invocation -> persisted(invocation.getArgument(0)));
 
         UUID eventId = UUID.randomUUID();
         Instant likedAt = Instant.parse("2026-12-12T15:00:00Z");
@@ -162,7 +166,7 @@ class NotificationCommandServiceImplTest {
         when(lifecycle.consumeLike(100L, 2L, eventId)).thenReturn(Optional.of(likedAt));
         when(lifecycle.addLike(eq(1L), eq(2L), eq(100L), any(), eq(likedAt))).thenReturn(1000L);
         when(notificationRepository.findById(1000L)).thenReturn(Optional.of(
-                Notification.create(recipient, actor, pin, NotificationType.PIN_LIKED)));
+                persisted(Notification.create(recipient, actor, pin, NotificationType.PIN_LIKED))));
 
         // when
         notificationCommandService.createPinLikedNotification(1L, 2L, 100L, eventId);
@@ -206,5 +210,10 @@ class NotificationCommandServiceImplTest {
 
         // then
         verify(notificationRepository).deleteByMemberId(1L);
+    }
+
+    private Notification persisted(Notification notification) {
+        org.springframework.test.util.ReflectionTestUtils.setField(notification, "createdAt", Instant.now());
+        return notification;
     }
 }

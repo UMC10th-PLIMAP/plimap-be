@@ -14,10 +14,12 @@ import com.example.plimap.domain.notification.repository.NotificationLifecycleRe
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
+import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Duration;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
@@ -51,6 +53,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     private final NotificationPushOutboxService pushOutbox;
     private final NotificationLifecycleRepository lifecycle;
     private final MemberInteractionLock memberInteractionLock;
+    private final Clock clock;
 
     @Override
     public void createFollowNotification(Long recipientId, Long actorId, UUID eventId) {
@@ -69,22 +72,23 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
             return;
         }
 
+        Instant cutoff = NotificationRetentionPolicy.cutoff(clock.instant());
         var recentUnfollow = lifecycle.findFollowHistory(recipientId, actorId)
                 .filter(history -> withinRefollowWindow(history.unfollowedAt(), followedAt.get()));
         if (recentUnfollow.isPresent() && recentUnfollow.get().notificationId() != null) {
             Long notificationId = recentUnfollow.get().notificationId();
-            if (lifecycle.restoreFollow(notificationId)) {
+            if (lifecycle.restoreFollow(notificationId, cutoff)) {
                 notificationRepository.findById(notificationId).ifPresent(this::pushAfterCommit);
                 return;
             }
             if (notificationRepository.findById(notificationId)
-                    .filter(notification -> notification.getWithdrawnAt() == null).isPresent()) {
+                    .filter(notification -> notification.getWithdrawnAt() == null && notification.getCreatedAt().isAfter(cutoff)).isPresent()) {
                 return;
             }
         }
         Notification saved = notificationRepository.save(Notification.create(recipient, actor, null, NotificationType.FOLLOW));
         if (recentUnfollow.isEmpty()) {
-            enqueue(saved, actorId, eventId);
+            enqueue(saved, actorId, eventId, followedAt.get());
         }
         pushAfterCommit(saved);
     }
@@ -140,7 +144,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         Notification group = notificationRepository.findById(groupId).orElseThrow();
         initializePlaceAndTrack(group.getPin());
         Hibernate.initialize(group.getActor());
-        enqueue(group, actorId, eventId);
+        enqueue(group, actorId, eventId, occurredAt);
         pushAfterCommit(group);
     }
 
@@ -154,7 +158,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
                 && (recipient.getStatus() == MemberStatus.ACTIVE || recipient.getStatus() == MemberStatus.SUSPENDED);
     }
 
-    private void enqueue(Notification notification, Long actorId, UUID eventId) {
+    private void enqueue(Notification notification, Long actorId, UUID eventId, Instant occurredAt) {
         var policy = NotificationChannelPolicy.forInAppType(notification.getType());
         if (notification.getRecipient().getStatus() != MemberStatus.ACTIVE || !pushOutbox.isCandidateEnabled(policy)) {
             return;
@@ -162,7 +166,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         Long recipientId = notification.getRecipient().getId();
         String key = policy.name() + ":" + eventId + ":" + recipientId;
         Long pinId = notification.getPin() == null ? null : notification.getPin().getId();
-        if (pushOutbox.enqueue(key, eventId, policy, recipientId, actorId, pinId)) {
+        if (pushOutbox.enqueue(key, eventId, policy, recipientId, actorId, pinId, occurredAt)) {
             pushOutbox.attachNotification(key, notification.getId());
         }
     }
@@ -189,18 +193,22 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         Long recipientId = notification.getRecipient().getId();
 
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            notificationEmitterRegistry.sendToMember(
-                    recipientId, "notification", toItem(notification));
+            sendIfNotExpired(recipientId, notification);
             return;
         }
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                notificationEmitterRegistry.sendToMember(
-                        recipientId, "notification", toItem(notification));
+                sendIfNotExpired(recipientId, notification);
             }
         });
+    }
+
+    private void sendIfNotExpired(Long recipientId, Notification notification) {
+        if (notification.getCreatedAt().isAfter(NotificationRetentionPolicy.cutoff(clock.instant()))) {
+            notificationEmitterRegistry.sendToMember(recipientId, "notification", toItem(notification));
+        }
     }
 
     // pushAfterCommit()의 afterCommit() 콜백은 원 트랜잭션 커밋 후(세션 종료 후) 실행되므로,
