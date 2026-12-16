@@ -175,7 +175,7 @@ public interface NotificationControllerDocs {
             요청 본문은 없습니다.
             """)
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", content = @Content(examples = @ExampleObject(value = """
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
                     {"isSuccess":true,"code":"NOTIFICATION_READ_SUCCESS","message":"알림을 읽음 처리했습니다.","result":null}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "알림 ID 검증 또는 형식 오류",
@@ -210,7 +210,7 @@ public interface NotificationControllerDocs {
             읽음 처리 이후 새로운 알림이 생성될 수 있으므로 배지의 값을 0으로 고정하지 않아야 합니다.
             """)
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", content = @Content(examples = @ExampleObject(value = """
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
                     {"isSuccess":true,"code":"NOTIFICATION_ALL_READ_SUCCESS","message":"모든 알림을 읽음 처리했습니다.","result":{"readThrough":"2026-12-14T03:30:00Z"}}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증이 필요합니다.",
@@ -234,7 +234,7 @@ public interface NotificationControllerDocs {
             99+ 표시 및 앱 아이콘 배지 동기화는 FE에서 처리합니다.
             """)
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", content = @Content(examples = @ExampleObject(value = """
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
                     {"isSuccess":true,"code":"NOTIFICATION_UNREAD_COUNT_RETRIEVED_SUCCESS","message":"미읽음 알림 수를 조회했습니다.","result":{"unreadCount":12}}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증이 필요합니다.",
@@ -261,7 +261,7 @@ public interface NotificationControllerDocs {
             필수 푸시 알림은 수신 설정의 적용 대상에서 제외합니다.
             """)
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", content = @Content(examples = @ExampleObject(value = """
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
                     {"isSuccess":true,"code":"NOTIFICATION_SETTINGS_RETRIEVED_SUCCESS","message":"알림 설정을 조회했습니다.","result":{"likeAndSaveEnabled":true,"followEnabled":true}}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorApiResponse.class), examples = @ExampleObject(name = "COMMON_401_UNAUTHORIZED", value = CommonSwaggerErrorExamples.UNAUTHORIZED))),
@@ -285,7 +285,7 @@ public interface NotificationControllerDocs {
             정지 및 탈퇴 회원에게는 기존 접근 제한 정책을 적용합니다.
             """)
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", content = @Content(examples = @ExampleObject(value = """
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
                     {"isSuccess":true,"code":"NOTIFICATION_SETTINGS_UPDATED_SUCCESS","message":"알림 설정을 변경했습니다.","result":{"likeAndSaveEnabled":false,"followEnabled":true}}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorApiResponse.class), examples = {

@@ -20,6 +20,9 @@ import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -242,6 +245,72 @@ class NotificationOpenApiIntegrationTest {
         assertThat(request.path("properties").size()).isEqualTo(2);
         assertThat(request.path("properties").has("likeAndSaveEnabled")).isTrue();
         assertThat(request.path("properties").has("followEnabled")).isTrue();
+    }
+
+    @Test
+    void 개별읽음_성공은_Void_응답_스키마와_null_예시를_제공한다() throws Exception {
+        // given
+        JsonNode api = mapper.readTree(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+
+        // when
+        JsonNode content = api.path("paths").path("/api/v1/notifications/{notificationId}/read").path("patch")
+                .path("responses").path("200").path("content").path("*/*");
+        JsonNode root = resolve(api, content.path("schema"));
+
+        // then
+        assertThat(content.path("schema").path("$ref").asText()).endsWith("/ApiResponseVoid");
+        assertThat(root.path("properties").has("isSuccess")).isTrue();
+        assertThat(root.path("properties").has("code")).isTrue();
+        assertThat(root.path("properties").has("message")).isTrue();
+        JsonNode example = content.path("example");
+        if (example.isMissingNode()) {
+            example = content.path("examples").elements().next().path("value");
+        }
+        if (example.isTextual()) {
+            example = mapper.readTree(example.asText());
+        }
+        assertThat(example.path("result").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "/api/v1/notifications/read-all,patch,readThrough,string,date-time",
+            "/api/v1/notifications/unread-count,get,unreadCount,integer,int64"
+    })
+    void 읽음과_미읽음수_성공_응답의_실제_필드_스키마를_제공한다(
+            String path, String method, String field, String type, String format) throws Exception {
+        // given
+        JsonNode api = mapper.readTree(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+
+        // when
+        JsonNode root = resolve(api, api.path("paths").path(path).path(method)
+                .path("responses").path("200").path("content").path("*/*").path("schema"));
+        JsonNode result = resolve(api, root.path("properties").path("result"));
+
+        // then
+        assertThat(result.path("properties").has(field)).as("%s %s", method, path).isTrue();
+        assertThat(result.path("properties").path(field).path("type").asText()).isEqualTo(type);
+        assertThat(result.path("properties").path(field).path("format").asText()).isEqualTo(format);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"get", "patch"})
+    void 수신설정_조회와_변경_성공_스키마는_두_boolean_필드를_제공한다(String method) throws Exception {
+        // given
+        JsonNode api = mapper.readTree(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+
+        // when
+        JsonNode root = resolve(api, api.path("paths").path("/api/v1/notifications/settings").path(method)
+                .path("responses").path("200").path("content").path("*/*").path("schema"));
+        JsonNode result = resolve(api, root.path("properties").path("result"));
+
+        // then
+        assertThat(result.path("properties").size()).as("%s settings result", method).isEqualTo(2);
+        assertThat(result.path("properties").path("likeAndSaveEnabled").path("type").asText()).isEqualTo("boolean");
+        assertThat(result.path("properties").path("followEnabled").path("type").asText()).isEqualTo("boolean");
     }
 
     private record Fixture(String bearer, Long notificationId) {}
