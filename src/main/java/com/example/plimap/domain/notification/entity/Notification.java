@@ -3,7 +3,6 @@ package com.example.plimap.domain.notification.entity;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.pin.entity.Pin;
-import com.example.plimap.global.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -21,12 +20,24 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SourceType;
+import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
 @Table(name = "notification")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Notification extends BaseEntity {
+public class Notification {
+
+    // 전역 Auditing과 분리하여 native 좋아요 INSERT와 동일한 DB 시간원을 사용한다.
+    @CreationTimestamp(source = SourceType.DB)
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @UpdateTimestamp(source = SourceType.DB)
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

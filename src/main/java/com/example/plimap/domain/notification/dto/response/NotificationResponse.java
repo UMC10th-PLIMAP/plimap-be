@@ -6,6 +6,10 @@ import java.time.Instant;
 
 public class NotificationResponse {
 
+    public record ReadAll(@Schema(description = "전체 읽음 처리 기준 시각 (UTC ISO 8601)") Instant readThrough) {}
+
+    public record UnreadCount(@Schema(description = "가시 알림의 실제 미읽음 수. 99를 초과해도 실제 값 반환", example = "12") long unreadCount) {}
+
     @Schema(name = "NotificationItem")
     public record Item(
             Long notificationId,

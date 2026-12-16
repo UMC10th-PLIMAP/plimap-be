@@ -69,6 +69,9 @@ public class NotificationPushDeliveryRepository {
                     WHERE o.id = :id AND o.status = 'PENDING' AND o.expires_at > clock_timestamp()
                       AND receiver.status = 'ACTIVE' AND receiver.deleted_at IS NULL
                       AND actor.status = 'ACTIVE' AND actor.deleted_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM notification_settings settings WHERE settings.member_id = o.recipient_id
+                          AND ((o.type IN ('PIN_LIKED','PIN_SAVED') AND NOT settings.like_and_save_enabled)
+                              OR (o.type = 'FOLLOW' AND NOT settings.follow_enabled)))
                       AND NOT EXISTS (SELECT 1 FROM member_block b
                           WHERE (b.blocker_id, b.blocked_id) IN
                                 ((o.recipient_id, o.actor_id), (o.actor_id, o.recipient_id)))

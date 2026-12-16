@@ -126,11 +126,11 @@ public class NotificationLifecycleRepository {
                         rs.getObject("notification_id", Long.class))).optional();
     }
 
-    public boolean restoreFollow(Long notificationId) {
+    public boolean restoreFollow(Long notificationId, Instant cutoff) {
         return jdbc.sql("""
                 UPDATE notification SET withdrawn_at = NULL, withdrawal_reason = NULL, updated_at = clock_timestamp()
-                WHERE id = :id AND withdrawal_reason = 'UNFOLLOW'
-                """).param("id", notificationId).update() == 1;
+                WHERE id = :id AND withdrawal_reason = 'UNFOLLOW' AND created_at > :cutoff
+                """).param("id", notificationId).param("cutoff", cutoff.atOffset(ZoneOffset.UTC)).update() == 1;
     }
 
     public void block(Long firstId, Long secondId) {
