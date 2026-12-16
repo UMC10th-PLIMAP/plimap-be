@@ -81,6 +81,8 @@ class NotificationPushOutboxIntegrationTest {
     @Autowired private NotificationSettingsCommandService settings;
     @Autowired private NotificationSettingsQueryService settingsQuery;
     @Autowired private NotificationSettingsRepository settingsRepository;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.example.plimap.domain.notification.repository.NotificationTimeRepository timeRepository;
     @MockitoBean private Clock clock;
     @MockitoBean private FirebaseApp firebaseApp;
     @MockitoBean private FirebaseMessaging firebaseMessaging;
@@ -92,6 +94,31 @@ class NotificationPushOutboxIntegrationTest {
         org.mockito.Mockito.when(clock.instant()).thenAnswer(call -> Instant.now());
     }
 
+    @Autowired
+    private com.example.plimap.domain.notification.service.command.NotificationReadCommandService readService;
+
+    @ParameterizedTest
+    @ValueSource(longs = {-3600, 3600})
+    void 팔로우와_핀생성_알림은_커밋직후_앱시계와_무관하게_전체읽음된다(long offset) {
+        // given
+        Long author = createMember();
+        Long follower = createMember();
+        org.mockito.Mockito.when(clock.instant()).thenReturn(Instant.now().plusSeconds(offset));
+        memberCommands.follow(follower, author);
+        Long pin = createPin(author);
+        notifications.createPinCreatedNotifications(pin, author);
+        // when: 생성 트랜잭션들은 이미 커밋되어 있다.
+        Instant authorReadThrough = readService.markAllRead(author);
+        Instant followerReadThrough = readService.markAllRead(follower);
+        // then
+        assertThat(queries.countUnread(author)).isZero();
+        assertThat(queries.countUnread(follower)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE recipient_id = ? AND type = 'FOLLOW' AND read_at = ?::timestamptz AND created_at <= read_at",
+                Long.class, author, authorReadThrough.toString())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE recipient_id = ? AND type = 'PIN_CREATED' AND read_at = ?::timestamptz AND created_at <= read_at",
+                Long.class, follower, followerReadThrough.toString())).isEqualTo(1);
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {-1, 0, 1})
     void 재팔로우는_30일_미만만_복구하고_경계부터_신규_알림으로_대체한다(long elapsedMicros) {
@@ -100,7 +127,8 @@ class NotificationPushOutboxIntegrationTest {
         Long actor = createMember();
         memberCommands.follow(actor, recipient);
         Long original = queries.findNotifications(recipient, null, 10).data().getFirst().notificationId();
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant now = timeRepository.currentTime();
+        org.mockito.Mockito.doReturn(now).when(timeRepository).currentTime();
         Instant created = now.minus(Duration.ofDays(30)).minusNanos(elapsedMicros * 1000);
         jdbc.update("UPDATE notification SET created_at = ?::timestamptz WHERE id = ?", created.toString(), original);
         org.mockito.Mockito.when(clock.instant()).thenReturn(now);

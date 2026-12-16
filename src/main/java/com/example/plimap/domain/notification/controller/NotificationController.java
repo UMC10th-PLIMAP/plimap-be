@@ -72,7 +72,8 @@ public class NotificationController implements NotificationControllerDocs {
             @AuthenticationPrincipal AuthMember currentMember,
             @PathVariable @Min(value = 1, message = "알림 ID는 1 이상이어야 합니다.") Long notificationId) {
         notificationReadCommandService.markRead(currentMember.getMember().getId(), notificationId);
-        return ResponseEntity.ok(ApiResponse.success(NotificationSuccessCode.READ, null));
+        return ResponseEntity.status(NotificationSuccessCode.READ.getStatus())
+                .body(ApiResponse.success(NotificationSuccessCode.READ, null));
     }
 
     @Override
@@ -80,7 +81,8 @@ public class NotificationController implements NotificationControllerDocs {
     public ResponseEntity<ApiResponse<NotificationResponse.ReadAll>> markAllRead(
             @AuthenticationPrincipal AuthMember currentMember) {
         var readThrough = notificationReadCommandService.markAllRead(currentMember.getMember().getId());
-        return ResponseEntity.ok(ApiResponse.success(NotificationSuccessCode.ALL_READ, new NotificationResponse.ReadAll(readThrough)));
+        return ResponseEntity.status(NotificationSuccessCode.ALL_READ.getStatus())
+                .body(ApiResponse.success(NotificationSuccessCode.ALL_READ, new NotificationResponse.ReadAll(readThrough)));
     }
 
     @Override
@@ -88,22 +90,25 @@ public class NotificationController implements NotificationControllerDocs {
     public ResponseEntity<ApiResponse<NotificationResponse.UnreadCount>> getUnreadCount(
             @AuthenticationPrincipal AuthMember currentMember) {
         long count = notificationQueryService.countUnread(currentMember.getMember().getId());
-        return ResponseEntity.ok(ApiResponse.success(NotificationSuccessCode.UNREAD_COUNT_RETRIEVED, new NotificationResponse.UnreadCount(count)));
+        return ResponseEntity.status(NotificationSuccessCode.UNREAD_COUNT_RETRIEVED.getStatus())
+                .body(ApiResponse.success(NotificationSuccessCode.UNREAD_COUNT_RETRIEVED, new NotificationResponse.UnreadCount(count)));
     }
 
     @Override
     @GetMapping("/settings")
     public ResponseEntity<ApiResponse<NotificationSettingsResponse>> getSettings(@AuthenticationPrincipal AuthMember currentMember) {
-        return ResponseEntity.ok(ApiResponse.success(NotificationSuccessCode.SETTINGS_RETRIEVED,
-                notificationSettingsQueryService.getSettings(currentMember.getMember().getId())));
+        return ResponseEntity.status(NotificationSuccessCode.SETTINGS_RETRIEVED.getStatus())
+                .body(ApiResponse.success(NotificationSuccessCode.SETTINGS_RETRIEVED,
+                        notificationSettingsQueryService.getSettings(currentMember.getMember().getId())));
     }
 
     @Override
     @PatchMapping("/settings")
     public ResponseEntity<ApiResponse<NotificationSettingsResponse>> updateSettings(
             @AuthenticationPrincipal AuthMember currentMember, @Valid @RequestBody NotificationSettingsRequest request) {
-        return ResponseEntity.ok(ApiResponse.success(NotificationSuccessCode.SETTINGS_UPDATED,
-                notificationSettingsCommandService.updateSettings(currentMember.getMember().getId(), request)));
+        return ResponseEntity.status(NotificationSuccessCode.SETTINGS_UPDATED.getStatus())
+                .body(ApiResponse.success(NotificationSuccessCode.SETTINGS_UPDATED,
+                        notificationSettingsCommandService.updateSettings(currentMember.getMember().getId(), request)));
     }
 
     @Override

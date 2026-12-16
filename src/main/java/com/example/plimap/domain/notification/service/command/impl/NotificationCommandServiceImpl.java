@@ -9,6 +9,7 @@ import com.example.plimap.domain.notification.dto.response.NotificationResponse;
 import com.example.plimap.domain.notification.entity.Notification;
 import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
 import com.example.plimap.domain.notification.enums.NotificationType;
+import com.example.plimap.domain.notification.repository.NotificationTimeRepository;
 import com.example.plimap.domain.notification.repository.NotificationRepository;
 import com.example.plimap.domain.notification.repository.NotificationLifecycleRepository;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
@@ -19,7 +20,6 @@ import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Duration;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
@@ -53,7 +53,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     private final NotificationPushOutboxService pushOutbox;
     private final NotificationLifecycleRepository lifecycle;
     private final MemberInteractionLock memberInteractionLock;
-    private final Clock clock;
+    private final NotificationTimeRepository timeRepository;
 
     @Override
     public void createFollowNotification(Long recipientId, Long actorId, UUID eventId) {
@@ -72,7 +72,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
             return;
         }
 
-        Instant cutoff = NotificationRetentionPolicy.cutoff(clock.instant());
+        Instant cutoff = NotificationRetentionPolicy.cutoff(timeRepository.currentTime());
         var recentUnfollow = lifecycle.findFollowHistory(recipientId, actorId)
                 .filter(history -> withinRefollowWindow(history.unfollowedAt(), followedAt.get()));
         if (recentUnfollow.isPresent() && recentUnfollow.get().notificationId() != null) {
@@ -117,7 +117,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
                 .toList();
 
         List<Notification> saved = notificationRepository.saveAll(notifications);
-        saved.forEach(this::pushAfterCommit);
+        pushAfterCommit(saved);
     }
 
     @Override
@@ -190,24 +190,31 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     }
 
     private void pushAfterCommit(Notification notification) {
-        Long recipientId = notification.getRecipient().getId();
+        pushAfterCommit(List.of(notification));
+    }
 
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            sendIfNotExpired(recipientId, notification);
+    private void pushAfterCommit(List<Notification> notifications) {
+        if (notifications.isEmpty()) {
             return;
         }
-
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            sendIfNotExpired(notifications);
+            return;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                sendIfNotExpired(recipientId, notification);
+                sendIfNotExpired(notifications);
             }
         });
     }
 
-    private void sendIfNotExpired(Long recipientId, Notification notification) {
-        if (notification.getCreatedAt().isAfter(NotificationRetentionPolicy.cutoff(clock.instant()))) {
-            notificationEmitterRegistry.sendToMember(recipientId, "notification", toItem(notification));
+    private void sendIfNotExpired(List<Notification> notifications) {
+        Instant cutoff = NotificationRetentionPolicy.cutoff(timeRepository.currentTime());
+        for (Notification notification : notifications) {
+            if (notification.getCreatedAt().isAfter(cutoff)) {
+                notificationEmitterRegistry.sendToMember(notification.getRecipient().getId(), "notification", toItem(notification));
+            }
         }
     }
 

@@ -1,10 +1,10 @@
 package com.example.plimap.domain.notification.service.command;
 
+import com.example.plimap.domain.notification.repository.NotificationTimeRepository;
 import com.example.plimap.domain.notification.repository.NotificationRetentionRepository;
 import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import java.time.Instant;
-import java.time.Clock;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -14,12 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class NotificationRetentionService {
     private final NotificationRetentionRepository repository;
-    private final Clock clock;
+    private final NotificationTimeRepository timeRepository;
     private final MemberInteractionLock memberInteractionLock;
 
     @Transactional
     public int deleteExpiredBatch() {
-        Instant cutoff = NotificationRetentionPolicy.cutoff(clock.instant());
+        Instant cutoff = NotificationRetentionPolicy.cutoff(timeRepository.currentTime());
         var expired = repository.findExpiredBatch(cutoff);
         if (expired.isEmpty()) {
             return 0;

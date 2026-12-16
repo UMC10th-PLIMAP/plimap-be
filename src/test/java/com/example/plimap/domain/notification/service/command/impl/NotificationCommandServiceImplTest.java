@@ -42,9 +42,16 @@ class NotificationCommandServiceImplTest {
     private final NotificationEmitterRegistry notificationEmitterRegistry = mock(NotificationEmitterRegistry.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
     private final NotificationLifecycleRepository lifecycle = mock(NotificationLifecycleRepository.class);
+    private final com.example.plimap.domain.notification.repository.NotificationTimeRepository timeRepository =
+            mock(com.example.plimap.domain.notification.repository.NotificationTimeRepository.class);
+
+    @org.junit.jupiter.api.BeforeEach
+    void DB시각을_설정한다() {
+        when(timeRepository.currentTime()).thenAnswer(invocation -> Instant.now());
+    }
     private final NotificationCommandServiceImpl notificationCommandService = new NotificationCommandServiceImpl(
             notificationRepository, memberQueryService, pinQueryService, notificationEmitterRegistry, profileImageStorage,
-            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class), java.time.Clock.systemUTC());
+            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class), timeRepository);
 
     @Test
     void 팔로우_알림을_생성하고_실시간으로_푸시한다() {

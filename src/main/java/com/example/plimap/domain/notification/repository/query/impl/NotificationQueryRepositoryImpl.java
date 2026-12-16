@@ -7,6 +7,7 @@ import com.example.plimap.domain.notification.dto.Pagination;
 import com.example.plimap.domain.notification.entity.QNotification;
 import com.example.plimap.domain.notification.enums.NotificationCategory;
 import com.example.plimap.domain.notification.exception.NotificationException;
+import com.example.plimap.domain.notification.repository.NotificationTimeRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationQueryRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationRow;
 import com.example.plimap.domain.notification.repository.query.NotificationVisibility;
@@ -22,7 +23,6 @@ import com.querydsl.core.types.dsl.NumberPath;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.Instant;
-import java.time.Clock;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +35,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     private static final String INVALID_CURSOR_MESSAGE = "잘못된 커서 값입니다.";
 
     private final JPAQueryFactory queryFactory;
-    private final Clock clock;
+    private final NotificationTimeRepository timeRepository;
 
     private final QNotification notification = QNotification.notification;
     private final QMember member = QMember.member;
@@ -62,7 +62,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 .leftJoin(pin.placeTrack, placeTrack).fetchJoin()
                 .leftJoin(placeTrack.track, track).fetchJoin()
                 .where(
-                        NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(clock.instant())),
+                        NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(timeRepository.currentTime())),
                         notification.type.in(category.types()),
                         cursorCondition(parsedCursor)
                 )
@@ -90,7 +90,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     @Override
     public long countUnread(Long memberId) {
         return queryFactory.select(notification.count()).from(notification)
-                .where(NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(clock.instant())),
+                .where(NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(timeRepository.currentTime())),
                         notification.readAt.isNull())
                 .fetchOne();
     }

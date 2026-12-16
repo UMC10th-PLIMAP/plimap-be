@@ -18,6 +18,7 @@ import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
 import com.example.plimap.domain.notification.exception.NotificationException;
 import com.example.plimap.domain.notification.repository.NotificationRepository;
+import com.example.plimap.domain.notification.repository.NotificationReadRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationQueryRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationRow;
 import com.example.plimap.domain.pin.entity.Pin;
@@ -33,6 +34,8 @@ import com.example.plimap.support.PostgisContainerConfiguration;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.PrecisionModel;
@@ -53,9 +56,12 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @Transactional
 class NotificationQueryRepositoryImplTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.example.plimap.domain.notification.repository.NotificationTimeRepository timeRepository;
     @MockitoBean private Clock clock;
     @Autowired private NotificationReadCommandService readService;
     @Autowired private NotificationRetentionService retention;
+    @Autowired private NotificationReadRepository readRepository;
     private Instant now;
 
     @Autowired
@@ -135,6 +141,66 @@ class NotificationQueryRepositoryImplTest {
         entityManager.clear();
         now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         org.mockito.Mockito.when(clock.instant()).thenReturn(now);
+    }
+
+    @Autowired
+    private org.springframework.data.auditing.AuditingHandler auditingHandler;
+
+    @ParameterizedTest
+    @ValueSource(longs = {-3600, 3600})
+    void JPA_Auditing과_앱시계_오차에도_실제_생성시각과_읽음은_DB를_사용한다(long offset) {
+        // given: 주입 Clock뿐 아니라 실제 Auditing의 DateTimeProvider도 변경한다.
+        Instant skewed = Instant.now().plusSeconds(offset);
+        org.mockito.Mockito.when(clock.instant()).thenReturn(skewed);
+        auditingHandler.setDateTimeProvider(() -> java.util.Optional.of(skewed));
+        try {
+            Member probe = memberRepository.save(createMember("시계확인", "시계확인닉네임"));
+            assertThat(probe.getCreatedAt()).isEqualTo(skewed);
+            Instant transactionStart = jdbcTemplate.queryForObject(
+                    "SELECT current_timestamp", java.time.OffsetDateTime.class).toInstant();
+
+            // when: 실제 JPA INSERT가 수행되며, 전역 Auditing 설정은 그대로 유지된다.
+            Notification follow = notificationRepository.saveAndFlush(
+                    Notification.create(recipient, actor, null, NotificationType.FOLLOW));
+            Notification pinCreated = notificationRepository.saveAndFlush(
+                    Notification.create(recipient, actor, pinCreatedNotification.getPin(), NotificationType.PIN_CREATED));
+            entityManager.clear();
+
+            // then: 엔티티와 실제 저장값 모두 DB 생성 시각이며 전체 읽음에 포함된다.
+            for (Long id : java.util.List.of(follow.getId(), pinCreated.getId())) {
+                Instant stored = jdbcTemplate.queryForObject("SELECT created_at FROM notification WHERE id = ?",
+                        java.time.OffsetDateTime.class, id).toInstant();
+                assertThat(stored).isEqualTo(transactionStart);
+                assertThat(notificationRepository.findById(id).orElseThrow().getCreatedAt()).isEqualTo(stored);
+            }
+            Instant readThrough = readService.markAllRead(recipient.getId());
+            for (Long id : java.util.List.of(follow.getId(), pinCreated.getId())) {
+                assertThat(jdbcTemplate.queryForObject("SELECT read_at FROM notification WHERE id = ?",
+                        java.time.OffsetDateTime.class, id).toInstant()).isEqualTo(readThrough);
+            }
+        } finally {
+            auditingHandler.setDateTimeProvider(org.springframework.data.auditing.CurrentDateTimeProvider.INSTANCE);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-3600, 3600})
+    void 앱시계_오차는_가시성_개별읽음과_조기삭제에_영향을_주지_않는다(long offset) {
+        // given
+        org.mockito.Mockito.when(clock.instant()).thenReturn(Instant.now().plusSeconds(offset));
+        Long valid = insertFollowNotification(recipient.getId(), actor.getId(),
+                timeRepository.currentTime().minus(Duration.ofDays(30)).plusSeconds(120).toString());
+        Long expired = insertFollowNotification(recipient.getId(), actor.getId(),
+                timeRepository.currentTime().minus(Duration.ofDays(30)).minusSeconds(120).toString());
+        // when / then
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(4);
+        assertThat(notificationQueryRepository.findNotifications(recipient.getId(), null, 10).data())
+                .extracting(row -> row.notification().getId()).contains(valid).doesNotContain(expired);
+        readService.markRead(recipient.getId(), valid);
+        assertThat(catchThrowable(() -> readService.markRead(recipient.getId(), expired)))
+                .isInstanceOf(NotificationException.class);
+        assertThat(retention.deleteExpiredBatch()).isEqualTo(1);
+        assertThat(notificationRepository.existsById(valid)).isTrue();
     }
 
     @Test
@@ -325,12 +391,14 @@ class NotificationQueryRepositoryImplTest {
     void 읽음_처리는_멱등이며_다른_알림은_미읽음으로_유지한다() {
         // when
         readService.markRead(recipient.getId(), followNotification.getId());
+        Instant originalReadAt = jdbcTemplate.queryForObject("SELECT read_at FROM notification WHERE id = ?",
+                java.time.OffsetDateTime.class, followNotification.getId()).toInstant();
         org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(10));
         readService.markRead(recipient.getId(), followNotification.getId());
         entityManager.clear();
 
         // then
-        assertThat(notificationRepository.findById(followNotification.getId()).orElseThrow().getReadAt()).isEqualTo(now);
+        assertThat(notificationRepository.findById(followNotification.getId()).orElseThrow().getReadAt()).isEqualTo(originalReadAt);
         assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(2);
     }
 
@@ -405,6 +473,8 @@ class NotificationQueryRepositoryImplTest {
     @Test
     void 생성후_30일_경계는_목록_집계_읽음_정리에_동일하게_적용한다() {
         // given
+        now = timeRepository.currentTime();
+        org.mockito.Mockito.doReturn(now).when(timeRepository).currentTime();
         Instant cutoff = now.minus(Duration.ofDays(30));
         Long expired = insertFollowNotification(recipient.getId(), actor.getId(), cutoff.toString());
         Long valid = insertFollowNotification(recipient.getId(), actor.getId(), cutoff.plusNanos(1000).toString());
@@ -512,15 +582,64 @@ class NotificationQueryRepositoryImplTest {
     @Test
     void 전체읽음은_readThrough_이후에_생성된_알림을_읽지_않는다() {
         // given
-        Long later = insertFollowNotification(recipient.getId(), actor.getId(), now.plusSeconds(1).toString());
+        Instant before = databaseTime();
+        Long later = insertFollowNotification(recipient.getId(), actor.getId(), before.plus(Duration.ofDays(1)).toString());
 
         // when
         Instant readThrough = readService.markAllRead(recipient.getId());
 
         // then
-        assertThat(readThrough).isEqualTo(now);
+        assertThat(readThrough).isBetween(before, databaseTime());
         assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT read_at IS NULL FROM notification WHERE id = ?", Boolean.class, later)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-3600, 3600})
+    void 앱시계가_빠르거나_느려도_DB기준_readThrough와_실제_읽음시각이_일치한다(long appOffsetSeconds) {
+        // given
+        jdbcTemplate.update("UPDATE notification SET read_at = clock_timestamp() WHERE id = ?", followNotification.getId());
+        Instant previousRead = readAt(followNotification.getId());
+        Instant before = databaseTime();
+        Long later = insertFollowNotification(recipient.getId(), actor.getId(), before.plus(Duration.ofMinutes(30)).toString());
+        org.mockito.Mockito.when(clock.instant()).thenReturn(before.plusSeconds(appOffsetSeconds));
+
+        // when
+        Instant readThrough = readService.markAllRead(recipient.getId());
+
+        // then
+        assertThat(readThrough).isBetween(before, databaseTime());
+        assertThat(readAt(pinLikedNotification.getId())).isEqualTo(readThrough);
+        assertThat(readAt(pinCreatedNotification.getId())).isEqualTo(readThrough);
+        assertThat(readAt(followNotification.getId())).isEqualTo(previousRead);
+        assertThat(readAt(later)).isNull();
+        assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void 전체읽음_쿼리는_DB기준_이전과_동일시각을_포함하고_직후는_제외한다() {
+        // given
+        Instant criterion = databaseTime();
+        Long before = insertFollowNotification(recipient.getId(), actor.getId(), criterion.minusNanos(1000).toString());
+        Long equal = insertFollowNotification(recipient.getId(), actor.getId(), criterion.toString());
+        Long after = insertFollowNotification(recipient.getId(), actor.getId(), criterion.plusNanos(1000).toString());
+
+        // when
+        readRepository.markAllRead(recipient.getId(), criterion, criterion.minus(Duration.ofDays(30)));
+
+        // then
+        assertThat(readAt(before)).isEqualTo(criterion);
+        assertThat(readAt(equal)).isEqualTo(criterion);
+        assertThat(readAt(after)).isNull();
+    }
+
+    private Instant databaseTime() {
+        return jdbcTemplate.queryForObject("SELECT clock_timestamp()", java.time.OffsetDateTime.class).toInstant();
+    }
+
+    private Instant readAt(Long notificationId) {
+        var value = jdbcTemplate.queryForObject("SELECT read_at FROM notification WHERE id = ?", java.time.OffsetDateTime.class, notificationId);
+        return value == null ? null : value.toInstant();
     }
 
     private Member createMember(String name, String nickname) {
