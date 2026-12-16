@@ -1182,3 +1182,38 @@ erDiagram
         varchar failure_reason
     }
 ```
+
+## FCM 발송 제한 이력 (#453 1단계)
+
+`V202612161900__create_notification_push_admission.sql`과
+`V202612161901__park_notification_push_admission.sql` 기준이다.
+
+| 테이블 | 컬럼 및 제약 |
+|---|---|
+| notification_push_admission | member_id BIGINT, quota_date DATE, outbox_id BIGINT, admitted_at TIMESTAMPTZ. PK(member_id, quota_date, outbox_id) |
+| notification_push_pin_gate | member_id BIGINT, pin_id BIGINT, next_allowed_at TIMESTAMPTZ, last_outbox_id BIGINT. PK(member_id, pin_id) |
+| notification_push_outbox 추가 컬럼 | admission_block_reason VARCHAR(30) nullable, admission_blocked_at TIMESTAMPTZ nullable. 둘 다 null이거나 DAILY_LIMIT/PIN_HOURLY_LIMIT과 시각이 함께 존재 |
+| 회원 관계 | 두 이력 테이블의 member_id는 member FK, ON DELETE CASCADE |
+| 원본과의 관계 | outbox_id, last_outbox_id, pin_id는 의도적으로 FK 없음. 원본 삭제 이후에도 사용한 일일/PIN 제한 보존 |
+| 인덱스 | admission 회원/Outbox 조회 및 날짜 정리, PIN gate 만료 시각 정리, 미보류 PENDING Outbox 선점용 부분 인덱스 |
+
+```mermaid
+erDiagram
+    member ||--o{ notification_push_admission : "ON DELETE CASCADE"
+    member ||--o{ notification_push_pin_gate : "ON DELETE CASCADE"
+    notification_push_admission {
+        bigint member_id PK,FK
+        date quota_date PK
+        bigint outbox_id PK
+        timestamptz admitted_at
+    }
+    notification_push_pin_gate {
+        bigint member_id PK,FK
+        bigint pin_id PK
+        timestamptz next_allowed_at
+        bigint last_outbox_id
+    }
+```
+
+Delivery의 기존 스키마와 FK는 변경하지 않는다. 보류된 Outbox도 PENDING이며 자동 선점만 제외한다.
+이력 정리 기준과 확정/잠정 정책은 [FCM_WORKER.md](FCM_WORKER.md)를 따른다.

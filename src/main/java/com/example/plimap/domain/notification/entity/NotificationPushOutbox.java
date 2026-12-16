@@ -50,6 +50,11 @@ public class NotificationPushOutbox extends BaseEntity {
     @Column(nullable = false)
     private Instant expiresAt;
 
+    @Column(length = 30)
+    private String admissionBlockReason;
+
+    private Instant admissionBlockedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PushOutboxStatus status;

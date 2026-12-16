@@ -23,12 +23,14 @@ public class NotificationPushWorker {
     private final FcmSendService sender;
     private final FcmSessionCommandService sessions;
     private final TransactionTemplate transactions;
+    private final NotificationPushAdmissionCommandService admissions;
     private final Clock clock;
 
     @Scheduled(scheduler = "fcmWorkerTaskScheduler", fixedDelayString = "${plimap.fcm.worker-delay-ms:5000}")
     public void poll() {
         // 한 번에 한 논리 작업을 처리해 다음 작업의 임대가 대기 중 만료되는 것을 방지한다.
         transactions.executeWithoutResult(status -> deliveries.expireBatch());
+        admissions.deleteExpiredHistoryBatch();
         UUID lease = UUID.randomUUID();
         Long id = transactions.execute(status -> deliveries.claim(lease).orElse(null));
         if (id == null) {
@@ -47,19 +49,7 @@ public class NotificationPushWorker {
                 return deliveries.dueDeliveries(id);
             });
             for (Long deliveryId : due) {
-                Attempt attempt = transactions.execute(status -> {
-                    if (!deliveries.lockLease(id, lease)) {
-                        return null;
-                    }
-                    if (!deliveries.isEligible(id)) {
-                        deliveries.cancel(id);
-                        return null;
-                    }
-                    if (!deliveries.hasSendBudget(id, lease)) {
-                        return null;
-                    }
-                    return deliveries.prepare(id, deliveryId).orElse(null);
-                });
+                Attempt attempt = admissions.prepare(id, deliveryId, lease);
                 if (attempt != null) {
                     send(id, deliveryId, lease, attempt);
                 }

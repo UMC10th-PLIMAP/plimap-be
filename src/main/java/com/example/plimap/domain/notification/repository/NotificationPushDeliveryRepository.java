@@ -1,5 +1,7 @@
 package com.example.plimap.domain.notification.repository;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,7 +25,8 @@ public class NotificationPushDeliveryRepository {
         return jdbc.sql("""
                 WITH candidate AS (
                     SELECT id FROM notification_push_outbox
-                    WHERE status = 'PENDING' AND available_at <= clock_timestamp() AND expires_at > clock_timestamp()
+                    WHERE status = 'PENDING' AND admission_block_reason IS NULL
+                      AND available_at <= clock_timestamp() AND expires_at > clock_timestamp()
                       AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     ORDER BY available_at, id FOR UPDATE SKIP LOCKED LIMIT 1
                 )
@@ -66,7 +69,8 @@ public class NotificationPushDeliveryRepository {
                     SELECT 1 FROM notification_push_outbox o
                     JOIN member receiver ON receiver.id = o.recipient_id
                     JOIN member actor ON actor.id = o.actor_id
-                    WHERE o.id = :id AND o.status = 'PENDING' AND o.expires_at > clock_timestamp()
+                    WHERE o.id = :id AND o.status = 'PENDING' AND o.admission_block_reason IS NULL
+                      AND o.expires_at > clock_timestamp()
                       AND receiver.status = 'ACTIVE' AND receiver.deleted_at IS NULL
                       AND actor.status = 'ACTIVE' AND actor.deleted_at IS NULL
                       AND NOT EXISTS (SELECT 1 FROM notification_settings settings WHERE settings.member_id = o.recipient_id
@@ -131,8 +135,8 @@ public class NotificationPushDeliveryRepository {
                 """).param("id", id).query(Long.class).list();
     }
 
-    public Optional<Attempt> prepare(Long outboxId, Long deliveryId) {
-        var attempt = jdbc.sql("""
+    public Optional<Attempt> findAttempt(Long outboxId, Long deliveryId) {
+        return jdbc.sql("""
                 SELECT d.token, p.session_id, p.registration_version, p.attempts + 1 AS attempt,
                        o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id
                 FROM notification_push_delivery p
@@ -148,19 +152,39 @@ public class NotificationPushDeliveryRepository {
                         rs.getObject("registration_version", UUID.class), rs.getInt("attempt"),
                         rs.getString("type"), rs.getObject("pin_id", Long.class), rs.getLong("actor_id"),
                         rs.getObject("notification_id", Long.class), rs.getLong("outbox_id"))).optional();
-        if (attempt.isPresent()) {
-            jdbc.sql("""
-                    UPDATE notification_push_delivery SET status = 'SENDING', attempts = attempts + 1,
-                        updated_at = clock_timestamp() WHERE id = :id
-                    """).param("id", deliveryId).update();
-        } else {
-            jdbc.sql("""
-                    UPDATE notification_push_delivery SET status = CASE WHEN attempts >= 3 THEN 'FAILED' ELSE 'CANCELLED' END,
-                        failure_reason = CASE WHEN attempts >= 3 THEN 'ATTEMPTS_EXHAUSTED' ELSE 'REGISTRATION_CHANGED' END,
-                        updated_at = clock_timestamp() WHERE id = :id AND status IN ('PENDING','RETRY')
-                    """).param("id", deliveryId).update();
+    }
+
+    public void markSending(Long deliveryId) {
+        int changed = jdbc.sql("""
+                UPDATE notification_push_delivery SET status = 'SENDING', attempts = attempts + 1,
+                    updated_at = clock_timestamp() WHERE id = :id AND status IN ('PENDING','RETRY')
+                """).param("id", deliveryId).update();
+        if (changed != 1) {
+            throw new IllegalStateException("발송 준비 상태가 변경되었습니다.");
         }
-        return attempt;
+    }
+
+    public void rejectUnavailable(Long deliveryId) {
+        jdbc.sql("""
+                UPDATE notification_push_delivery SET status = CASE WHEN attempts >= 3 THEN 'FAILED' ELSE 'CANCELLED' END,
+                    failure_reason = CASE WHEN attempts >= 3 THEN 'ATTEMPTS_EXHAUSTED' ELSE 'REGISTRATION_CHANGED' END,
+                    updated_at = clock_timestamp() WHERE id = :id AND status IN ('PENDING','RETRY')
+                """).param("id", deliveryId).update();
+    }
+
+    public Optional<Long> findRecipient(Long outboxId) {
+        return jdbc.sql("SELECT recipient_id FROM notification_push_outbox WHERE id = :id")
+                .param("id", outboxId).query(Long.class).optional();
+    }
+
+    public void parkAdmission(Long id, UUID lease, String reason, Instant now) {
+        jdbc.sql("""
+                UPDATE notification_push_outbox SET admission_block_reason = :reason, admission_blocked_at = :now,
+                    lease_id = NULL, lease_until = NULL, updated_at = :now
+                WHERE id = :id AND lease_id = :lease AND lease_until > clock_timestamp()
+                    AND status = 'PENDING' AND admission_block_reason IS NULL
+                """).param("id", id).param("lease", lease).param("reason", reason)
+                .param("now", now.atOffset(ZoneOffset.UTC)).update();
     }
 
     public void record(Long deliveryId, String status, String reason, int delaySeconds) {

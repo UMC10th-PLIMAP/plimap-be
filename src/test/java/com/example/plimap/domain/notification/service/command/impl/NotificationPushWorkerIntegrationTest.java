@@ -49,6 +49,7 @@ class NotificationPushWorkerIntegrationTest {
     @Autowired private MemberCommandService memberCommands;
     @Autowired private EntityManager entityManager;
     @Autowired private NotificationSettingsCommandService settings;
+    @Autowired private NotificationPushAdmissionCommandService admissions;
     private FcmSendService sender;
     private NotificationPushWorker worker;
     private Long recipient;
@@ -61,7 +62,7 @@ class NotificationPushWorkerIntegrationTest {
         // 각 테스트의 수동 워커가 이전 테스트의 재시도 후보를 가져가지 않게 종료한다.
         jdbc.update("UPDATE notification_push_outbox SET status = 'CANCELLED' WHERE status = 'PENDING'");
         sender = mock(FcmSendService.class);
-        worker = new NotificationPushWorker(repository, sender, sessions, transactions, Clock.systemUTC());
+        worker = new NotificationPushWorker(repository, sender, sessions, transactions, admissions, Clock.systemUTC());
         recipient = member();
         actor = member();
         memberCommands.follow(actor, recipient);
@@ -248,12 +249,12 @@ class NotificationPushWorkerIntegrationTest {
     @Test
     void 만료된_임대와_중단된_발송을_복구하고_중복_Delivery를_만들지_않는다() {
         UUID oldLease = UUID.randomUUID();
-        transactions.executeWithoutResult(tx -> {
+        Long delivery = transactions.execute(tx -> {
             assertThat(repository.claim(oldLease)).contains(outboxId);
             repository.createDeliveries(outboxId);
-            Long delivery = repository.dueDeliveries(outboxId).getFirst();
-            repository.prepare(outboxId, delivery);
+            return repository.dueDeliveries(outboxId).getFirst();
         });
+        admissions.prepare(outboxId, delivery, oldLease);
         worker.poll();
         verifyNoInteractions(sender);
         jdbc.update("UPDATE notification_push_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE id = ?", outboxId);
@@ -389,7 +390,7 @@ class NotificationPushWorkerIntegrationTest {
         String sensitiveMessage = "mock-sensitive-cleanup-detail";
         doThrow(new IllegalStateException(sensitiveMessage)).when(failingCleanup)
                 .deleteUnregistered(any(), any(), any());
-        worker = new NotificationPushWorker(repository, sender, failingCleanup, transactions, Clock.systemUTC());
+        worker = new NotificationPushWorker(repository, sender, failingCleanup, transactions, admissions, Clock.systemUTC());
         when(sender.send(any(), any(), any(), any()))
                 .thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNREGISTERED))
                 .thenReturn("accepted");
