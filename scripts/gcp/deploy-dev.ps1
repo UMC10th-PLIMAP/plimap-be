@@ -34,6 +34,8 @@ $secretMap = [ordered]@{
     KAKAO_ADMIN_KEY            = "plimap-dev-kakao-admin-key"
     APPLE_PRIVATE_KEY          = "plimap-dev-apple-private-key"
     SOCIAL_TOKEN_ENCRYPTION_KEY = "plimap-dev-social-token-encryption-key"
+    INSTAGRAM_ACCOUNT_ID       = "plimap-dev-instagram-account-id"
+    INSTAGRAM_ACCESS_TOKEN     = "plimap-dev-instagram-access-token"
 }
 
 $privateNetworkOriginPatterns = @(
@@ -251,7 +253,8 @@ function Write-EnvironmentFile {
         "KAKAO_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted "$PublicOrigin/oauth/callback/kakao")",
         "GOOGLE_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted "$PublicOrigin/oauth/callback/google")",
         "PROFILE_IMAGE_STORAGE_PROVIDER: 'supabase'",
-        "PROFILE_IMAGE_BUCKET: $(ConvertTo-YamlSingleQuoted $ProfileImageBucket)"
+        "PROFILE_IMAGE_BUCKET: $(ConvertTo-YamlSingleQuoted $ProfileImageBucket)",
+        "INSTAGRAM_SYNC_ENABLED: 'true'"
     )
 
     $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
