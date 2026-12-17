@@ -1,0 +1,12 @@
+package com.example.plimap.domain.home.service.command;
+
+import com.example.plimap.domain.home.enums.MagazineSyncStatus;
+
+public interface MagazineCommandService {
+
+    // 인스타그램 게시물을 다시 읽어 매거진에 반영한다. 실패해도 기존 게시물은 그대로 두고 결과만 기록한다.
+    MagazineSyncStatus sync();
+
+    // 노출 여부를 바꾼다. 이미 같은 값이면 false
+    boolean updateVisible(Long postId, boolean visible);
+}

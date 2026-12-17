@@ -1,0 +1,178 @@
+package com.example.plimap.domain.home.service.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+import com.example.plimap.domain.home.dto.MagazineOverview;
+import com.example.plimap.domain.home.dto.response.HomeResponse;
+import com.example.plimap.domain.home.enums.MagazineSlot;
+import com.example.plimap.domain.home.enums.MagazineSyncStatus;
+import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository;
+import com.example.plimap.domain.home.service.query.MagazineQueryService;
+import com.example.plimap.global.external.instagram.InstagramClientException;
+import com.example.plimap.global.external.instagram.InstagramMediaClient;
+import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
+import com.example.plimap.support.PostgisContainerConfiguration;
+import com.example.plimap.support.RedisContainerConfiguration;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+// 동기화는 외부 호출과 트랜잭션을 나눠 쓰므로 테스트 트랜잭션 없이 실제 커밋으로 검증한다.
+@SpringBootTest
+@ActiveProfiles("test")
+@Import({PostgisContainerConfiguration.class, RedisContainerConfiguration.class})
+class MagazineSyncIntegrationTest {
+
+    @MockitoBean
+    private InstagramMediaClient instagramMediaClient;
+    @Autowired
+    private MagazineCommandService magazineCommandService;
+    @Autowired
+    private MagazineQueryService magazineQueryService;
+    @Autowired
+    private MagazinePostRepository magazinePostRepository;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @AfterEach
+    void tearDown() {
+        magazinePostRepository.deleteAll();
+        jdbcTemplate.update("UPDATE magazine_sync_state SET last_synced_at = NULL, last_status = NULL, last_error = NULL");
+    }
+
+    @Test
+    void 동기화는_새_게시물을_노출로_추가하고_최신순으로_슬롯을_배정한다() {
+        // given: 6일~1일 전 게시물 6개. 가장 최신은 캐러셀, 그다음은 영상
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                carousel("6", "- 겨울 플리\n본문", "2026-12-16T10:00:00+0000"),
+                video("5", "본문만 있는 캡션", "2026-12-15T10:00:00+0000"),
+                image("4", "- 넷째", "2026-12-14T10:00:00+0000"),
+                image("3", "- 셋째", "2026-12-13T10:00:00+0000"),
+                image("2", "- 둘째", "2026-12-12T10:00:00+0000"),
+                image("1", null, "2026-12-11T10:00:00+0000")));
+
+        // when
+        MagazineSyncStatus status = magazineCommandService.sync();
+
+        // then
+        assertThat(status).isEqualTo(MagazineSyncStatus.SUCCESS);
+        MagazineOverview overview = magazineQueryService.getOverview();
+        assertThat(overview.sync().status()).isEqualTo(MagazineSyncStatus.SUCCESS);
+        assertThat(overview.sync().lastSyncedAt()).isNotNull();
+        assertThat(overview.posts()).extracting(MagazineOverview.Post::slot).containsExactly(
+                MagazineSlot.NEW, MagazineSlot.POPULAR, MagazineSlot.PICK, MagazineSlot.STORY, null, null);
+        assertThat(overview.posts()).allMatch(MagazineOverview.Post::visible);
+        assertThat(overview.posts().get(0).title()).isEqualTo("겨울 플리");
+        assertThat(overview.posts().get(1).captionValid()).isFalse();
+        assertThat(overview.posts().get(1).thumbnailUrl()).isEqualTo("https://cdn.test/5-thumb.jpg");
+
+        HomeResponse.Magazine home = magazineQueryService.getHomeMagazine();
+        assertThat(home.posts()).hasSize(4);
+        assertThat(home.posts().get(0).imageUrls())
+                .containsExactly("https://cdn.test/6-1.jpg", "https://cdn.test/6-2-thumb.jpg");
+        assertThat(home.posts().get(2).imageUrls()).containsExactly("https://cdn.test/4.jpg");
+    }
+
+    @Test
+    void 다시_동기화하면_노출_여부는_유지하고_인스타에서_지운_게시물은_지운다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 둘째", "2026-12-12T10:00:00+0000"),
+                image("1", "- 첫째", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        Long hiddenId = magazineQueryService.getOverview().posts().get(1).id();
+        magazineCommandService.updateVisible(hiddenId, false);
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("3", "- 셋째", "2026-12-13T10:00:00+0000"),
+                image("1", "- 첫째 수정", "2026-12-11T10:00:00+0000")));
+
+        // when
+        magazineCommandService.sync();
+
+        // then
+        List<MagazineOverview.Post> posts = magazineQueryService.getOverview().posts();
+        assertThat(posts).extracting(MagazineOverview.Post::title).containsExactly("셋째", "첫째 수정");
+        assertThat(posts.get(1).id()).isEqualTo(hiddenId);
+        assertThat(posts.get(1).visible()).isFalse();
+        assertThat(posts.get(1).slot()).isNull();
+        assertThat(magazineQueryService.getHomeMagazine().posts()).extracting(HomeResponse.MagazinePost::title)
+                .containsExactly("셋째");
+    }
+
+    @Test
+    void 같은_게시물이_두_번_와도_한_번만_반영하고_덜_온_게시물은_지우지_않는다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 첫째", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        var incomplete = new InstagramMediaResponse.Media("1", "- 첫째", "IMAGE", null, null, null, null, null);
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 둘째", "2026-12-12T10:00:00+0000"),
+                image("2", "- 둘째", "2026-12-12T10:00:00+0000"),
+                incomplete));
+
+        // when
+        MagazineSyncStatus status = magazineCommandService.sync();
+
+        // then
+        assertThat(status).isEqualTo(MagazineSyncStatus.SUCCESS);
+        assertThat(magazineQueryService.getOverview().posts()).extracting(MagazineOverview.Post::title)
+                .containsExactly("둘째", "첫째");
+    }
+
+    @Test
+    void 인스타_호출이_실패하면_기존_게시물을_두고_실패를_기록한다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 첫째", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        when(instagramMediaClient.fetchAllMedia()).thenThrow(new InstagramClientException("Instagram media API responded 400"));
+
+        // when
+        MagazineSyncStatus status = magazineCommandService.sync();
+
+        // then
+        assertThat(status).isEqualTo(MagazineSyncStatus.FAILED);
+        MagazineOverview overview = magazineQueryService.getOverview();
+        assertThat(overview.sync().status()).isEqualTo(MagazineSyncStatus.FAILED);
+        assertThat(overview.posts()).hasSize(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT last_error FROM magazine_sync_state", String.class))
+                .contains("400");
+    }
+
+    @Test
+    void 한_번도_동기화하지_않았으면_상태가_비어_있다() {
+        // when
+        MagazineOverview overview = magazineQueryService.getOverview();
+
+        // then
+        assertThat(overview.posts()).isEmpty();
+        assertThat(overview.sync().status()).isNull();
+        assertThat(overview.sync().lastSyncedAt()).isNull();
+        assertThat(magazineQueryService.getHomeMagazine().posts()).isEmpty();
+    }
+
+    private static InstagramMediaResponse.Media image(String id, String caption, String timestamp) {
+        return new InstagramMediaResponse.Media(id, caption, "IMAGE", "https://cdn.test/" + id + ".jpg", null,
+                "https://www.instagram.com/p/" + id + "/", timestamp, null);
+    }
+
+    private static InstagramMediaResponse.Media video(String id, String caption, String timestamp) {
+        return new InstagramMediaResponse.Media(id, caption, "VIDEO", "https://cdn.test/" + id + ".mp4",
+                "https://cdn.test/" + id + "-thumb.jpg", "https://www.instagram.com/p/" + id + "/", timestamp, null);
+    }
+
+    private static InstagramMediaResponse.Media carousel(String id, String caption, String timestamp) {
+        return new InstagramMediaResponse.Media(id, caption, "CAROUSEL_ALBUM", "https://cdn.test/" + id + "-1.jpg",
+                null, "https://www.instagram.com/p/" + id + "/", timestamp,
+                new InstagramMediaResponse.Children(List.of(
+                        new InstagramMediaResponse.Child("IMAGE", "https://cdn.test/" + id + "-1.jpg", null),
+                        new InstagramMediaResponse.Child("VIDEO", "https://cdn.test/" + id + "-2.mp4",
+                                "https://cdn.test/" + id + "-2-thumb.jpg"))));
+    }
+}
