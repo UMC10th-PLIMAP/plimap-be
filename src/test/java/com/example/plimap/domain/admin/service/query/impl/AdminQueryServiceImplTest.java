@@ -15,6 +15,7 @@ import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.service.query.MagazineQueryService;
 import com.example.plimap.domain.home.service.query.WeeklyTrackRankingQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
@@ -76,7 +77,7 @@ class AdminQueryServiceImplTest {
     private final AdminQueryServiceImpl adminQueryService = new AdminQueryServiceImpl(
             pinQueryService, memberQueryService, reportQueryService, authQueryService, inquiryQueryService,
             mock(ProfileImageStorage.class), penaltyHistoryRepository, adminActionLogQueryRepository, clock,
-            mock(WeeklyTrackRankingQueryService.class), trackManagementQueryService);
+            mock(WeeklyTrackRankingQueryService.class), mock(MagazineQueryService.class), trackManagementQueryService);
 
     @Test
     void 대시보드는_KST_기준_오늘_이번_달_최근_7일로_집계한다() {

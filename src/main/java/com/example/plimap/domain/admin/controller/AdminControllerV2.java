@@ -9,6 +9,7 @@ import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
@@ -179,6 +180,30 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
     ) {
         adminCommandService.includeRankingTrack(authMember.getMember().getId(), trackId);
         return ApiResponse.success(AdminSuccessCode.RANKING_TRACK_INCLUDED, null);
+    }
+
+    @Override
+    @GetMapping("/home/magazine")
+    public ApiResponse<MagazineOverview> getMagazine() {
+        return ApiResponse.success(AdminSuccessCode.MAGAZINE_FETCHED, adminQueryService.getMagazine());
+    }
+
+    @Override
+    @PatchMapping("/home/magazine/{postId}")
+    public ApiResponse<Void> updateMagazineVisible(
+            @AuthenticationPrincipal AuthMember authMember,
+            @PathVariable Long postId,
+            @RequestBody @Valid AdminReqDTO.MagazineVisibility request
+    ) {
+        adminCommandService.updateMagazineVisible(authMember.getMember().getId(), postId, request.visible());
+        return ApiResponse.success(AdminSuccessCode.MAGAZINE_VISIBILITY_CHANGED, null);
+    }
+
+    @Override
+    @PostMapping("/home/magazine/sync")
+    public ApiResponse<MagazineOverview> syncMagazine(@AuthenticationPrincipal AuthMember authMember) {
+        adminCommandService.syncMagazine(authMember.getMember().getId());
+        return ApiResponse.success(AdminSuccessCode.MAGAZINE_SYNCED, adminQueryService.getMagazine());
     }
 
     @Override

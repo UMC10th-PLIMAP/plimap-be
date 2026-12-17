@@ -17,6 +17,9 @@ import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.MagazineOverview;
+import com.example.plimap.domain.home.enums.MagazineSlot;
+import com.example.plimap.domain.home.enums.MagazineSyncStatus;
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
 import com.example.plimap.domain.auth.service.command.impl.OAuthSuccessHandler;
@@ -416,6 +419,84 @@ class AdminControllerV2Test {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_RANKING_TRACK_INCLUDED_SUCCESS"));
         verify(adminCommandService).includeRankingTrack(MEMBER_ID, 10L);
+    }
+
+    @Test
+    void 관리자는_매거진_게시물과_동기화_상태를_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getMagazine()).thenReturn(new MagazineOverview(
+                List.of(new MagazineOverview.Post(3L, "https://cdn.test/1.jpg", null,
+                        Instant.parse("2026-12-17T01:00:00Z"), MagazineSlot.NEW, true, false,
+                        "https://www.instagram.com/p/abc/")),
+                new MagazineOverview.Sync(Instant.parse("2026-12-17T02:00:00Z"), MagazineSyncStatus.FAILED)));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/home/magazine")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MAGAZINE_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.posts[0].id").value(3))
+                .andExpect(jsonPath("$.result.posts[0].slot").value("NEW"))
+                .andExpect(jsonPath("$.result.posts[0].captionValid").value(false))
+                .andExpect(jsonPath("$.result.sync.status").value("FAILED"));
+    }
+
+    @Test
+    void 관리자는_매거진_노출을_바꾼다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(patch("/api/v2/admin/home/magazine/3")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visible\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MAGAZINE_VISIBILITY_CHANGED_SUCCESS"));
+        verify(adminCommandService).updateMagazineVisible(MEMBER_ID, 3L, false);
+    }
+
+    @Test
+    void 매거진_노출_변경에_visible이_없으면_400이다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+
+        // when & then
+        mockMvc.perform(patch("/api/v2/admin/home/magazine/3")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminCommandService);
+    }
+
+    @Test
+    void 매거진_수동_동기화는_동기화_후_현재_목록을_돌려준다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getMagazine()).thenReturn(new MagazineOverview(List.of(),
+                new MagazineOverview.Sync(Instant.parse("2026-12-17T02:00:00Z"), MagazineSyncStatus.SUCCESS)));
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/home/magazine/sync")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MAGAZINE_SYNCED_SUCCESS"))
+                .andExpect(jsonPath("$.result.sync.status").value("SUCCESS"));
+        verify(adminCommandService).syncMagazine(MEMBER_ID);
+    }
+
+    @Test
+    void 일반_회원은_매거진_관리_API를_쓸_수_없다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.USER);
+
+        // when & then
+        mockMvc.perform(post("/api/v2/admin/home/magazine/sync")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(adminCommandService);
     }
 
     @Test

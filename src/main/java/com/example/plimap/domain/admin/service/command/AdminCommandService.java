@@ -37,6 +37,12 @@ public interface AdminCommandService {
 
     void includeRankingTrack(Long adminId, Long trackId);
 
+    // 매거진 노출 변경(ADM-06). 실제로 바뀐 경우에만 활동 로그에 남긴다.
+    void updateMagazineVisible(Long adminId, Long postId, boolean visible);
+
+    // 매거진 수동 동기화(ADM-06). 성공·실패 모두 활동 로그에 남긴다.
+    void syncMagazine(Long adminId);
+
     // 장르 매핑·곡 장르 지정(ADM-07). genreId null은 각각 '매핑 안 함'·지정 해제다.
     void saveGenreMapping(Long adminId, String itunesGenre, Long genreId);
 
