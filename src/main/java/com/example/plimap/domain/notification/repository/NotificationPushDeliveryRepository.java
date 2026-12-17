@@ -25,7 +25,7 @@ public class NotificationPushDeliveryRepository {
         return jdbc.sql("""
                 WITH candidate AS (
                     SELECT id FROM notification_push_outbox
-                    WHERE status = 'PENDING' AND admission_block_reason IS NULL
+                    WHERE status = 'PENDING' AND admission_block_reason IS NULL AND digest_parent_id IS NULL
                       AND available_at <= clock_timestamp() AND expires_at > clock_timestamp()
                       AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     ORDER BY available_at, id FOR UPDATE SKIP LOCKED LIMIT 1
@@ -63,45 +63,76 @@ public class NotificationPushDeliveryRepository {
                 """).param("id", id).param("lease", lease).query(Boolean.class).single();
     }
 
-    public boolean isEligible(Long id) {
+    private static final String ELIGIBLE_ACTIVITY = """
+            actor.status = 'ACTIVE' AND actor.deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM notification_settings settings WHERE settings.member_id = o.recipient_id
+                AND ((o.type IN ('PIN_LIKED','PIN_SAVED') AND NOT settings.like_and_save_enabled)
+                    OR (o.type = 'FOLLOW' AND NOT settings.follow_enabled)))
+            AND NOT EXISTS (SELECT 1 FROM member_block b
+                WHERE (b.blocker_id, b.blocked_id) IN
+                      ((o.recipient_id, o.actor_id), (o.actor_id, o.recipient_id)))
+            AND (
+                (o.type = 'FOLLOW' AND EXISTS (SELECT 1 FROM member_follow f
+                    WHERE f.follower_id = o.actor_id AND f.following_id = o.recipient_id))
+                OR (o.type = 'PIN_LIKED' AND EXISTS (
+                    SELECT 1 FROM pin p JOIN pin_like l ON l.pin_id = p.id
+                    WHERE p.id = o.pin_id AND p.member_id = o.recipient_id
+                      AND p.deleted_at IS NULL AND p.report_count < :threshold
+                      AND l.member_id = o.actor_id))
+            )
+            """;
+
+    public boolean isEligible(Long id, Instant now) {
         return jdbc.sql("""
                 SELECT EXISTS (
                     SELECT 1 FROM notification_push_outbox o
                     JOIN member receiver ON receiver.id = o.recipient_id
-                    JOIN member actor ON actor.id = o.actor_id
+                    LEFT JOIN member actor ON actor.id = o.actor_id
                     WHERE o.id = :id AND o.status = 'PENDING' AND o.admission_block_reason IS NULL
-                      AND o.expires_at > clock_timestamp()
+                      AND o.digest_parent_id IS NULL AND o.expires_at > :now
                       AND receiver.status = 'ACTIVE' AND receiver.deleted_at IS NULL
-                      AND actor.status = 'ACTIVE' AND actor.deleted_at IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM notification_settings settings WHERE settings.member_id = o.recipient_id
-                          AND ((o.type IN ('PIN_LIKED','PIN_SAVED') AND NOT settings.like_and_save_enabled)
-                              OR (o.type = 'FOLLOW' AND NOT settings.follow_enabled)))
-                      AND NOT EXISTS (SELECT 1 FROM member_block b
-                          WHERE (b.blocker_id, b.blocked_id) IN
-                                ((o.recipient_id, o.actor_id), (o.actor_id, o.recipient_id)))
-                      AND (
-                        (o.type = 'FOLLOW' AND EXISTS (SELECT 1 FROM member_follow f
-                            WHERE f.follower_id = o.actor_id AND f.following_id = o.recipient_id))
-                        OR
-                        (o.type = 'PIN_LIKED' AND EXISTS (
-                            SELECT 1 FROM pin p JOIN pin_like l ON l.pin_id = p.id
-                            WHERE p.id = o.pin_id AND p.member_id = o.recipient_id
-                              AND p.deleted_at IS NULL AND p.report_count < :threshold
-                              AND l.member_id = o.actor_id))
-                      )
-                )
-                """).param("id", id)
+                      AND (o.type = 'NIGHT_DIGEST' OR (
+                """ + ELIGIBLE_ACTIVITY + ")))")
+                .param("id", id).param("now", now.atOffset(ZoneOffset.UTC))
                 .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
                 .query(Boolean.class).single();
     }
 
-    public void cancel(Long id) {
+    public Optional<PushContent> digestContent(Long parentId, Long memberId, Instant now, Instant cutoff) {
+        return jdbc.sql("""
+                WITH eligible AS (
+                    SELECT DISTINCT ON (o.type, CASE WHEN o.type = 'PIN_LIKED' THEN o.pin_id ELSE o.notification_id END)
+                        o.type, o.pin_id, o.actor_id, o.notification_id, actor.nickname, o.created_at, o.id
+                    FROM notification_push_outbox o
+                    JOIN member actor ON actor.id = o.actor_id
+                    JOIN notification n ON n.id = o.notification_id AND n.recipient_id = o.recipient_id AND n.type = o.type
+                    WHERE o.digest_parent_id = :parent AND o.recipient_id = :member
+                      AND o.status = 'PENDING' AND o.expires_at > :now
+                      AND n.read_at IS NULL AND n.withdrawn_at IS NULL AND n.created_at > :cutoff
+                      AND
+                """ + ELIGIBLE_ACTIVITY + """
+                    ORDER BY o.type, CASE WHEN o.type = 'PIN_LIKED' THEN o.pin_id ELSE o.notification_id END,
+                             o.created_at DESC, o.id DESC
+                )
+                SELECT *, count(*) OVER () AS item_count FROM eligible ORDER BY created_at DESC, id DESC LIMIT 1
+                """).param("parent", parentId).param("member", memberId)
+                .param("now", now.atOffset(ZoneOffset.UTC)).param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
+                .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
+                .query((rs, row) -> {
+                    long count = rs.getLong("item_count");
+                    return count > 1 ? new PushContent("NIGHT_DIGEST", null, null, null, null, count)
+                            : new PushContent(rs.getString("type"), rs.getObject("pin_id", Long.class),
+                                    rs.getLong("actor_id"), rs.getLong("notification_id"), rs.getString("nickname"), count);
+                }).optional();
+    }
+
+    public void cancel(Long id, Instant now) {
         jdbc.sql("""
                 UPDATE notification_push_outbox SET status =
-                    CASE WHEN expires_at <= clock_timestamp() THEN 'EXPIRED' ELSE 'CANCELLED' END,
+                    CASE WHEN expires_at <= :now THEN 'EXPIRED' ELSE 'CANCELLED' END,
                     updated_at = clock_timestamp()
                 WHERE id = :id AND status = 'PENDING'
-                """).param("id", id).update();
+                """).param("id", id).param("now", now.atOffset(ZoneOffset.UTC)).update();
         jdbc.sql("""
                 UPDATE notification_push_delivery SET status = 'CANCELLED', updated_at = clock_timestamp()
                 WHERE outbox_id = :id AND status IN ('PENDING','RETRY')
@@ -138,9 +169,10 @@ public class NotificationPushDeliveryRepository {
     public Optional<Attempt> findAttempt(Long outboxId, Long deliveryId) {
         return jdbc.sql("""
                 SELECT d.token, p.session_id, p.registration_version, p.attempts + 1 AS attempt,
-                       o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id
+                       o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id, actor.nickname
                 FROM notification_push_delivery p
                 JOIN notification_push_outbox o ON o.id = p.outbox_id
+                LEFT JOIN member actor ON actor.id = o.actor_id
                 JOIN device_token d ON d.fcm_session_id = p.session_id
                   AND d.member_id = o.recipient_id AND d.registration_version = p.registration_version
                 JOIN fcm_session s ON s.id = d.fcm_session_id AND s.member_id = d.member_id
@@ -151,7 +183,10 @@ public class NotificationPushDeliveryRepository {
                 .query((rs, row) -> new Attempt(rs.getString("token"), rs.getObject("session_id", UUID.class),
                         rs.getObject("registration_version", UUID.class), rs.getInt("attempt"),
                         rs.getString("type"), rs.getObject("pin_id", Long.class), rs.getLong("actor_id"),
-                        rs.getObject("notification_id", Long.class), rs.getLong("outbox_id"))).optional();
+                        rs.getObject("notification_id", Long.class), rs.getLong("outbox_id"))
+                        .withContent(new PushContent(rs.getString("type"), rs.getObject("pin_id", Long.class),
+                                rs.getObject("actor_id", Long.class), rs.getObject("notification_id", Long.class),
+                                rs.getString("nickname"), 0), null)).optional();
     }
 
     public void markSending(Long deliveryId) {
@@ -177,24 +212,36 @@ public class NotificationPushDeliveryRepository {
                 .param("id", outboxId).query(Long.class).optional();
     }
 
-    public void parkAdmission(Long id, UUID lease, String reason, Instant now) {
-        jdbc.sql("""
-                UPDATE notification_push_outbox SET admission_block_reason = :reason, admission_blocked_at = :now,
+    public void suppressAdmission(Long id, UUID lease, String reason, Instant now) {
+        int changed = jdbc.sql("""
+                UPDATE notification_push_outbox SET status = 'CANCELLED', admission_block_reason = :reason, admission_blocked_at = :now,
                     lease_id = NULL, lease_until = NULL, updated_at = :now
                 WHERE id = :id AND lease_id = :lease AND lease_until > clock_timestamp()
                     AND status = 'PENDING' AND admission_block_reason IS NULL
                 """).param("id", id).param("lease", lease).param("reason", reason)
                 .param("now", now.atOffset(ZoneOffset.UTC)).update();
+        if (changed == 1) {
+            jdbc.sql("""
+                    UPDATE notification_push_delivery SET status = 'CANCELLED', failure_reason = :reason,
+                        updated_at = :now WHERE outbox_id = :id AND status IN ('PENDING','RETRY')
+                    """).param("id", id).param("reason", reason).param("now", now.atOffset(ZoneOffset.UTC)).update();
+        }
     }
 
-    public void record(Long deliveryId, String status, String reason, int delaySeconds) {
+    public void record(Long deliveryId, String status, String reason, int delaySeconds, Instant retryAfter) {
+        // PostgreSQL의 마이크로초 정밀도로 내림되어 Retry-After 전에 재시도하는 것을 방지한다.
+        Instant roundedRetryAfter = retryAfter;
+        if (retryAfter != null && retryAfter.getNano() % 1000 != 0) {
+            roundedRetryAfter = retryAfter.truncatedTo(java.time.temporal.ChronoUnit.MICROS).plusNanos(1000);
+        }
         jdbc.sql("""
                 UPDATE notification_push_delivery SET status = CASE WHEN :status = 'RETRY' AND NOT EXISTS (SELECT 1 FROM notification_push_outbox o WHERE o.id = notification_push_delivery.outbox_id AND o.status = 'PENDING' AND o.expires_at > clock_timestamp()) THEN 'CANCELLED' ELSE :status END, failure_reason = :reason,
-                    next_attempt_at = clock_timestamp() + :delay * interval '1 second',
+                    next_attempt_at = GREATEST(clock_timestamp() + :delay * interval '1 second', :retryAfter),
                     updated_at = clock_timestamp()
                 WHERE id = :id AND status = 'SENDING'
                 """).param("id", deliveryId).param("status", status).param("reason", reason)
-                .param("delay", delaySeconds).update();
+                .param("delay", delaySeconds).param("retryAfter", roundedRetryAfter == null ? null : roundedRetryAfter.atOffset(ZoneOffset.UTC),
+                        java.sql.Types.TIMESTAMP_WITH_TIMEZONE).update();
     }
 
     public void finish(Long id, UUID lease) {
@@ -203,13 +250,15 @@ public class NotificationPushDeliveryRepository {
                     status = CASE WHEN EXISTS (SELECT 1 FROM notification_push_delivery d
                         WHERE d.outbox_id = o.id AND d.status IN ('PENDING','RETRY','SENDING'))
                         THEN 'PENDING' ELSE 'COMPLETED' END,
-                    available_at = LEAST(o.expires_at - interval '1 microsecond',
+                    available_at = LEAST(o.expires_at,
                         COALESCE((SELECT min(d.next_attempt_at) FROM notification_push_delivery d
                         WHERE d.outbox_id = o.id AND d.status IN ('PENDING','RETRY')), o.available_at)),
                     lease_id = NULL, lease_until = NULL, updated_at = clock_timestamp()
                 WHERE o.id = :id AND lease_id = :lease AND status = 'PENDING'
                 """).param("id", id).param("lease", lease).update();
     }
+
+    public record PushContent(String type, Long pinId, Long actorId, Long notificationId, String nickname, long count) {}
 
     // 토큰이 자동 생성된 toString()에 포함되지 않도록 일반 클래스를 사용한다.
     @lombok.Getter
@@ -224,5 +273,13 @@ public class NotificationPushDeliveryRepository {
         private final Long actorId;
         private final Long notificationId;
         private final Long outboxId;
+        private PushContent content;
+        private Instant preparedAt;
+
+        public Attempt withContent(PushContent content, Instant preparedAt) {
+            this.content = content;
+            this.preparedAt = preparedAt;
+            return this;
+        }
     }
 }

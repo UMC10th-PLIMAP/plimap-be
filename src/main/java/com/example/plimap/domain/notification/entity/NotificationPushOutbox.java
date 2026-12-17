@@ -55,6 +55,8 @@ public class NotificationPushOutbox extends BaseEntity {
 
     private Instant admissionBlockedAt;
 
+    private Long digestParentId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PushOutboxStatus status;

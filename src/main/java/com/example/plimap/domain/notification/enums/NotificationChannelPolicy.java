@@ -14,12 +14,13 @@ public enum NotificationChannelPolicy {
     FIRST_PIN_REMINDER(Channel.IN_APP),
     REPORT_RESOLVED(Channel.IN_APP),
     SUSPENSION_LIFTED(Channel.IN_APP),
-    SUSPENSION(Channel.PUSH);
+    SUSPENSION(Channel.PUSH),
+    NIGHT_DIGEST(Channel.PUSH);
 
     private final Channel channel;
 
     public boolean createsPushCandidate() {
-        return channel != Channel.IN_APP;
+        return channel != Channel.IN_APP && this != NIGHT_DIGEST;
     }
 
     public static NotificationChannelPolicy forInAppType(NotificationType type) {

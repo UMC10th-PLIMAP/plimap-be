@@ -44,11 +44,11 @@ class FcmSendServiceImplTest {
     @CsvSource({"500,INTERNAL", "429,QUOTA_EXCEEDED", "503,UNAVAILABLE", "401,OTHER", "403,OTHER", "404,OTHER", "400,INVALID_ARGUMENT", "302,OTHER"})
     void 오류와_리다이렉트에서도_POST는_한번만_수행한다(int status, String reason) throws Exception {
         try (var fixture = new Fixture(status, "{}", "120")) {
-            Instant earliest = Instant.now().plusSeconds(120);
             assertThatThrownBy(() -> fixture.service().send("mock-token", "제목", "본문", Map.of()))
                     .isInstanceOfSatisfying(FcmSendFailure.class, failure -> {
                         assertThat(failure.getReason().name()).isEqualTo(reason);
-                        assertThat(failure.getRetryAfter()).isAfterOrEqualTo(earliest);
+                        assertThat(failure.getRetryAfterSeconds()).isEqualTo(120);
+                        assertThat(failure.getRetryAfter()).isNull();
                         assertThat(failure.getCause()).isNull();
                     });
             assertThat(fixture.requests.get()).isEqualTo(1);

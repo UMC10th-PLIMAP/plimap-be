@@ -27,6 +27,7 @@ class NotificationPushAdmissionCommandServiceImplTest {
     @Mock private NotificationPushAdmissionRepository admissions;
     @Mock private MemberInteractionLock members;
     @Mock private NotificationTimeRepository time;
+    @Mock private com.example.plimap.domain.notification.repository.NotificationPushNightRepository nights;
     private NotificationPushAdmissionCommandServiceImpl service;
     private final Instant now = Instant.parse("2026-12-16T03:00:00Z");
     private final LocalDate date = LocalDate.parse("2026-12-16");
@@ -35,7 +36,7 @@ class NotificationPushAdmissionCommandServiceImplTest {
     @BeforeEach
     void 준비한다() {
         service = new NotificationPushAdmissionCommandServiceImpl(deliveries, admissions, members, time,
-                new NotificationPushAdmissionPolicy());
+                new NotificationPushAdmissionPolicy(), nights);
     }
 
     @Test
@@ -48,8 +49,8 @@ class NotificationPushAdmissionCommandServiceImplTest {
         var ordered = inOrder(members, deliveries, time, admissions);
         ordered.verify(members).lock(List.of(1L));
         ordered.verify(deliveries).lockLease(10L, lease);
-        ordered.verify(deliveries).findAttempt(10L, 20L);
         ordered.verify(time).currentTime();
+        ordered.verify(deliveries).findAttempt(10L, 20L);
         ordered.verify(admissions).insert(1L, 10L, date, now);
         ordered.verify(admissions).savePinGate(1L, 30L, 10L, now.plusSeconds(3600));
         ordered.verify(deliveries).markSending(20L);
@@ -90,9 +91,9 @@ class NotificationPushAdmissionCommandServiceImplTest {
         // when
         assertThat(service.prepare(10L, 20L, lease)).isNull();
         // then
-        verify(deliveries).parkAdmission(10L, lease, "DAILY_LIMIT", now);
+        verify(deliveries).suppressAdmission(10L, lease, "DAILY_LIMIT", now);
         verify(deliveries, never()).markSending(any());
-        verify(deliveries, never()).cancel(any());
+        verify(deliveries, never()).cancel(any(), any());
         verify(admissions, never()).insert(any(), any(), any(), any());
     }
 
@@ -101,13 +102,14 @@ class NotificationPushAdmissionCommandServiceImplTest {
         // given
         when(deliveries.findRecipient(10L)).thenReturn(Optional.of(1L));
         when(deliveries.lockLease(10L, lease)).thenReturn(true);
-        when(deliveries.isEligible(10L)).thenReturn(true);
+        when(deliveries.isEligible(10L, now)).thenReturn(true);
         when(deliveries.hasSendBudget(10L, lease)).thenReturn(true);
+        when(time.currentTime()).thenReturn(now);
         // when
         assertThat(service.prepare(10L, 20L, lease)).isNull();
         // then
         verify(deliveries).rejectUnavailable(20L);
-        verifyNoInteractions(time, admissions);
+        verifyNoInteractions(admissions);
     }
 
     @Test
@@ -137,7 +139,7 @@ class NotificationPushAdmissionCommandServiceImplTest {
     private Attempt validAttempt(String type) {
         when(deliveries.findRecipient(10L)).thenReturn(Optional.of(1L));
         when(deliveries.lockLease(10L, lease)).thenReturn(true);
-        when(deliveries.isEligible(10L)).thenReturn(true);
+        when(deliveries.isEligible(10L, now)).thenReturn(true);
         when(deliveries.hasSendBudget(10L, lease)).thenReturn(true);
         when(time.currentTime()).thenReturn(now);
         Attempt attempt = new Attempt("mock-only", UUID.randomUUID(), UUID.randomUUID(), 1, type,

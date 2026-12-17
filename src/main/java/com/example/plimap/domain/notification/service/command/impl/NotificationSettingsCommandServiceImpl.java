@@ -33,7 +33,6 @@ public class NotificationSettingsCommandServiceImpl implements NotificationSetti
                 !current.likeAndSaveEnabled() && likes ? now : current.likeAndSaveEnabledSince(),
                 !current.followEnabled() && follow ? now : current.followEnabledSince());
         repository.save(memberId, next);
-        repository.cancelDisabled(memberId, next);
         return NotificationSettingsResponse.from(next);
     }
 }

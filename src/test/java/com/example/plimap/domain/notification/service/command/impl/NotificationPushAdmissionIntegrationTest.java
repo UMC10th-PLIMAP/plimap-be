@@ -21,12 +21,11 @@ import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import jakarta.persistence.EntityManager;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -63,6 +62,7 @@ class NotificationPushAdmissionIntegrationTest {
     @Autowired private NotificationPushAdmissionRepository history;
     @Autowired private NotificationPushDeliveryRepository deliveries;
     @Autowired private NotificationSettingsCommandService settings;
+    @Autowired private NotificationReadCommandService reads;
     @Autowired private NotificationPushAdmissionPolicy policy;
     @Autowired private EntityManager em;
     @MockitoSpyBean private NotificationTimeRepository time;
@@ -78,7 +78,10 @@ class NotificationPushAdmissionIntegrationTest {
     void 준비한다() {
         jdbc.update("UPDATE notification_push_outbox SET status = 'CANCELLED' WHERE status = 'PENDING'");
         sender = mock(FcmSendService.class);
-        worker = worker(Clock.systemUTC());
+        Instant noon = time.currentTime().atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+                .atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
+        doReturn(noon).when(time).currentTime();
+        worker = worker();
         recipient = member();
         actor = member();
         memberCommands.follow(actor, recipient);
@@ -89,7 +92,7 @@ class NotificationPushAdmissionIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {8, 9, 10})
-    void 일일_9건_10건까지_허용하고_11번째는_시도없이_보류한다(int alreadyUsed) {
+    void 일일_9건_10건까지_허용하고_11번째는_시도없이_종료한다(int alreadyUsed) {
         // given
         seed(alreadyUsed, policy.quotaDate(time.currentTime()));
         // when
@@ -103,7 +106,7 @@ class NotificationPushAdmissionIntegrationTest {
             verifyNoInteractions(sender);
             assertThat(blockReason(outbox)).isEqualTo("DAILY_LIMIT");
             assertThat(jdbc.queryForObject("SELECT status FROM notification_push_outbox WHERE id = ?", String.class, outbox))
-                    .isEqualTo("PENDING");
+                    .isEqualTo("CANCELLED");
             assertThat(attempts(outbox)).isZero();
             var nextClaim = transactions.execute(tx -> deliveries.claim(UUID.randomUUID()));
             assertThat(nextClaim).isEmpty();
@@ -137,13 +140,14 @@ class NotificationPushAdmissionIntegrationTest {
         if (type.equals("PIN_LIKED")) {
             makeLike(outbox, pin(recipient));
         }
-        Instant beforeMidnight = policy.quotaDate(time.currentTime()).atTime(23, 59, 59)
+        Instant beforeMidnight = policy.quotaDate(time.currentTime()).atTime(20, 59, 59)
                 .atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant();
+        jdbc.update("UPDATE notification_push_outbox SET expires_at = clock_timestamp() + interval '2 days' WHERE id = ?", outbox);
         doReturn(beforeMidnight).when(time).currentTime();
         when(sender.send(any(), any(), any(), any())).thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE));
         worker.poll();
         // when
-        doReturn(beforeMidnight.plusSeconds(1)).when(time).currentTime();
+        doReturn(beforeMidnight.plusSeconds(39601)).when(time).currentTime();
         makeDue();
         worker.poll();
         makeDue();
@@ -151,11 +155,11 @@ class NotificationPushAdmissionIntegrationTest {
         // then
         assertThat(count()).isEqualTo(2);
         assertThat(history.count(recipient, policy.quotaDate(beforeMidnight))).isEqualTo(1);
-        assertThat(history.count(recipient, policy.quotaDate(beforeMidnight.plusSeconds(1)))).isEqualTo(1);
+        assertThat(history.count(recipient, policy.quotaDate(beforeMidnight.plusSeconds(39601)))).isEqualTo(1);
         assertThat(attempts(outbox)).isEqualTo(3);
         if (type.equals("PIN_LIKED")) {
-            assertThat(jdbc.queryForObject("SELECT next_allowed_at FROM notification_push_pin_gate WHERE member_id = ?",
-                    OffsetDateTime.class, recipient).toInstant()).isEqualTo(beforeMidnight.plusSeconds(3600));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_pin_gate WHERE member_id = ?",
+                    Long.class, recipient)).isZero();
         }
     }
 
@@ -299,7 +303,7 @@ class NotificationPushAdmissionIntegrationTest {
     }
 
     @Test
-    void 한도초과로_보류된_후보도_OFF후_ON으로_되살아나지_않는다() {
+    void 한도초과로_종료된_후보도_OFF후_ON으로_되살아나지_않는다() {
         // given
         seed(10, policy.quotaDate(time.currentTime()));
         worker.poll();
@@ -361,12 +365,10 @@ class NotificationPushAdmissionIntegrationTest {
         assertThat(attempts(outbox)).isEqualTo(1);
     }
 
-    @ParameterizedTest
-    @ValueSource(longs = {-3600, 3600})
-    void 앱시계가_앞서거나_늦어도_DB시각으로_할당한다(long offset) {
+    @Test
+    void 발송_정책과_이력은_동일한_DB_기준시각을_사용한다() {
         // given
         Instant before = time.currentTime();
-        worker = worker(Clock.fixed(before.plusSeconds(offset), ZoneOffset.UTC));
         // when
         worker.poll();
         Instant after = time.currentTime();
@@ -452,8 +454,376 @@ class NotificationPushAdmissionIntegrationTest {
         verifyNoInteractions(sender);
     }
 
-    private NotificationPushWorker worker(Clock clock) {
-        return new NotificationPushWorker(deliveries, sender, sessions, transactions, admissions, clock);
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void 동일_PIN_좋아요_다섯건은_한건으로_묶고_팔로우를_개별_집계한다(int followers) {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        Long pin = pin(recipient);
+        makeLike(outbox, pin);
+        Long notice = attachLikeNotice(outbox, pin, actor);
+        routeNight(outbox);
+        for (int i = 0; i < 4; i++) {
+            Long liker = member();
+            jdbc.update("INSERT INTO pin_like (pin_id, member_id) VALUES (?, ?)", pin, liker);
+            Long child = candidate(recipient, liker, pin);
+            jdbc.update("UPDATE notification_push_outbox SET notification_id = ? WHERE id = ?", notice, child);
+            routeNight(child);
+        }
+        for (int i = 0; i < followers; i++) {
+            routeNight(newFollow());
+        }
+        Long parent = digestId();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE digest_parent_id = ?",
+                Long.class, parent)).isEqualTo(5 + followers);
+        // when
+        openDigest(parent, night, 0);
+        jdbc.update("UPDATE notification_push_outbox SET available_at = clock_timestamp() - interval '2 seconds' WHERE digest_parent_id = ?", parent);
+        worker.poll();
+        // then
+        if (followers == 0) {
+            verify(sender).send(any(), eq("PLIMAP"), org.mockito.ArgumentMatchers.endsWith("님이 내 핀을 좋아해요. 🎵"),
+                    argThat(data -> "PIN_LIKED".equals(data.get("type")) && "PIN_DETAIL".equals(data.get("landing"))
+                            && pin.toString().equals(data.get("pinId")) && parent.toString().equals(data.get("pushId"))));
+        } else {
+            verify(sender).send(any(), eq("PLIMAP"), eq("밤사이 새 소식 " + (1 + followers) + "개가 도착했어요."),
+                    argThat(data -> "NIGHT_DIGEST".equals(data.get("type"))
+                            && "NOTIFICATION_LIST".equals(data.get("landing"))
+                            && Integer.toString(1 + followers).equals(data.get("count"))));
+        }
+        assertThat(count()).isEqualTo(1);
+        assertThat(history.findPinNextAllowedAt(recipient, pin)).isEmpty();
+        assertThat(attempts(outbox)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"READ", "READ_ALL", "OFF", "UNFOLLOW", "MISSING", "BLOCK"})
+    void 읽음_OFF_관계취소_차단_참조유실은_묶음에서도_발송하지_않는다(String reason) {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        switch (reason) {
+            case "READ_ALL" -> { }
+            case "READ" -> jdbc.update("UPDATE notification SET read_at = clock_timestamp() WHERE recipient_id = ?", recipient);
+            case "OFF" -> settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false));
+            case "UNFOLLOW" -> memberCommands.unfollow(actor, recipient);
+            case "MISSING" -> jdbc.update("DELETE FROM notification WHERE recipient_id = ?", recipient);
+            case "BLOCK" -> memberCommands.block(recipient, actor);
+            default -> throw new AssertionError(reason);
+        }
+        // when
+        openDigest(parent, night, 0);
+        if (reason.equals("READ_ALL")) {
+            reads.markAllRead(recipient);
+        }
+        worker.poll();
+        // then
+        verifyNoInteractions(sender);
+        assertThat(count()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 7199, 7200})
+    void 아침_묶음은_08시부터_10시_직전까지만_발송한다(long fromRelease) {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        // when
+        openDigest(parent, night, fromRelease);
+        worker.poll();
+        // then
+        if (fromRelease < 0 || fromRelease >= 7200) {
+            verifyNoInteractions(sender);
+            assertThat(count()).isZero();
+        } else {
+            verify(sender).send(any(), any(), any(), argThat(data -> "MEMBER_FEED".equals(data.get("landing"))));
+            assertThat(count()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void 묶음구성_확정후_읽음이_바뀌면_남은_기기의_payload만_다시_계산한다() {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long second = newFollow();
+        routeNight(second);
+        Long parent = digestId();
+        UUID another = sessions.create(recipient, Duration.ofDays(14));
+        sessions.register(recipient, another, "mock-digest-device-" + UUID.randomUUID());
+        var observed = new java.util.ArrayList<String>();
+        when(sender.send(any(), any(), any(), any())).thenAnswer(call -> {
+            java.util.Map<String, String> data = call.getArgument(3);
+            observed.add(data.get("type"));
+            jdbc.update("UPDATE notification SET read_at = clock_timestamp() WHERE id = "
+                    + "(SELECT notification_id FROM notification_push_outbox WHERE id = ?)", second);
+            return "accepted";
+        });
+        // when
+        openDigest(parent, night, 0);
+        worker.poll();
+        // then
+        assertThat(observed).containsExactly("NIGHT_DIGEST", "FOLLOW");
+        assertThat(count()).isEqualTo(1);
+        assertThat(attempts(parent)).isEqualTo(2);
+    }
+
+    @Test
+    void 발송시도_후_야간진입은_원본_및_시도수명과_재시도를_보존한다() {
+        // given
+        Instant night = tonight();
+        when(sender.send(any(), any(), any(), any())).thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE));
+        worker.poll();
+        makeDue();
+        OffsetDateTime originalExpiry = jdbc.queryForObject("SELECT expires_at FROM notification_push_outbox WHERE id = ?",
+                OffsetDateTime.class, outbox);
+        doReturn(night).when(time).currentTime();
+        // when
+        worker.poll();
+        // then
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND type = 'NIGHT_DIGEST'",
+                Long.class, recipient)).isZero();
+        assertThat(jdbc.queryForObject("SELECT expires_at FROM notification_push_outbox WHERE id = ?",
+                OffsetDateTime.class, outbox)).isEqualTo(originalExpiry);
+        assertThat(count()).isEqualTo(1);
+        assertThat(attempts(outbox)).isEqualTo(1);
+        verify(sender).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void 동시에_보류되는_원본은_같은_부모에_한번씩_연결된다() throws Exception {
+        // given
+        doReturn(tonight()).when(time).currentTime();
+        Long second = newFollow();
+        UUID firstLease = lease(outbox);
+        UUID secondLease = lease(second);
+        // when
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> admissions.route(outbox, firstLease));
+            var next = executor.submit(() -> admissions.route(second, secondLease));
+            assertThat(first.get(10, TimeUnit.SECONDS)).isFalse();
+            assertThat(next.get(10, TimeUnit.SECONDS)).isFalse();
+        }
+        // then
+        Long parent = digestId();
+        assertThat(jdbc.queryForList("SELECT id FROM notification_push_outbox WHERE digest_parent_id = ?",
+                Long.class, parent)).containsExactlyInAnyOrder(outbox, second);
+        assertThat(admissions.route(outbox, firstLease)).isFalse();
+        assertThat(count()).isZero();
+    }
+
+    @Test
+    void 서로다른_PIN과_두번째_기기의_재시도도_묶음_한건만_집계한다() {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        Long firstPin = pin(recipient);
+        makeLike(outbox, firstPin);
+        attachLikeNotice(outbox, firstPin, actor);
+        routeNight(outbox);
+        Long secondPin = pin(recipient);
+        Long second = candidate(recipient, actor, secondPin);
+        attachLikeNotice(second, secondPin, actor);
+        routeNight(second);
+        Long parent = digestId();
+        UUID another = sessions.create(recipient, Duration.ofDays(14));
+        sessions.register(recipient, another, "mock-retry-digest-" + UUID.randomUUID());
+        when(sender.send(any(), any(), any(), any()))
+                .thenReturn("accepted")
+                .thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNAVAILABLE))
+                .thenReturn("accepted");
+        // when
+        openDigest(parent, night, 0);
+        worker.poll();
+        jdbc.update("UPDATE notification_push_delivery SET next_attempt_at = clock_timestamp() WHERE outbox_id = ?", parent);
+        openDigest(parent, night, 100);
+        worker.poll();
+        // then
+        verify(sender, times(3)).send(any(), any(), eq("밤사이 새 소식 2개가 도착했어요."), any());
+        assertThat(count()).isEqualTo(1);
+        assertThat(attempts(parent)).isEqualTo(3);
+        assertThat(history.findPinNextAllowedAt(recipient, firstPin)).isEmpty();
+        assertThat(history.findPinNextAllowedAt(recipient, secondPin)).isEmpty();
+    }
+
+    @Test
+    void 일반_묶음도_일일_한도에서_종료하고_재개하지_않는다() {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        openDigest(parent, night, 0);
+        seed(10, policy.quotaDate(time.currentTime()));
+        // when
+        worker.poll();
+        worker.poll();
+        // then
+        verifyNoInteractions(sender);
+        assertThat(count()).isEqualTo(10);
+        assertThat(blockReason(parent)).isEqualTo("DAILY_LIMIT");
+        assertThat(attempts(parent)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM notification_push_outbox WHERE id = ?", String.class, outbox))
+                .isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void 묶음을_확정하고_워커가_중단되어도_같은_부모와_Delivery로_발송한다() throws Exception {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        openDigest(parent, night, 0);
+        UUID oldLease = UUID.randomUUID();
+        Long originalDelivery = initialize(parent, oldLease);
+        jdbc.update("UPDATE notification_push_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE id = ?", parent);
+        // when
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(worker::poll);
+            var second = executor.submit(worker()::poll);
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+        // then
+        verify(sender).send(any(), any(), any(), argThat(data -> parent.toString().equals(data.get("pushId"))));
+        assertThat(jdbc.queryForList("SELECT id FROM notification_push_delivery WHERE outbox_id = ?", Long.class, parent))
+                .containsExactly(originalDelivery);
+        assertThat(count()).isEqualTo(1);
+    }
+
+    @Test
+    void 묶음_대기중_OFF에서_ON으로_복구하면_발송시점_설정을_따른다() {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false));
+        settings.updateSettings(recipient, new NotificationSettingsRequest(null, true, false));
+        // when
+        openDigest(parent, night, 0);
+        worker.poll();
+        // then
+        verify(sender).send(any(), any(), any(), argThat(data -> "FOLLOW".equals(data.get("type"))));
+        assertThat(count()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LIKE_CANCELLED", "PIN_HIDDEN"})
+    void 좋아요_취소나_PIN_숨김이_발송_전_발생하면_묶음에서_제외한다(String reason) {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        Long pin = pin(recipient);
+        makeLike(outbox, pin);
+        attachLikeNotice(outbox, pin, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        if (reason.equals("LIKE_CANCELLED")) {
+            jdbc.update("DELETE FROM pin_like WHERE pin_id = ? AND member_id = ?", pin, actor);
+        } else {
+            jdbc.update("UPDATE pin SET report_count = 10 WHERE id = ?", pin);
+        }
+        // when
+        openDigest(parent, night, 0);
+        worker.poll();
+        // then
+        verifyNoInteractions(sender);
+        assertThat(count()).isZero();
+    }
+
+    @Test
+    void 오래된_묶음_정리는_원본과_Delivery를_삭제하고_인앱과_집계이력을_보존한다() {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        openDigest(parent, night, 0);
+        worker.poll();
+        jdbc.update("""
+                UPDATE notification_push_outbox SET expires_at = clock_timestamp() - interval '31 days',
+                    available_at = clock_timestamp() - interval '32 days' WHERE id = ?
+                """, parent);
+        // when
+        admissions.deleteExpiredHistoryBatch();
+        // then
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE id IN (?, ?)",
+                Long.class, parent, outbox)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_delivery WHERE outbox_id = ?",
+                Long.class, parent)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE recipient_id = ?", Long.class, recipient))
+                .isEqualTo(1);
+        assertThat(count()).isEqualTo(1);
+    }
+
+    private Instant tonight() {
+        return policy.quotaDate(time.currentTime()).atTime(21, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
+    }
+
+    private void openDigest(Long id, Instant night, long seconds) {
+        Instant release = com.example.plimap.domain.notification.service.NotificationPushNightPolicy.releaseAt(night).orElseThrow();
+        jdbc.update("UPDATE notification_push_outbox SET available_at = clock_timestamp() - interval '1 second' WHERE id = ?", id);
+        doReturn(release.plusSeconds(seconds)).when(time).currentTime();
+    }
+
+    private Long digestId() {
+        return jdbc.queryForObject("SELECT id FROM notification_push_outbox WHERE recipient_id = ? AND type = 'NIGHT_DIGEST'",
+                Long.class, recipient);
+    }
+
+    private UUID lease(Long id) {
+        UUID lease = UUID.randomUUID();
+        jdbc.update("UPDATE notification_push_outbox SET lease_id = ?, lease_until = clock_timestamp() + interval '120 seconds' WHERE id = ?",
+                lease, id);
+        return lease;
+    }
+
+    private void routeNight(Long id) {
+        assertThat(admissions.route(id, lease(id))).isFalse();
+    }
+
+    private Long attachLikeNotice(Long id, Long pin, Long liker) {
+        Long notice = jdbc.queryForObject("""
+                INSERT INTO notification (recipient_id, actor_id, pin_id, type)
+                VALUES (?, ?, ?, 'PIN_LIKED') RETURNING id
+                """, Long.class, recipient, liker, pin);
+        jdbc.update("UPDATE notification_push_outbox SET notification_id = ? WHERE id = ?", notice, id);
+        return notice;
+    }
+
+    private void attachFollowNotice(Long id, Long follower) {
+        jdbc.update("""
+                UPDATE notification_push_outbox SET notification_id = (
+                    SELECT max(id) FROM notification WHERE recipient_id = ? AND actor_id = ? AND type = 'FOLLOW')
+                WHERE id = ?
+                """, recipient, follower, id);
+    }
+
+    private Long newFollow() {
+        Long follower = member();
+        memberCommands.follow(follower, recipient);
+        Long id = candidate(recipient, follower, null);
+        attachFollowNotice(id, follower);
+        return id;
+    }
+
+    private NotificationPushWorker worker() {
+        return new NotificationPushWorker(deliveries, sender, sessions, transactions, admissions);
     }
 
     private Long member() {

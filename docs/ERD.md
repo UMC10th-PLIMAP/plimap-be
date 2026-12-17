@@ -1215,5 +1215,19 @@ erDiagram
     }
 ```
 
-Delivery의 기존 스키마와 FK는 변경하지 않는다. 보류된 Outbox도 PENDING이며 자동 선점만 제외한다.
+Delivery는 기존 스키마와 FK를 사용한다. V202612170900은 한도 초과로 보류된 PENDING과 미발송 Delivery를 CANCELLED로 종료한다.
 이력 정리 기준과 확정/잠정 정책은 [FCM_WORKER.md](FCM_WORKER.md)를 따른다.
+
+
+## 야간 묶음 Outbox
+
+`V202612170901__add_notification_night_digest.sql`에서 `notification_push_outbox.digest_parent_id` 자기 참조 FK를 추가한다. 부모는 NIGHT_DIGEST 유형이며 기존 deduplication_key 유일 제약에 회원과 해제 시각을 사용한다. 원본 한 행에는 부모 ID 하나를 기록하며 원본은 일반 선점 인덱스에서 제외한다.
+
+| 관계 | 삭제 처리 |
+|---|---|
+| 묶음 부모 → 원본 Outbox | digest_parent_id ON DELETE CASCADE |
+| 묶음 부모 → 기기 Delivery | 기존 outbox_id ON DELETE CASCADE |
+| 원본 Outbox → 인앱 알림 | 인앱 삭제 시 notification_id SET NULL. 참조를 잃은 원본은 묶음 검증에서 제외 |
+| 발송 제한 이력 | Outbox FK 없이 독립 보존 |
+
+정책상 대기가 기존 만료까지 이어지면 available_at과 expires_at이 같을 수 있다. Worker는 expires_at보다 앞선 시각에만 선점하며, 종료 묶음의 원본과 Delivery는 부모 정리 시 함께 삭제된다.

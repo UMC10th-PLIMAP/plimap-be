@@ -53,8 +53,8 @@ class NotificationPushAdmissionPolicyTest {
     }
 
     @Test
-    void 필수푸시도_일일_한도를_우회하지_않는다() {
+    void 필수푸시는_일일_한도에서_제외한다() {
         // when / then: 실제 필수 알림 생성/발송은 구현하지 않는다.
-        assertThat(policy.evaluate(false, false, 10, "SUSPENSION", null, Instant.now())).isEqualTo(Decision.DAILY_LIMIT);
+        assertThat(policy.evaluate(false, false, 10, "SUSPENSION", null, Instant.now())).isEqualTo(Decision.ALLOWED);
     }
 }

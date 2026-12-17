@@ -65,12 +65,13 @@ class FcmWorkerSchedulingConfigTest {
         var rows = mock(NotificationPushDeliveryRepository.class);
         when(rows.claim(any())).thenReturn(Optional.of(1L));
         when(rows.lockLease(any(), any())).thenReturn(true);
-        when(rows.isEligible(1L)).thenReturn(true);
         when(rows.hasSendBudget(any(), any())).thenReturn(true);
         when(rows.dueDeliveries(1L)).thenReturn(List.of(10L));
         var admissions = mock(NotificationPushAdmissionCommandService.class);
+        when(admissions.route(eq(1L), any())).thenReturn(true);
         when(admissions.prepare(eq(1L), eq(10L), any())).thenReturn(new Attempt("mock-only", UUID.randomUUID(),
-                UUID.randomUUID(), 1, "FOLLOW", null, 2L, 3L, 1L));
+                UUID.randomUUID(), 1, "FOLLOW", null, 2L, 3L, 1L).withContent(
+                new NotificationPushDeliveryRepository.PushContent("FOLLOW", null, 2L, 3L, "테스트", 0), Instant.now()));
         var registry = mock(NotificationEmitterRegistry.class);
         doAnswer(call -> { heartbeat.countDown(); return null; }).when(registry).sendHeartbeatToAll();
 
