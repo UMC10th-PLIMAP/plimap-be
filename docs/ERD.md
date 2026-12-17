@@ -28,6 +28,8 @@
 | **home** | weekly_track_ranking_snapshot | 기준일별 주간 곡 랭킹 스냅샷 |
 |  | weekly_track_ranking_item | 스냅샷별 곡 순위·PIN 수·장소 수·대표 지역·재생 시작 구간 |
 |  | ranking_excluded_track | 관리자가 주간 랭킹 집계에서 뺀 곡(어뷰징 대응) |
+|  | magazine_post | 홈 매거진에 쓰는 인스타그램 게시물(동기화 결과)과 노출 여부 |
+|  | magazine_sync_state | 마지막 매거진 동기화 시각·결과(행 1개) |
 | **todaysong** | today_song | 회원이 기분 이모지와 함께 공유한 곡의 30초 구간, 만료·보관·삭제 정보 |
 | **pin** | pin | 회원이 장소의 곡에 등록한 재생 구간·소개·피드 공개 여부·따봉 수·신고 카운트 |
 |  | tag | PIN 소개에 사용하는 고정 태그 카탈로그 |
@@ -78,6 +80,7 @@ place
 weekly_track_ranking_snapshot
    └── 1:N ─ weekly_track_ranking_item ─── N:1 ─ track (주간 곡 랭킹)
 ranking_excluded_track ─── 1:1 ─ track (랭킹 제외 곡)
+magazine_post, magazine_sync_state (독립 테이블, 인스타그램 동기화)
 
 member ─── N:N ─ member (via member_follow, 자기참조 팔로우)
 member ─── N:N ─ member (via member_block, 자기참조 차단)
@@ -120,8 +123,10 @@ AdminAction: PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS,
              PROFILE_PENALTY, NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE,
              MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE,
              GENRE_MAPPING_CHANGE, TRACK_GENRE_OVERRIDE,
-             TRACK_VIDEO_CHANGE, TRACK_PLAYBACK_FAILURE_CLEAR
-AdminActionTargetType: PIN, MEMBER, TRACK, GENRE_MAPPING
+             TRACK_VIDEO_CHANGE, TRACK_PLAYBACK_FAILURE_CLEAR,
+             MAGAZINE_VISIBILITY, MAGAZINE_SYNC
+AdminActionTargetType: PIN, MEMBER, TRACK, GENRE_MAPPING, MAGAZINE_POST
+MagazineSyncStatus: SUCCESS, FAILED
 ~~~
 
 | Enum | 표현하는 상태 | 저장 방식 |
@@ -1018,6 +1023,49 @@ CREATE TABLE ranking_excluded_track
     CONSTRAINT pk_ranking_excluded_track PRIMARY KEY (track_id),
     CONSTRAINT fk_ranking_excluded_track_track FOREIGN KEY (track_id) REFERENCES track (id)
 );
+~~~
+
+### magazine_post / magazine_sync_state
+
+홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물이다(ADM-06).
+게시물은 동기화로만 만들고 고치며, 관리자는 `visible`만 바꾼다. 새 게시물은 노출 ON으로 들어오고, 인스타그램에서 지운 게시물은 다음 동기화에서 지운다.
+인스타그램 CDN 이미지 주소는 만료되므로 `thumbnail_url`·`image_urls`는 동기화할 때마다 덮어쓴다.
+`title`은 캡션 첫 줄이 `- 문구` 형식일 때만 채운다. 슬롯은 저장하지 않고, 노출 게시물을 게시일 최신순으로 4개까지 배정해 조회 시 계산한다.
+`magazine_sync_state`는 마지막 동기화 결과를 담는 행 하나(`id = 1`)이며, 여러 인스턴스의 동기화를 이 행 잠금으로 순서대로 반영한다.
+
+~~~sql
+CREATE TABLE magazine_post
+(
+    id            BIGSERIAL,
+    instagram_id  VARCHAR(64) NOT NULL,
+    caption       TEXT,
+    title         VARCHAR(200),
+    media_type    VARCHAR(20) NOT NULL,
+    thumbnail_url TEXT,
+    image_urls    TEXT[]      NOT NULL DEFAULT '{}',
+    permalink     TEXT        NOT NULL,
+    posted_at     TIMESTAMPTZ NOT NULL,
+    visible       BOOLEAN     NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ NOT NULL,
+    updated_at    TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_magazine_post PRIMARY KEY (id),
+    CONSTRAINT uk_magazine_post_instagram_id UNIQUE (instagram_id)
+);
+
+CREATE INDEX idx_magazine_post_posted_at ON magazine_post (posted_at DESC);
+
+-- 마지막 동기화 결과. 행은 id = 1 하나만 둔다.
+CREATE TABLE magazine_sync_state
+(
+    id             SMALLINT    NOT NULL,
+    last_synced_at TIMESTAMPTZ,
+    last_status    VARCHAR(20),
+    last_error     VARCHAR(500),
+    CONSTRAINT pk_magazine_sync_state PRIMARY KEY (id),
+    CONSTRAINT ck_magazine_sync_state_single_row CHECK (id = 1)
+);
+
+INSERT INTO magazine_sync_state (id) VALUES (1);
 ~~~
 
 ### admin_action_log
