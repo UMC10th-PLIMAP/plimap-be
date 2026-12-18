@@ -64,9 +64,9 @@ public class NotificationPushDeliveryRepository {
     }
 
     private static final String ELIGIBLE_ACTIVITY = """
-            actor.status = 'ACTIVE' AND actor.deleted_at IS NULL
+            (o.type = 'PIN_SAVE_MILESTONE' OR (actor.status = 'ACTIVE' AND actor.deleted_at IS NULL))
             AND NOT EXISTS (SELECT 1 FROM notification_settings settings WHERE settings.member_id = o.recipient_id
-                AND ((o.type IN ('PIN_LIKED','PIN_SAVED') AND NOT settings.like_and_save_enabled)
+                AND ((o.type IN ('PIN_LIKED','PIN_SAVED','PIN_SAVE_MILESTONE') AND NOT settings.like_and_save_enabled)
                     OR (o.type = 'FOLLOW' AND NOT settings.follow_enabled)))
             AND NOT EXISTS (SELECT 1 FROM member_block b
                 WHERE (b.blocker_id, b.blocked_id) IN
@@ -79,6 +79,15 @@ public class NotificationPushDeliveryRepository {
                     WHERE p.id = o.pin_id AND p.member_id = o.recipient_id
                       AND p.deleted_at IS NULL AND p.report_count < :threshold
                       AND l.member_id = o.actor_id))
+                OR (o.type IN ('PIN_SAVED', 'PIN_SAVE_MILESTONE') AND EXISTS (
+                    SELECT 1 FROM pin p JOIN place s ON s.id = p.place_id AND s.first_pin_id = p.id
+                    JOIN pin_save_milestone m ON m.pin_id = p.id AND m.event_id = o.event_id
+                    WHERE p.id = o.pin_id AND p.member_id = o.recipient_id AND p.deleted_at IS NULL
+                      AND p.report_count < :threshold AND s.deleted_at IS NULL AND s.first_pin_state = 'ACTIVE'
+                      AND ((o.type = 'PIN_SAVE_MILESTONE' AND m.step > 1 AND o.actor_id IS NULL)
+                           OR (o.type = 'PIN_SAVED' AND m.step = 1 AND EXISTS (
+                               SELECT 1 FROM place_bookmark b
+                               WHERE b.place_id = s.id AND b.member_id = o.actor_id)))))
             )
             """;
 
@@ -102,9 +111,9 @@ public class NotificationPushDeliveryRepository {
         return jdbc.sql("""
                 WITH eligible AS (
                     SELECT DISTINCT ON (o.type, CASE WHEN o.type = 'PIN_LIKED' THEN o.pin_id ELSE o.notification_id END)
-                        o.type, o.pin_id, o.actor_id, o.notification_id, actor.nickname, o.created_at, o.id
+                        o.type, o.pin_id, o.actor_id, o.notification_id, actor.nickname, n.save_count, o.created_at, o.id
                     FROM notification_push_outbox o
-                    JOIN member actor ON actor.id = o.actor_id
+                    LEFT JOIN member actor ON actor.id = o.actor_id
                     JOIN notification n ON n.id = o.notification_id AND n.recipient_id = o.recipient_id AND n.type = o.type
                     WHERE o.digest_parent_id = :parent AND o.recipient_id = :member
                       AND o.status = 'PENDING' AND o.expires_at > :now
@@ -120,9 +129,10 @@ public class NotificationPushDeliveryRepository {
                 .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
                 .query((rs, row) -> {
                     long count = rs.getLong("item_count");
-                    return count > 1 ? new PushContent("NIGHT_DIGEST", null, null, null, null, count)
+                    return count > 1 ? new PushContent("NIGHT_DIGEST", null, null, null, null, count, null)
                             : new PushContent(rs.getString("type"), rs.getObject("pin_id", Long.class),
-                                    rs.getLong("actor_id"), rs.getLong("notification_id"), rs.getString("nickname"), count);
+                                    rs.getObject("actor_id", Long.class), rs.getLong("notification_id"),
+                                    rs.getString("nickname"), count, rs.getObject("save_count", Integer.class));
                 }).optional();
     }
 
@@ -169,10 +179,12 @@ public class NotificationPushDeliveryRepository {
     public Optional<Attempt> findAttempt(Long outboxId, Long deliveryId) {
         return jdbc.sql("""
                 SELECT d.token, p.session_id, p.registration_version, p.attempts + 1 AS attempt,
-                       o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id, actor.nickname
+                       o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id, actor.nickname,
+                       milestone.step AS save_count
                 FROM notification_push_delivery p
                 JOIN notification_push_outbox o ON o.id = p.outbox_id
                 LEFT JOIN member actor ON actor.id = o.actor_id
+                LEFT JOIN pin_save_milestone milestone ON milestone.event_id = o.event_id AND o.type = 'PIN_SAVE_MILESTONE'
                 JOIN device_token d ON d.fcm_session_id = p.session_id
                   AND d.member_id = o.recipient_id AND d.registration_version = p.registration_version
                 JOIN fcm_session s ON s.id = d.fcm_session_id AND s.member_id = d.member_id
@@ -186,7 +198,7 @@ public class NotificationPushDeliveryRepository {
                         rs.getObject("notification_id", Long.class), rs.getLong("outbox_id"))
                         .withContent(new PushContent(rs.getString("type"), rs.getObject("pin_id", Long.class),
                                 rs.getObject("actor_id", Long.class), rs.getObject("notification_id", Long.class),
-                                rs.getString("nickname"), 0), null)).optional();
+                                rs.getString("nickname"), 0, rs.getObject("save_count", Integer.class)), null)).optional();
     }
 
     public void markSending(Long deliveryId) {
@@ -258,7 +270,8 @@ public class NotificationPushDeliveryRepository {
                 """).param("id", id).param("lease", lease).update();
     }
 
-    public record PushContent(String type, Long pinId, Long actorId, Long notificationId, String nickname, long count) {}
+    public record PushContent(String type, Long pinId, Long actorId, Long notificationId,
+                              String nickname, long count, Integer saveCount) {}
 
     // 토큰이 자동 생성된 toString()에 포함되지 않도록 일반 클래스를 사용한다.
     @lombok.Getter

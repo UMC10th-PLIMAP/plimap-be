@@ -24,6 +24,10 @@ public enum NotificationChannelPolicy {
         return channel != Channel.IN_APP && this != NIGHT_DIGEST;
     }
 
+    public boolean joinsNightDigest() {
+        return this == PIN_LIKED || this == FOLLOW || this == PIN_SAVED || this == PIN_SAVE_MILESTONE;
+    }
+
     public static NotificationChannelPolicy forInAppType(NotificationType type) {
         return switch (type) {
             case PIN_CREATED -> PIN_CREATED;

@@ -152,9 +152,45 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         return !followedAt.isBefore(unfollowedAt) && !followedAt.isAfter(unfollowedAt.plus(REFOLLOW_WINDOW));
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void createSaveNotification(Long recipientId, Long actorId, Long pinId, int step, UUID eventId) {
+        Member recipient = memberQueryService.getMemberById(recipientId);
+        Member actor = step == 1 ? memberQueryService.getMemberById(actorId) : null;
+        if (!canReceiveInApp(recipient)
+                || (actor != null && (!isEligible(recipient, actor) || lifecycle.isBlocked(recipientId, actorId)))) {
+            return;
+        }
+        Pin pin = pinQueryService.getActivePin(pinId);
+        initializePlaceAndTrack(pin);
+        Notification notification = step == 1
+                ? Notification.create(recipient, actor, pin, NotificationType.PIN_SAVED)
+                : Notification.create(recipient, null, pin, NotificationType.PIN_SAVE_MILESTONE, step);
+        Notification saved = notificationRepository.save(notification);
+        enqueue(saved, actor == null ? null : actorId, eventId, timeRepository.currentTime());
+        pushAfterCommit(saved);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void withdrawFirstSave(Long recipientId, Long actorId, Long pinId) {
+        lifecycle.withdrawFirstSave(recipientId, actorId, pinId);
+        pushOutbox.cancelActivity(recipientId, actorId, NotificationChannelPolicy.PIN_SAVED, pinId);
+    }
+
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+    public boolean hasFirstSaveToWithdraw(Long placeId, Long actorId) {
+        return lifecycle.hasFirstSaveToWithdraw(placeId, actorId);
+    }
+
     private boolean isEligible(Member recipient, Member actor) {
         return actor.getDeletedAt() == null && actor.getStatus() == MemberStatus.ACTIVE
-                && recipient.getDeletedAt() == null
+                && canReceiveInApp(recipient);
+    }
+
+    private boolean canReceiveInApp(Member recipient) {
+        return recipient.getDeletedAt() == null
                 && (recipient.getStatus() == MemberStatus.ACTIVE || recipient.getStatus() == MemberStatus.SUSPENDED);
     }
 

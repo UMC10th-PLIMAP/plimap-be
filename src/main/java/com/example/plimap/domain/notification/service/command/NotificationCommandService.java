@@ -11,6 +11,12 @@ public interface NotificationCommandService {
 
     void createPinLikedNotification(Long recipientId, Long actorId, Long pinId, UUID eventId);
 
+    void createSaveNotification(Long recipientId, Long actorId, Long pinId, int step, UUID eventId);
+
+    void withdrawFirstSave(Long recipientId, Long actorId, Long pinId);
+
+    boolean hasFirstSaveToWithdraw(Long placeId, Long actorId);
+
     void deleteByMemberId(Long memberId);
 
     void deleteByPinIds(List<Long> pinIds);

@@ -54,7 +54,7 @@ public class NotificationPushNightRepository {
                 SET digest_parent_id = :parent, available_at = :release, expires_at = :deadline,
                     lease_id = NULL, lease_until = NULL, updated_at = :now
                 WHERE id = :source AND recipient_id = :member AND status = 'PENDING'
-                    AND digest_parent_id IS NULL AND type IN ('FOLLOW','PIN_LIKED')
+                    AND digest_parent_id IS NULL AND type IN ('FOLLOW','PIN_LIKED','PIN_SAVED','PIN_SAVE_MILESTONE')
                     AND clock_timestamp() < :deadline
                 """).param("parent", parent.get()).param("source", source).param("member", member)
                 .param("release", offset(release)).param("deadline", offset(deadline)).param("now", offset(now)).update();

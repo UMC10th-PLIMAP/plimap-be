@@ -1,6 +1,7 @@
 package com.example.plimap.domain.notification.service.command.impl;
 
 import com.example.plimap.domain.member.service.command.MemberInteractionLock;
+import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
 import com.example.plimap.domain.notification.repository.NotificationPushAdmissionRepository;
 import com.example.plimap.domain.notification.repository.NotificationPushDeliveryRepository;
 import com.example.plimap.domain.notification.repository.NotificationPushDeliveryRepository.Attempt;
@@ -55,7 +56,7 @@ public class NotificationPushAdmissionCommandServiceImpl implements Notification
             nights.findPending(outboxId, now).ifPresent(work -> {
                 Instant morning = release.get();
                 boolean mandatory = policy.isMandatory(work.type());
-                boolean canJoin = !work.attempted() && ("PIN_LIKED".equals(work.type()) || "FOLLOW".equals(work.type()));
+                boolean canJoin = !work.attempted() && NotificationChannelPolicy.valueOf(work.type()).joinsNightDigest();
                 if (canJoin) {
                     if (!nights.attach(outboxId, memberId, now, morning, NotificationPushNightPolicy.deadline(morning, false))) {
                         deliveries.cancel(outboxId, now);

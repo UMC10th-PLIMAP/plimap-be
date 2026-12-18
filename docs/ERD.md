@@ -1153,6 +1153,13 @@ CREATE TABLE pin_daily_count
 | 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
 | 0.23.0 | 2026-12-17 | FCM 발송 제한 이력을 위한 `notification_push_admission`·`notification_push_pin_gate` 추가. `notification_push_outbox`에 발송 제한 사유와 야간 묶음 자기 참조 FK를 추가하고, 기존 한도 초과 Outbox와 미발송 Delivery를 종료 (#453) |
 | 0.24.0 | 2026-12-18 | `notification`에 저장·소식 유형 6개와 nullable `save_count` 추가. 유형별 행위자 및 PIN 필수 여부와 저장 마일스톤 값 제약 반영 (#458) |
+| 0.25.0 | 2026-12-18 | `place`의 최초 PIN 상태 및 참조, `pin_save_milestone` 단계 이력, 첫 저장 회수 사유와 저장 푸시의 야간 묶음 제약 추가 (#458) |
+
+## 저장 알림 데이터
+
+- `place.first_pin_state`는 `LEGACY_PENDING`, `UNREGISTERED`, `ACTIVE`, `DISABLED` 상태를 가진다. `ACTIVE`만 nullable FK `first_pin_id`를 보유하며 최초 PIN 삭제 시 연결을 해제하고 영구 중단한다.
+- `pin_save_milestone`의 PK는 `(pin_id, step)`이다. 단계는 1, 5, 10, 50, 100만 허용하고, `event_id`는 유일하다. 인앱 보관 만료로 이력이 삭제되지 않으며 PIN 물리 삭제 시에는 함께 정리한다.
+- 저장 관계는 기존 `place_bookmark`를 사용한다. 배포 초기화와 최초 PIN 확인 절차는 [알림 생명주기 정책](policy/NOTIFICATION_LIFECYCLE.md#저장-알림-초기화-및-활성화)을 따른다.
 
 ## FCM Outbox 및 Delivery
 

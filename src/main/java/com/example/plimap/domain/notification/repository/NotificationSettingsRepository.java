@@ -43,7 +43,7 @@ public class NotificationSettingsRepository {
     }
 
     public boolean allows(Long memberId, NotificationChannelPolicy type, Instant occurredAt) {
-        if (type != NotificationChannelPolicy.PIN_LIKED && type != NotificationChannelPolicy.PIN_SAVED && type != NotificationChannelPolicy.FOLLOW) {
+        if (!type.joinsNightDigest()) {
             return true;
         }
         Settings settings = find(memberId);
