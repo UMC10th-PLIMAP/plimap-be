@@ -228,10 +228,13 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     }
 
     private NotificationResponse.Item toItem(Notification notification) {
+        Member actor = notification.getActor();
+        if (actor == null) {
+            return NotificationConverter.toItem(notification, null, false, false);
+        }
         Long recipientId = notification.getRecipient().getId();
-        Long actorId = notification.getActor().getId();
-        String actorProfileImageUrl =
-                profileImageStorage.getPublicUrlOrNull(notification.getActor().getProfileImageObjectKey());
+        Long actorId = actor.getId();
+        String actorProfileImageUrl = profileImageStorage.getPublicUrlOrNull(actor.getProfileImageObjectKey());
         boolean isFollowing = memberQueryService.isFollowing(recipientId, actorId);
         boolean isFollowingViewer = memberQueryService.isFollowing(actorId, recipientId);
         return NotificationConverter.toItem(notification, actorProfileImageUrl, isFollowing, isFollowingViewer);

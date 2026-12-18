@@ -13,7 +13,7 @@
 | GET | `/api/v1/notifications/settings` | HTTP 200, `NOTIFICATION_SETTINGS_RETRIEVED_SUCCESS`, `result: {"likeAndSaveEnabled":true,"followEnabled":true}` |
 | PATCH | `/api/v1/notifications/settings` | 전달한 boolean 필드만 변경. HTTP 200, `NOTIFICATION_SETTINGS_UPDATED_SUCCESS`, 변경 후 두 설정 반환 |
 
-- MAJOR는 좋아요·팔로우, SERVICE는 현재 빈 목록이다. PIN_CREATED는 ALL에서만 제공한다.
+- MAJOR는 좋아요·팔로우·첫 저장·저장 마일스톤, SERVICE는 환영·첫 PIN 등록 유도·신고 처리 완료·이용 제한 해제를 조회한다. 신규 유형의 생성은 후속 단계에서 연결한다. PIN_CREATED는 ALL에서만 제공한다.
 - 필터를 바꿀 때는 이전 커서를 폐기한다. 응답에 category 필드를 새로 추가하지 않는다.
 - 개별 읽음의 타인 소유·미존재·회수·차단·핀 숨김·만료는 모두 HTTP 404 `COMMON_404_NOT_FOUND`다.
 - 0 이하 알림 ID는 HTTP 400 `COMMON_400_VALIDATION_FAILED`(`알림 ID는 1 이상이어야 합니다.`), ID 및 category 형식 오류는 `COMMON_400_TYPE_MISMATCH`다.
@@ -30,13 +30,14 @@
 - 목록, 미읽음 수, 개별·전체 읽음은 같은 가시성 조건을 사용한다.
 - 본인 수신 알림 중 회수되지 않았고 양방향 차단이 없으며 생성 후 30일 미만인 알림만 대상이다.
 - 연결된 핀이 삭제되거나 신고 누적 숨김 기준에 도달한 알림도 제외한다.
-- 주요 알림은 현재 `PIN_LIKED`, `FOLLOW`이며 소식 알림 생성 유형은 아직 구현하지 않았다.
+- 행위자가 없는 알림에도 수신자, 회수, 만료 및 관련 PIN 가시성 조건을 적용한다.
 - `PIN_CREATED`는 기획 분류 확정 전까지 전체 목록에서만 기존 동작을 유지한다.
 - 읽음 요청은 최초 `read_at`을 유지한다. 숨겨진 알림 및 타인의 알림은 개별 읽음 대상이 아니다.
 - 미읽음 수는 묶음의 행위자 수가 아닌 알림 행 수이며, 99개를 넘더라도 실제 개수를 사용한다.
 - 읽음 처리로 Outbox 및 Delivery 상태를 바꾸지 않는다. 좋아요 추가·팔로우 복구 시 기존 읽음 유지 정책도 변경하지 않는다.
 - 목록 정렬과 커서는 기존 `created_at DESC, id DESC`를 유지한다. 시간은 UTC ISO 8601이며 상대시간 표시는 FE 책임이다.
 - 목록 및 SSE `notification` 이벤트의 `actorCount`는 좋아요 알림에서 표시 행위자 수, 다른 유형에서 null이다.
+- 목록과 SSE에서 `saveCount`는 `PIN_SAVE_MILESTONE`의 도달 인원(5, 10, 50, 100)이며 다른 유형은 null이다. 행위자 없는 알림은 행위자 ID·닉네임·이미지가 null이고 두 팔로우 값은 false다.
 
 ## 30일 보관 및 정리
 

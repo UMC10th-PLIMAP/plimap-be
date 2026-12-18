@@ -26,12 +26,13 @@ public class NotificationQueryServiceImpl implements NotificationQueryService {
         Pagination<NotificationRow> notifications = notificationQueryRepository.findNotifications(memberId, cursor, pageSize, category);
 
         List<NotificationResponse.Item> data = notifications.data().stream()
-                .map(row -> NotificationConverter.toItem(
-                        row.notification(),
-                        profileImageStorage.getPublicUrlOrNull(row.notification().getActor().getProfileImageObjectKey()),
-                        row.isFollowing(),
-                        row.isFollowingViewer()
-                ))
+                .map(row -> {
+                    var actor = row.notification().getActor();
+                    String imageUrl = actor == null ? null
+                            : profileImageStorage.getPublicUrlOrNull(actor.getProfileImageObjectKey());
+                    return NotificationConverter.toItem(row.notification(), imageUrl,
+                            row.isFollowing(), row.isFollowingViewer());
+                })
                 .toList();
 
         return NotificationConverter.toPagination(

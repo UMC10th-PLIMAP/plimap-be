@@ -37,21 +37,25 @@ public interface NotificationControllerDocs {
                     - FOLLOW: 다른 회원이 나를 팔로우했을 때
                     - PIN_CREATED: 내가 팔로우한 회원이 PIN을 등록했을 때
                     - PIN_LIKED: 다른 회원이 내 PIN에 좋아요를 눌렀을 때
+                    - PIN_SAVED, PIN_SAVE_MILESTONE: 첫 저장 및 누적 저장 마일스톤 (생성 예정)
+                    - WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED: 소식 알림 (생성 예정)
 
                     **알림 분류(category)**
                     - ALL: 전체 알림을 조회합니다. 기본값입니다.
-                    - MAJOR: 좋아요 및 팔로우 알림을 조회합니다.
+                    - MAJOR: 좋아요, 팔로우 및 저장 알림을 조회합니다.
                     - SERVICE: 소식 알림을 조회합니다.
                     
-                    현재 소식 알림 생성 기능은 구현되지 않아 SERVICE는 빈 목록을 반환합니다.
+                    신규 유형은 조회 계약에 포함되며, 실제 알림 생성은 후속 단계에서 추가합니다.
                     PIN_CREATED는 ALL에서만 조회할 수 있습니다.
                     회수된 알림, 차단된 회원과 관련된 알림, PIN 삭제 또는 신고로 숨겨진 알림 및 생성 후 30일이 지난 알림은 조회 대상에서 제외합니다.
                     필터 변경 시 기존 커서를 초기화하고 첫 페이지부터 조회해야 합니다.
 
                     **actorCount**
                     - PIN_LIKED: 좋아요 묶음에 표시되는 행위자 수를 반환하며, 기존 단일 좋아요 알림은 1을 반환합니다.
-                    - FOLLOW, PIN_CREATED: null을 반환합니다.
-                    - actorId와 actorNickname은 묶음에서 가장 최근의 유효한 행위자를 나타냅니다.
+                    - 다른 유형은 null을 반환합니다.
+                    - 좋아요 묶음의 actorId와 actorNickname은 가장 최근의 유효한 행위자를 나타냅니다.
+                    - 행위자가 없는 알림은 actorId, actorNickname, actorProfileImageUrl이 null이고 두 팔로우 값은 false입니다.
+                    - saveCount는 PIN_SAVE_MILESTONE의 도달 인원(5, 10, 50, 100)이며 다른 유형은 null입니다.
                     """
     )
     @ApiResponses({
@@ -78,7 +82,8 @@ public interface NotificationControllerDocs {
                             "albumImageUrl": "https://example.com/album.jpg",
                             "read": false,
                             "createdAt": "2026-07-29T10:00:00Z",
-                            "actorCount": 1
+                            "actorCount": 1,
+                            "saveCount": null
                           },
                           {
                             "notificationId": 2,
@@ -93,7 +98,8 @@ public interface NotificationControllerDocs {
                             "albumImageUrl": null,
                             "read": false,
                             "createdAt": "2026-07-29T09:00:00Z",
-                            "actorCount": 3
+                            "actorCount": 3,
+                            "saveCount": null
                           },
                           {
                             "notificationId": 3,
@@ -108,7 +114,8 @@ public interface NotificationControllerDocs {
                             "albumImageUrl": null,
                             "read": false,
                             "createdAt": "2026-07-29T08:00:00Z",
-                            "actorCount": null
+                            "actorCount": null,
+                            "saveCount": null
                           }
                         ],
                         "nextCursor": null,
@@ -311,6 +318,7 @@ public interface NotificationControllerDocs {
                     - 연결 직후 `connect` 이벤트가 한 번 전송됩니다.
                     - 이후 알림이 생성될 때마다 `notification` 이벤트로 알림 목록 조회와 동일한 형식의 데이터가 전송됩니다.
                     - notification 데이터에는 actorCount가 포함됩니다. 좋아요는 표시 행위자 수(단일 1), 다른 유형은 null입니다.
+                    - notification 데이터의 신규 유형, nullable 행위자 필드 및 saveCount는 목록 조회와 동일한 계약을 사용합니다.
                     - 좋아요 묶음 갱신과 팔로우 복구 시 기존 notificationId의 데이터가 다시 전달될 수 있습니다.
                     - 약 20초 간격으로 `heartbeat` 이벤트가 전송되어 연결 유지에 사용됩니다.
                     - 연결은 약 50초마다 서버에서 정상 종료되며, 클라이언트는 `EventSource`의 기본 자동 재연결 동작으로 다시 구독해야 합니다.
