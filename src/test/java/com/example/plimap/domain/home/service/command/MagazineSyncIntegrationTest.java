@@ -15,6 +15,7 @@ import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -143,6 +144,42 @@ class MagazineSyncIntegrationTest {
         assertThat(overview.posts()).hasSize(1);
         assertThat(jdbcTemplate.queryForObject("SELECT last_error FROM magazine_sync_state", String.class))
                 .contains("400");
+    }
+
+    @Test
+    void 늦게_시작한_동기화가_먼저_반영되면_오래된_목록은_반영하지_않는다() {
+        // given: A가 목록을 받는 사이 B가 새 게시물 2를 받아 먼저 반영한다.
+        AtomicInteger calls = new AtomicInteger();
+        when(instagramMediaClient.fetchAllMedia()).thenAnswer(invocation -> {
+            if (calls.getAndIncrement() == 0) {
+                magazineCommandService.sync();
+                return List.of(image("1", "- 첫째", "2026-12-11T10:00:00+0000"));
+            }
+            return List.of(image("2", "- 둘째", "2026-12-12T10:00:00+0000"),
+                    image("1", "- 첫째", "2026-12-11T10:00:00+0000"));
+        });
+
+        // when
+        magazineCommandService.sync();
+
+        // then
+        assertThat(magazineQueryService.getOverview().posts()).extracting(MagazineOverview.Post::title)
+                .containsExactly("둘째", "첫째");
+    }
+
+    @Test
+    void id_없는_게시물이_오면_기존_게시물을_두고_실패로_기록한다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 첫째", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image(null, "- 이상함", "2026-12-12T10:00:00+0000")));
+
+        // when
+        MagazineSyncStatus status = magazineCommandService.sync();
+
+        // then
+        assertThat(status).isEqualTo(MagazineSyncStatus.FAILED);
+        assertThat(magazineQueryService.getOverview().posts()).hasSize(1);
     }
 
     @Test

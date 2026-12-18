@@ -46,9 +46,10 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     // 외부 API 호출은 트랜잭션 밖에서 하고, 반영과 결과 기록만 트랜잭션으로 묶는다.
     @Override
     public MagazineSyncStatus sync() {
+        Instant fetchStartedAt = Instant.now();
         try {
             List<InstagramMediaResponse.Media> media = instagramMediaClient.fetchAllMedia();
-            transactionTemplate.executeWithoutResult(status -> apply(media));
+            transactionTemplate.executeWithoutResult(status -> apply(media, fetchStartedAt));
             return MagazineSyncStatus.SUCCESS;
         } catch (RuntimeException exception) {
             log.warn("Magazine sync failed: {}", exception.getMessage());
@@ -70,14 +71,24 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         return true;
     }
 
-    private void apply(List<InstagramMediaResponse.Media> media) {
+    private void apply(List<InstagramMediaResponse.Media> media, Instant fetchStartedAt) {
         MagazineSyncState state = lockState();
+        // 조회가 겹쳐 더 늦게 시작한 동기화가 먼저 반영됐다면, 오래된 목록으로 게시물을 지우거나 되살리지 않는다.
+        // ponytail: 인스턴스 간 시계 차이는 무시한다. 문제가 되면 반영 순번 컬럼을 둔다.
+        if (state.getLastSyncedAt() != null && state.getLastSyncedAt().isAfter(fetchStartedAt)) {
+            log.info("Magazine sync skipped stale snapshot: fetchStartedAt={}", fetchStartedAt);
+            return;
+        }
+        if (media.stream().anyMatch(item -> item.id() == null)) {
+            // id 없는 게시물은 기존 게시물과 맞춰 볼 수 없어, 지우는 대신 이번 동기화를 실패로 둔다.
+            throw new IllegalStateException("Instagram media without id");
+        }
         Map<String, MagazinePost> remaining = posts.findAll().stream()
                 .collect(Collectors.toMap(MagazinePost::getInstagramId, Function.identity()));
         Set<String> seen = new HashSet<>();
         for (InstagramMediaResponse.Media item : media) {
             // 페이지를 읽는 사이 새 글이 올라오면 같은 게시물이 두 번 올 수 있다.
-            if (item.id() == null || !seen.add(item.id())) {
+            if (!seen.add(item.id())) {
                 continue;
             }
             MagazinePost existing = remaining.remove(item.id());
@@ -120,7 +131,9 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
             return null;
         }
         String title = matcher.group(1).strip();
-        return title.length() <= MAX_TITLE_LENGTH ? title : title.substring(0, MAX_TITLE_LENGTH);
+        // 이모지(서로게이트 쌍)가 반으로 잘리지 않도록 코드 포인트 단위로 자른다.
+        return title.codePointCount(0, title.length()) <= MAX_TITLE_LENGTH
+                ? title : title.substring(0, title.offsetByCodePoints(0, MAX_TITLE_LENGTH));
     }
 
     // 영상은 media_url이 영상 파일이라 thumbnail_url을 쓴다. 캐러셀의 media_url은 첫 장 이미지다.

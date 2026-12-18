@@ -13,12 +13,15 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 // 홈 매거진(HM-05)에 쓰는 인스타그램 게시물. 동기화로만 만들고 고치며, 관리자는 노출 여부만 바꾼다.
+// 동기화와 관리자 노출 변경이 겹쳐도 서로의 컬럼을 덮어쓰지 않도록 바뀐 컬럼만 UPDATE한다.
 @Getter
 @Entity
+@DynamicUpdate
 @Table(name = "magazine_post")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MagazinePost extends BaseEntity {

@@ -26,4 +26,16 @@ class MagazineTitleParseTest {
     void 타이틀은_200자로_자른다() {
         assertThat(MagazineCommandServiceImpl.parseTitle("- " + "가".repeat(250))).hasSize(200);
     }
+
+    @Test
+    void 긴_타이틀은_이모지를_반으로_자르지_않는다() {
+        // given
+        String caption = "- " + "가".repeat(199) + "😀끝";
+
+        // when
+        String title = MagazineCommandServiceImpl.parseTitle(caption);
+
+        // then
+        assertThat(title).isEqualTo("가".repeat(199) + "😀");
+    }
 }
