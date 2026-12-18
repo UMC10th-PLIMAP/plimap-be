@@ -582,6 +582,44 @@ class NotificationPushAdmissionIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"COMPLETED", "EXPIRED", "CANCELLED"})
+    void 마감_이후_워커가_묶음_원본을_부모의_종료_상태로_처리한다(String terminalStatus) {
+        // given
+        Instant night = tonight();
+        doReturn(night).when(time).currentTime();
+        attachFollowNotice(outbox, actor);
+        routeNight(outbox);
+        Long parent = digestId();
+        openDigest(parent, night, 7199);
+        Instant beforeDeadline = time.currentTime();
+        if (terminalStatus.equals("COMPLETED")) {
+            worker.poll();
+        } else if (terminalStatus.equals("CANCELLED")) {
+            jdbc.update("UPDATE notification_push_outbox SET status = 'CANCELLED' WHERE id = ?", parent);
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM notification_push_outbox WHERE id = ?", String.class, outbox))
+                .isEqualTo("PENDING");
+        jdbc.update("""
+                UPDATE notification_push_outbox
+                SET available_at = clock_timestamp() - interval '2 hours',
+                    expires_at = clock_timestamp() - interval '1 second'
+                WHERE id = ? OR digest_parent_id = ?
+                """, parent, parent);
+
+        // when
+        doReturn(beforeDeadline.plusSeconds(2)).when(time).currentTime();
+        worker.poll();
+        worker.poll();
+
+        // then
+        assertThat(jdbc.queryForList("""
+                SELECT status FROM notification_push_outbox WHERE id IN (?, ?)
+                """, String.class, parent, outbox)).containsExactlyInAnyOrder(terminalStatus, terminalStatus);
+        verify(sender, times(terminalStatus.equals("COMPLETED") ? 1 : 0)).send(any(), any(), any(), any());
+        assertThat(attempts(outbox)).isZero();
+    }
+
     @Test
     void 묶음구성_확정후_읽음이_바뀌면_남은_기기의_payload만_다시_계산한다() {
         // given

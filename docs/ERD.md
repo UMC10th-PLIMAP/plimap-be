@@ -1145,6 +1145,7 @@ CREATE TABLE pin_daily_count
 | 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |
 | 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |
 | 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
+| 0.23.0 | 2026-12-17 | FCM 발송 제한 이력을 위한 `notification_push_admission`·`notification_push_pin_gate` 추가. `notification_push_outbox`에 발송 제한 사유와 야간 묶음 자기 참조 FK를 추가하고, 기존 한도 초과 Outbox와 미발송 Delivery를 종료 (#453) |
 
 ## FCM Outbox 및 Delivery
 
@@ -1183,24 +1184,13 @@ erDiagram
     }
 ```
 
-## FCM 발송 제한 이력 (#453 1단계)
-
-`V202612161900__create_notification_push_admission.sql`과
-`V202612161901__park_notification_push_admission.sql` 기준이다.
-
-| 테이블 | 컬럼 및 제약 |
-|---|---|
-| notification_push_admission | member_id BIGINT, quota_date DATE, outbox_id BIGINT, admitted_at TIMESTAMPTZ. PK(member_id, quota_date, outbox_id) |
-| notification_push_pin_gate | member_id BIGINT, pin_id BIGINT, next_allowed_at TIMESTAMPTZ, last_outbox_id BIGINT. PK(member_id, pin_id) |
-| notification_push_outbox 추가 컬럼 | admission_block_reason VARCHAR(30) nullable, admission_blocked_at TIMESTAMPTZ nullable. 둘 다 null이거나 DAILY_LIMIT/PIN_HOURLY_LIMIT과 시각이 함께 존재 |
-| 회원 관계 | 두 이력 테이블의 member_id는 member FK, ON DELETE CASCADE |
-| 원본과의 관계 | outbox_id, last_outbox_id, pin_id는 의도적으로 FK 없음. 원본 삭제 이후에도 사용한 일일/PIN 제한 보존 |
-| 인덱스 | admission 회원/Outbox 조회 및 날짜 정리, PIN gate 만료 시각 정리, 미보류 PENDING Outbox 선점용 부분 인덱스 |
+## FCM 발송 제한 및 야간 묶음
 
 ```mermaid
 erDiagram
     member ||--o{ notification_push_admission : "ON DELETE CASCADE"
     member ||--o{ notification_push_pin_gate : "ON DELETE CASCADE"
+    notification_push_outbox o|--o{ notification_push_outbox : "digest_parent_id ON DELETE CASCADE"
     notification_push_admission {
         bigint member_id PK,FK
         date quota_date PK
@@ -1213,21 +1203,11 @@ erDiagram
         timestamptz next_allowed_at
         bigint last_outbox_id
     }
+    notification_push_outbox {
+        bigint id PK
+        varchar admission_block_reason
+        timestamptz admission_blocked_at
+        bigint digest_parent_id FK
+    }
 ```
 
-Delivery는 기존 스키마와 FK를 사용한다. V202612170900은 한도 초과로 보류된 PENDING과 미발송 Delivery를 CANCELLED로 종료한다.
-이력 정리 기준과 확정/잠정 정책은 [FCM_WORKER.md](FCM_WORKER.md)를 따른다.
-
-
-## 야간 묶음 Outbox
-
-`V202612170901__add_notification_night_digest.sql`에서 `notification_push_outbox.digest_parent_id` 자기 참조 FK를 추가한다. 부모는 NIGHT_DIGEST 유형이며 기존 deduplication_key 유일 제약에 회원과 해제 시각을 사용한다. 원본 한 행에는 부모 ID 하나를 기록하며 원본은 일반 선점 인덱스에서 제외한다.
-
-| 관계 | 삭제 처리 |
-|---|---|
-| 묶음 부모 → 원본 Outbox | digest_parent_id ON DELETE CASCADE |
-| 묶음 부모 → 기기 Delivery | 기존 outbox_id ON DELETE CASCADE |
-| 원본 Outbox → 인앱 알림 | 인앱 삭제 시 notification_id SET NULL. 참조를 잃은 원본은 묶음 검증에서 제외 |
-| 발송 제한 이력 | Outbox FK 없이 독립 보존 |
-
-정책상 대기가 기존 만료까지 이어지면 available_at과 expires_at이 같을 수 있다. Worker는 expires_at보다 앞선 시각에만 선점하며, 종료 묶음의 원본과 Delivery는 부모 정리 시 함께 삭제된다.

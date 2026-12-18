@@ -41,7 +41,7 @@ public class NotificationPushDeliveryRepository {
         jdbc.sql("""
                 WITH expired AS (
                     SELECT id FROM notification_push_outbox
-                    WHERE status = 'PENDING' AND expires_at <= clock_timestamp()
+                    WHERE status = 'PENDING' AND digest_parent_id IS NULL AND expires_at <= clock_timestamp()
                     ORDER BY expires_at, id FOR UPDATE SKIP LOCKED LIMIT 100
                 )
                 UPDATE notification_push_outbox o SET status = 'EXPIRED', updated_at = clock_timestamp()
