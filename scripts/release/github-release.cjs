@@ -15,7 +15,7 @@ async function getIfExists(request) {
   }
 }
 
-async function publishRelease(github, repo, sha, core) {
+async function prepareRelease(github, repo, sha, core) {
   // 기본 브랜치가 develop이므로 main에 병합된 PR을 명시적으로 조회한다.
   const pulls = await github.paginate(github.rest.pulls.list, {
     ...repo, base: 'main', head: `${repo.owner}:develop`, state: 'closed', per_page: 100,
@@ -23,38 +23,52 @@ async function publishRelease(github, repo, sha, core) {
   const pr = pulls.find(pull => pull.merged_at && pull.merge_commit_sha === sha);
   if (!pr) {
     core.info('No merged develop → main PR for this commit. Skipping release.');
-    return;
+    return '';
   }
 
   const tag = releaseTag(pr.title);
-  const ref = `tags/${tag}`;
+  await checkRelease(github, repo, tag, sha);
+  core.info(`Release PR #${pr.number}: ${tag} (${sha})`);
+  return tag;
+}
+
+// 병합 전에는 새 버전만 허용하고, 배포 재시도 시 같은 커밋의 태그는 재사용한다.
+async function checkRelease(github, repo, tag, sha) {
   const { git, repos } = github.rest;
-  const existing = await getIfExists(() => git.getRef({ ...repo, ref }));
+  const existing = await getIfExists(() => git.getRef({ ...repo, ref: `tags/${tag}` }));
+  if (existing && !sha) {
+    throw new Error(`${tag} 태그가 이미 존재합니다. 새 버전을 지정해 주세요.`);
+  }
   if (existing && (existing.object.type !== 'commit' || existing.object.sha !== sha)) {
     throw new Error(`${tag} 태그가 배포 커밋 ${sha}을 직접 가리키지 않습니다.`);
   }
 
   const release = await getIfExists(() => repos.getReleaseByTag({ ...repo, tag }));
+  if (release && (!existing || release.draft || release.prerelease)) {
+    throw new Error(`${tag} 기존 릴리스와 태그 상태를 확인해 주세요.`);
+  }
+  return { existing, release };
+}
+
+async function publishRelease(github, repo, tag, sha, core) {
+  const { existing, release } = await checkRelease(github, repo, tag, sha);
   if (release) {
-    if (!existing || release.draft || release.prerelease) {
-      throw new Error(`${tag} 기존 릴리스와 태그 상태를 확인해 주세요.`);
-    }
     core.info(`Already published: ${release.html_url}`);
     return;
   }
 
   // 태그 생성 후 발행만 실패한 경우 같은 SHA의 태그를 재사용한다.
   if (!existing) {
-    await git.createRef({ ...repo, ref: `refs/${ref}`, sha });
+    await github.rest.git.createRef({ ...repo, ref: `refs/tags/${tag}`, sha });
   }
-  const { data } = await repos.createRelease({
+  const { data } = await github.rest.repos.createRelease({
     ...repo,
     tag_name: tag,
     target_commitish: sha,
     name: `PLIMAP ${tag}`,
     generate_release_notes: true,
   });
-  core.info(`Published PR #${pr.number}: ${data.html_url}`);
+  core.info(`Published ${tag}: ${data.html_url}`);
 }
 
-module.exports = { releaseTag, publishRelease };
+module.exports = { releaseTag, prepareRelease, checkRelease, publishRelease };

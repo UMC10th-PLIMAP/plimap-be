@@ -41,8 +41,8 @@ jobs:
             const errors = [];
             const isReleasePr = pr.head.ref === 'develop' && pr.base.ref === 'main';
             if (isReleasePr) {
-              const { releaseTag } = require('./scripts/release/github-release.cjs');
-              releaseTag(title);
+              const { releaseTag, checkRelease } = require('./scripts/release/github-release.cjs');
+              await checkRelease(github, context.repo, releaseTag(title));
             }
 
             const titlePattern = /^\[[^\[\]\r\n]+\]\s+.+$/;

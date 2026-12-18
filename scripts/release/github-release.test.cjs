@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { releaseTag, publishRelease } = require('./github-release.cjs');
+const { releaseTag, checkRelease, prepareRelease, publishRelease } = require('./github-release.cjs');
 
 const repo = { owner: 'UMC10th-PLIMAP', repo: 'plimap-be' };
 const sha = 'a'.repeat(40);
 const tag = 'v2.0.0';
 const pr = { number: 1, merged_at: '2026-12-18', merge_commit_sha: sha, title: '[Release] v2.0.0' };
 const ref = { object: { type: 'commit', sha } };
+const core = { info: () => {} };
 
 function fixture({ pulls = [pr], existingRef, release } = {}) {
   const writes = [];
@@ -29,7 +30,10 @@ function fixture({ pulls = [pr], existingRef, release } = {}) {
           assert.equal(ref, 'tags/v2.0.0');
           return read(existingRef);
         },
-        createRef: options => writes.push(options),
+        createRef: options => {
+          writes.push(options);
+          existingRef = { object: { type: 'commit', sha: options.sha } };
+        },
       },
       repos: {
         getReleaseByTag: options => {
@@ -38,12 +42,13 @@ function fixture({ pulls = [pr], existingRef, release } = {}) {
         },
         createRelease: options => {
           writes.push(options);
-          return { data: { html_url: 'release-url' } };
+          release = { html_url: 'release-url' };
+          return { data: release };
         },
       },
     },
   };
-  return { github, writes, run: () => publishRelease(github, repo, sha, { info: () => {} }) };
+  return { github, writes, run: () => publishRelease(github, repo, tag, sha, core) };
 }
 
 test('정식 버전 뒤의 설명은 태그에서 제외한다', () => {
@@ -61,8 +66,11 @@ test('잘못된 제목과 버전 접미사를 거부한다', () => {
 
 test('최신 PR과 배포 PR이 달라도 배포 SHA에 태그와 정식 릴리스를 생성한다', async () => {
   const newer = { ...pr, merge_commit_sha: 'b'.repeat(40), title: '[Release] v2.0.1' };
-  const { run, writes } = fixture({ pulls: [newer, pr] });
-  await run();
+  const { github, writes } = fixture({ pulls: [newer, pr] });
+  const prepared = await prepareRelease(github, repo, sha, core);
+  assert.equal(prepared, tag);
+  assert.deepEqual(writes, []);
+  await publishRelease(github, repo, prepared, sha, core);
   assert.deepEqual(writes, [
     { ...repo, ref: 'refs/tags/v2.0.0', sha },
     { ...repo, tag_name: tag, target_commitish: sha, name: 'PLIMAP v2.0.0', generate_release_notes: true },
@@ -70,9 +78,52 @@ test('최신 PR과 배포 PR이 달라도 배포 SHA에 태그와 정식 릴리�
 });
 
 test('해당 SHA에 병합된 정기 배포 PR이 없으면 건너뛴다', async () => {
-  const { run, writes } = fixture({ pulls: [{ ...pr, merged_at: null }, { ...pr, merge_commit_sha: 'other' }] });
-  await run();
+  const { github, writes } = fixture({ pulls: [{ ...pr, merged_at: null }, { ...pr, merge_commit_sha: 'other' }] });
+  assert.equal(await prepareRelease(github, repo, sha, core), '');
   assert.deepEqual(writes, []);
+});
+
+test('PR 검사에서는 기존 태그를 거부하고 같은 배포를 재시도할 때만 재사용한다', async () => {
+  const { github, writes } = fixture({ existingRef: ref });
+  await assert.rejects(checkRelease(github, repo, tag), /이미 존재/);
+  assert.equal(await prepareRelease(github, repo, sha, core), tag);
+  assert.deepEqual(writes, []);
+});
+
+test('첫 배포의 발행 실패와 복구 전후 모두 다른 SHA의 같은 버전을 승인 전에 막는다', async () => {
+  const other = 'b'.repeat(40);
+  const { github, run, writes } = fixture({ pulls: [pr, { ...pr, number: 2, merge_commit_sha: other }] });
+  await checkRelease(github, repo, tag);
+  await checkRelease(github, repo, tag);
+  assert.equal(await prepareRelease(github, repo, sha, core), tag);
+  const createRelease = github.rest.repos.createRelease;
+  github.rest.repos.createRelease = async () => { throw new Error('publish failed'); };
+  await assert.rejects(run, /publish failed/);
+  await assert.rejects(prepareRelease(github, repo, other, core), /배포 커밋/);
+  github.rest.repos.createRelease = createRelease;
+  await run();
+  await assert.rejects(prepareRelease(github, repo, other, core), /배포 커밋/);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0].sha, sha);
+  assert.equal(writes[1].target_commitish, sha);
+});
+
+test('승인 대기 중 생긴 태그 충돌을 배포 직전 재검사에서 거부한다', async () => {
+  const { github, writes } = fixture();
+  const prepared = await prepareRelease(github, repo, sha, core);
+  github.rest.git.getRef = async () => ({ data: { object: { type: 'commit', sha: 'other' } } });
+  await assert.rejects(checkRelease(github, repo, prepared, sha), /배포 커밋/);
+  assert.deepEqual(writes, []);
+});
+
+test('승인 대기 중 PR 제목이 수정돼도 준비 단계에서 검증한 버전으로 발행한다', async () => {
+  const edited = { ...pr };
+  const { github, writes } = fixture({ pulls: [edited] });
+  const prepared = await prepareRelease(github, repo, sha, core);
+  edited.title = '[Release] v2.0.1';
+  await checkRelease(github, repo, prepared, sha);
+  await publishRelease(github, repo, prepared, sha, core);
+  assert.equal(writes[1].tag_name, tag);
 });
 
 test('같은 커밋의 릴리스를 다시 발행하지 않는다', async () => {
