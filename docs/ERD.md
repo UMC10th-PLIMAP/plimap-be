@@ -2,7 +2,7 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.22.0 | 2026-12-08
+> v0.23.0 | 2026-12-18
 
 ---
 
@@ -1193,6 +1193,7 @@ CREATE TABLE pin_daily_count
 | 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |
 | 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |
 | 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
+| 0.23.0 | 2026-12-18 | 홈 매거진 `magazine_post`·`magazine_sync_state` 테이블과 관리자 활동 로그 `action`(`MAGAZINE_VISIBILITY`, `MAGAZINE_SYNC`)·`target_type`(`MAGAZINE_POST`) 값 추가 (HM-05, ADM-06) |
 
 ## FCM Outbox 및 Delivery
 
