@@ -1154,6 +1154,7 @@ CREATE TABLE pin_daily_count
 | 0.23.0 | 2026-12-17 | FCM 발송 제한 이력을 위한 `notification_push_admission`·`notification_push_pin_gate` 추가. `notification_push_outbox`에 발송 제한 사유와 야간 묶음 자기 참조 FK를 추가하고, 기존 한도 초과 Outbox와 미발송 Delivery를 종료 (#453) |
 | 0.24.0 | 2026-12-18 | `notification`에 저장·소식 유형 6개와 nullable `save_count` 추가. 유형별 행위자 및 PIN 필수 여부와 저장 마일스톤 값 제약 반영 (#458) |
 | 0.25.0 | 2026-12-18 | `place`의 최초 PIN 상태 및 참조, `pin_save_milestone` 단계 이력, 첫 저장 회수 사유와 저장 푸시의 야간 묶음 제약 추가 (#458) |
+| 0.26.0 | 2026-12-18 | 가입 안내 이력 `notification_onboarding`, 삭제와 독립적인 최초 PIN 등록 이력 `notification_first_pin`, 신고별 처리 알림 이력 `notification_report_resolution` 추가 (#458) |
 
 ## 저장 알림 데이터
 

@@ -13,6 +13,7 @@ import com.example.plimap.domain.pin.entity.PinTag;
 import com.example.plimap.domain.pin.entity.Tag;
 import com.example.plimap.domain.pin.event.PinCreatedEvent;
 import com.example.plimap.domain.pin.event.PinLikedEvent;
+import com.example.plimap.domain.pin.event.PinReportsResolvedEvent;
 import com.example.plimap.domain.pin.event.PinLikeCancelledEvent;
 import com.example.plimap.domain.pin.event.PinHiddenByReportsEvent;
 import com.example.plimap.domain.pin.event.PinsDeletedEvent;
@@ -260,6 +261,7 @@ public class PinCommandServiceImpl implements PinCommandService {
     public void penalizePin(Long pinId) {
         Pin pin = pinRepository.findByIdAndDeletedAtIsNullForUpdate(pinId)
                 .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
+        eventPublisher.publishEvent(new PinReportsResolvedEvent(pinId));
         // 벌점 삭제도 직접 삭제와 같은 흐름이다(정책 1-6): 신고·알림 정리 → 핀 삭제 → 곡 0건 정리
         eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.penalize();

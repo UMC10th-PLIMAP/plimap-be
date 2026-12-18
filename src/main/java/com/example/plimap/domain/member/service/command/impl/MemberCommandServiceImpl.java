@@ -12,6 +12,7 @@ import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
 import com.example.plimap.domain.member.event.MembersBlockedEvent;
 import com.example.plimap.domain.member.event.MemberSuspendedEvent;
+import com.example.plimap.domain.member.event.OnboardingCompletedEvent;
 import com.example.plimap.domain.member.event.MemberUnfollowedEvent;
 import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
@@ -68,7 +69,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     @Override
     @Transactional
     public Member completeOnboarding(Long memberId, MemberReqDTO.Onboarding request) {
-        Member member = memberRepository.findById(memberId)
+        Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
 
         if (member.isOnboarded()) {
@@ -91,6 +92,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
         }
 
+        eventPublisher.publishEvent(new OnboardingCompletedEvent(memberId));
         return member;
     }
 

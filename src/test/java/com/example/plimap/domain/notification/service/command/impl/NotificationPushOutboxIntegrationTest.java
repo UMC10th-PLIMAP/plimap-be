@@ -10,6 +10,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.dto.request.MemberReqDTO;
+import com.example.plimap.domain.admin.service.command.AdminCommandService;
+import com.example.plimap.domain.report.entity.Report;
+import com.example.plimap.domain.notification.service.command.ServiceNotificationCommandService;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
 import com.example.plimap.domain.member.repository.MemberRepository;
@@ -70,7 +74,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {"plimap.fcm.enabled=true", "plimap.fcm.outbox-enabled=true",
-        "plimap.notification.pin-save-enabled=true"})
+        "plimap.notification.pin-save-enabled=true", "plimap.notification.service-enabled=true"})
 @ActiveProfiles("test")
 @Import(PostgisContainerConfiguration.class)
 class NotificationPushOutboxIntegrationTest {
@@ -94,6 +98,9 @@ class NotificationPushOutboxIntegrationTest {
     @Autowired private NotificationPushDeliveryRepository deliveries;
     @Autowired private NotificationPushAdmissionCommandService admissions;
     @Autowired private FcmSessionCommandService sessions;
+    @Autowired private ServiceNotificationCommandService serviceNotifications;
+    @Autowired private AdminCommandService adminCommands;
+    @Autowired private com.example.plimap.domain.member.service.command.MemberInteractionLock memberInteractionLock;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private com.example.plimap.domain.notification.repository.NotificationTimeRepository timeRepository;
     @MockitoBean private Clock clock;
@@ -109,6 +116,184 @@ class NotificationPushOutboxIntegrationTest {
 
     @Autowired
     private com.example.plimap.domain.notification.service.command.NotificationReadCommandService readService;
+
+    @Test
+    void 가입완료와_첫PIN_유도는_한번만_생성하며_목록_SSE_읽음을_재사용한다() throws Exception {
+        Long member = createMember();
+        Long existing = createMember();
+        serviceNotifications.processBatch();
+        assertThat(serviceTypes(member)).isEmpty();
+        assertThat(serviceTypes(existing)).isEmpty();
+
+        var request = onboardingRequest();
+        memberCommands.completeOnboarding(member, request);
+        assertThatThrownBy(() -> memberCommands.completeOnboarding(member, request))
+                .isInstanceOf(com.example.plimap.domain.member.exception.MemberException.class);
+        assertThat(serviceTypes(member)).containsExactly("WELCOME");
+        assertThat(jdbc.queryForObject("""
+                SELECT reminder_due_at BETWEEN clock_timestamp() + interval '23 hours 59 minutes'
+                    AND clock_timestamp() + interval '24 hours 1 minute'
+                FROM notification_onboarding WHERE member_id = ?
+                """, Boolean.class, member)).isTrue();
+        jdbc.update("UPDATE notification_onboarding SET reminder_due_at = clock_timestamp() + interval '1 minute' WHERE member_id = ?", member);
+        serviceNotifications.processBatch();
+        assertThat(serviceTypes(member)).containsExactly("WELCOME");
+
+        jdbc.update("UPDATE notification_onboarding SET reminder_due_at = clock_timestamp() WHERE member_id = ?", member);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(serviceNotifications::processBatch);
+            var second = executor.submit(serviceNotifications::processBatch);
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+        var items = queries.findNotifications(member, null, 10,
+                com.example.plimap.domain.notification.enums.NotificationCategory.SERVICE).data();
+        assertThat(items).hasSize(2).allSatisfy(item -> {
+            assertThat(item.actorId()).isNull();
+            assertThat(item.pinId()).isNull();
+            verify(sse).sendToMember(eq(member), eq("notification"),
+                    org.mockito.ArgumentMatchers.argThat(sent -> sent instanceof NotificationResponse.Item value
+                            && value.notificationId().equals(item.notificationId())));
+        });
+        assertThat(queries.findNotifications(member, null, 10).data()).hasSize(2);
+        assertThat(queries.countUnread(member)).isEqualTo(2);
+        readService.markRead(member, items.getFirst().notificationId());
+        assertThat(queries.countUnread(member)).isEqualTo(1);
+        jdbc.update("DELETE FROM notification WHERE recipient_id = ?", member);
+        serviceNotifications.processBatch();
+        assertThat(serviceTypes(member)).isEmpty();
+        assertNoServicePush(member);
+    }
+
+    @Test
+    void 첫_PIN_등록_후_삭제되어도_첫_PIN_유도를_생성하지_않는다() {
+        Long member = createMember();
+        memberCommands.completeOnboarding(member, onboardingRequest());
+        Long pin = createPin(member);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new com.example.plimap.domain.pin.event.PinCreatedEvent(pin, member)));
+        pinCommands.deletePin(members.findById(member).orElseThrow(), pin);
+        jdbc.update("UPDATE notification_onboarding SET reminder_due_at = clock_timestamp() WHERE member_id = ?", member);
+        serviceNotifications.processBatch();
+        assertThat(serviceTypes(member)).containsExactly("WELCOME");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_first_pin WHERE member_id = ?",
+                Long.class, member)).isEqualTo(1);
+        assertNoServicePush(member);
+    }
+
+    @Test
+    void PIN_등록이_회원락을_먼저_획득하면_경합한_배치는_유도_알림을_만들지_않는다() throws Exception {
+        Long member = createMember();
+        memberCommands.completeOnboarding(member, onboardingRequest());
+        jdbc.update("UPDATE notification_onboarding SET reminder_due_at = clock_timestamp() WHERE member_id = ?", member);
+        var registering = new CountDownLatch(1);
+        var batchStarted = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var pinTransaction = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                memberInteractionLock.lock(java.util.List.of(member));
+                registering.countDown();
+                await(batchStarted);
+                Long pin = createPin(member);
+                events.publishEvent(new com.example.plimap.domain.pin.event.PinCreatedEvent(pin, member));
+            }));
+            var batch = executor.submit(() -> {
+                await(registering);
+                batchStarted.countDown();
+                serviceNotifications.processBatch();
+            });
+            pinTransaction.get(10, TimeUnit.SECONDS);
+            batch.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(serviceTypes(member)).containsExactly("WELCOME");
+    }
+
+    @Test
+    void 동일_회원의_동시_온보딩에서_환영_알림을_한_번만_생성한다() throws Exception {
+        Long member = createMember();
+        var start = new CountDownLatch(1);
+        java.util.concurrent.Callable<Boolean> complete = () -> {
+            await(start);
+            try {
+                memberCommands.completeOnboarding(member, onboardingRequest());
+                return true;
+            } catch (com.example.plimap.domain.member.exception.MemberException exception) {
+                assertThat(exception.getErrorCode())
+                        .isEqualTo(com.example.plimap.domain.member.exception.MemberErrorCode.ALREADY_ONBOARDED);
+                return false;
+            }
+        };
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(complete);
+            var second = executor.submit(complete);
+            start.countDown();
+            assertThat(java.util.List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(serviceTypes(member)).containsExactly("WELCOME");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PIN_DISMISS", "PIN_LEGACY_PENALTY", "PIN_SANCTION", "MEMBER_DISMISS", "MEMBER_SANCTION"})
+    void 관리자_신고_처리만_신고자에게_한번_인앱으로_알린다(String action) {
+        Long reporter = createMember();
+        Long owner = createMember();
+        Long admin = createMember();
+        Long pin = createPin(owner);
+        Long report = transactions.execute(status -> {
+            var source = entityManager.getReference(Member.class, reporter);
+            var entry = action.startsWith("PIN")
+                    ? Report.createPinReport(source, entityManager.getReference(Pin.class, pin), ReportCategory.OTHER, "테스트")
+                    : Report.createMemberReport(source, entityManager.getReference(Member.class, owner), ReportCategory.OTHER, "테스트");
+            entityManager.persist(entry);
+            return entry.getId();
+        });
+        if (action.equals("PIN_DISMISS")) {
+            jdbc.update("UPDATE pin SET report_count = 9 WHERE id = ?", pin);
+            pinCommands.increaseReportCount(pin);
+        }
+        serviceNotifications.processBatch();
+        assertThat(serviceTypes(reporter)).isEmpty();
+        switch (action) {
+            case "PIN_DISMISS" -> {
+                adminCommands.reviewPinReport(admin, pin, false);
+                adminCommands.reviewPinReport(admin, pin, false);
+            }
+            case "PIN_LEGACY_PENALTY" ->
+                    adminCommands.processPinReport(admin, pin, true, ReportCategory.OTHER, "테스트", null);
+            case "PIN_SANCTION" -> adminCommands.grantPinSanction(admin, pin, report, SuspensionPeriod.ONE_DAY);
+            case "MEMBER_DISMISS" -> adminCommands.reviewProfileReport(admin, owner, false);
+            case "MEMBER_SANCTION" ->
+                    adminCommands.grantMemberSanction(admin, owner, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "테스트");
+            default -> throw new AssertionError(action);
+        }
+        serviceNotifications.processBatch();
+        serviceNotifications.processBatch();
+        assertThat(serviceTypes(reporter)).containsExactly("REPORT_RESOLVED");
+        assertThat(serviceTypes(owner)).isEmpty();
+        assertThat(jdbc.queryForObject("""
+                SELECT reporter_id IS NULL FROM notification_report_resolution WHERE report_id = ?
+                """, Boolean.class, report)).isTrue();
+        assertNoServicePush(reporter);
+    }
+
+    private MemberReqDTO.Onboarding onboardingRequest() {
+        var request = new MemberReqDTO.Onboarding();
+        org.springframework.test.util.ReflectionTestUtils.setField(request, "nickname",
+                "신규" + UUID.randomUUID().toString().substring(0, 6));
+        return request;
+    }
+
+    private java.util.List<String> serviceTypes(Long memberId) {
+        return jdbc.queryForList("""
+                SELECT type FROM notification WHERE recipient_id = ?
+                  AND type IN ('WELCOME', 'FIRST_PIN_REMINDER', 'REPORT_RESOLVED') ORDER BY id
+                """, String.class, memberId);
+    }
+
+    private void assertNoServicePush(Long memberId) {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ?",
+                Long.class, memberId)).isZero();
+    }
 
     @Test
     void 비활성화해도_최초_PIN은_기록하며_이미_생성된_첫저장을_회수한다() {

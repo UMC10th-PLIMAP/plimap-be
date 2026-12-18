@@ -184,6 +184,17 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
         return lifecycle.hasFirstSaveToWithdraw(placeId, actorId);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void createServiceNotification(Member recipient, NotificationType type) {
+        if (NotificationChannelPolicy.forInAppType(type).createsPushCandidate() || type == NotificationType.PIN_CREATED) {
+            throw new IllegalArgumentException("소식 알림 유형이 필요합니다.");
+        }
+        if (canReceiveInApp(recipient)) {
+            pushAfterCommit(notificationRepository.save(Notification.create(recipient, null, null, type)));
+        }
+    }
+
     private boolean isEligible(Member recipient, Member actor) {
         return actor.getDeletedAt() == null && actor.getStatus() == MemberStatus.ACTIVE
                 && canReceiveInApp(recipient);

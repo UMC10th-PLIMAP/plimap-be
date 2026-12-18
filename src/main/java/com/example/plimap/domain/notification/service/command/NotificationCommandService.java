@@ -1,5 +1,7 @@
 package com.example.plimap.domain.notification.service.command;
 
+import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.notification.enums.NotificationType;
 import java.util.List;
 import java.util.UUID;
 
@@ -16,6 +18,8 @@ public interface NotificationCommandService {
     void withdrawFirstSave(Long recipientId, Long actorId, Long pinId);
 
     boolean hasFirstSaveToWithdraw(Long placeId, Long actorId);
+
+    void createServiceNotification(Member recipient, NotificationType type);
 
     void deleteByMemberId(Long memberId);
 
