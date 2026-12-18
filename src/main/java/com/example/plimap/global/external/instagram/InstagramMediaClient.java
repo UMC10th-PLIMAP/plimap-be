@@ -2,8 +2,12 @@ package com.example.plimap.global.external.instagram;
 
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
 import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.stereotype.Component;
@@ -21,6 +25,9 @@ public class InstagramMediaClient {
     private static final int PAGE_SIZE = 50;
     // ponytail: 최대 500개까지만 읽는다. 매거진 계정 게시물이 이보다 많아지면 늘린다.
     private static final int MAX_PAGES = 10;
+    // Cloud Run 요청 제한(60초) 안에 수동 동기화가 끝나도록 전체 조회 시간을 제한한다.
+    private static final Duration MAX_FETCH_TIME = Duration.ofSeconds(40);
+    private static final Pattern GRAPH_ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*(\\d+)");
 
     private final RestClient instagramRestClient;
     private final InstagramProperties properties;
@@ -30,6 +37,7 @@ public class InstagramMediaClient {
         if (!properties.configured()) {
             throw new InstagramClientException("Instagram account id or access token is not configured");
         }
+        Instant deadline = Instant.now().plus(MAX_FETCH_TIME);
         List<InstagramMediaResponse.Media> media = new ArrayList<>();
         InstagramMediaResponse page = request(firstPageUri());
         for (int i = 1; ; i++) {
@@ -41,7 +49,10 @@ public class InstagramMediaClient {
             if (i >= MAX_PAGES) {
                 throw new InstagramClientException("Instagram media exceeds " + MAX_PAGES * PAGE_SIZE + " posts");
             }
-            page = request(URI.create(next));
+            if (Instant.now().isAfter(deadline)) {
+                throw new InstagramClientException("Instagram media fetch exceeded " + MAX_FETCH_TIME.toSeconds() + "s");
+            }
+            page = request(nextPageUri(next));
         }
     }
 
@@ -57,20 +68,31 @@ public class InstagramMediaClient {
                 .toUri();
     }
 
+    // paging.next에는 토큰이 들어 있어, 잘못된 주소여도 원문을 예외 메시지에 남기지 않는다.
+    private static URI nextPageUri(String next) {
+        try {
+            return URI.create(next);
+        } catch (IllegalArgumentException exception) {
+            throw new InstagramClientException("Instagram media API returned an invalid paging.next");
+        }
+    }
+
     private InstagramMediaResponse request(URI uri) {
         try {
             InstagramMediaResponse response = instagramRestClient.get()
                     .uri(uri)
                     .retrieve()
                     .body(InstagramMediaResponse.class);
-            if (response == null) {
-                throw new InstagramClientException("Instagram media API returned an empty response");
+            // data가 빠진 응답을 빈 목록으로 보면 기존 게시물을 모두 지우게 된다. {"data":[]}만 빈 계정으로 본다.
+            if (response == null || response.data() == null) {
+                throw new InstagramClientException("Instagram media API returned no data");
             }
             return response;
         } catch (RestClientResponseException exception) {
-            // Graph API 오류 본문(error.message)은 토큰을 담지 않아 원인 파악용으로 남긴다.
+            // 오류 본문은 그대로 남기지 않고 HTTP 상태와 Graph API 오류 코드만 남긴다.
+            Matcher code = GRAPH_ERROR_CODE.matcher(exception.getResponseBodyAsString());
             throw new InstagramClientException("Instagram media API responded " + exception.getStatusCode().value()
-                    + ": " + exception.getResponseBodyAsString());
+                    + (code.find() ? " (code " + code.group(1) + ")" : ""));
         } catch (RestClientException | HttpMessageConversionException exception) {
             // 이 예외 메시지에는 토큰이 담긴 요청 URL이 들어갈 수 있어 예외 종류만 남긴다.
             throw new InstagramClientException("Instagram media API request failed: "

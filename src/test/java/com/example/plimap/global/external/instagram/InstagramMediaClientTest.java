@@ -77,18 +77,41 @@ class InstagramMediaClientTest {
     }
 
     @Test
-    void 오류_응답은_상태와_본문을_담되_토큰은_남기지_않는다() {
-        // given
+    void 오류_응답은_상태와_Graph_오류_코드만_남기고_본문은_남기지_않는다() {
+        // given: 오류 본문에 토큰이 섞여 와도 남기지 않는다.
         server.expect(once(), requestTo(containsString("/17841/media")))
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"error\":{\"message\":\"Invalid OAuth access token\",\"code\":190}}"));
+                        .body("{\"error\":{\"message\":\"Invalid token secret-token\",\"code\":190}}"));
 
         // when & then
         assertThatThrownBy(() -> client("17841", "secret-token").fetchAllMedia())
                 .isInstanceOf(InstagramClientException.class)
-                .hasMessageContaining("400")
-                .hasMessageContaining("Invalid OAuth access token")
+                .hasMessage("Instagram media API responded 400 (code 190)");
+    }
+
+    @Test
+    void data가_빠진_응답은_빈_계정으로_보지_않고_실패한다() {
+        // given
+        server.expect(once(), requestTo(containsString("/17841/media")))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        // when & then
+        assertThatThrownBy(() -> client("17841", "token").fetchAllMedia())
+                .isInstanceOf(InstagramClientException.class)
+                .hasMessageContaining("no data");
+    }
+
+    @Test
+    void 잘못된_다음_페이지_주소는_토큰을_남기지_않고_실패한다() {
+        // given
+        server.expect(once(), requestTo(containsString("/17841/media")))
+                .andRespond(withSuccess("{\"data\":[],\"paging\":{\"next\":\"https://graph.test/x?access_token=secret-token& bad\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        // when & then
+        assertThatThrownBy(() -> client("17841", "secret-token").fetchAllMedia())
+                .isInstanceOf(InstagramClientException.class)
                 .message().satisfies(message -> assertThat(message).doesNotContain("secret-token"));
     }
 
