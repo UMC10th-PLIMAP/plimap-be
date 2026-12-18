@@ -215,3 +215,28 @@ jobs:
           }
 
           $lines | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout release script from the workflow revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Publish the deployed commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ needs.prepare.outputs.deploy-sha }}
+        with:
+          script: |
+            const { publishRelease } = require('./scripts/release/github-release.cjs');
+            await publishRelease(github, context.repo, process.env.DEPLOY_SHA, core);

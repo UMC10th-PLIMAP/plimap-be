@@ -344,10 +344,20 @@ Public Access Prevention 조직 정책이 강제되어 있다면 공개 URL 방�
 9. 서비스 ingress와 기본 URL 비활성 상태를 재검증하고, 현재 운영값인 `PROD_PUBLIC_SMOKE_ENABLED=true`에 따라 `plimap.kr`의 프론트, CSRF 응답·cookie, Google OAuth 3xx·`Location`과 문서·Actuator 차단을 검증합니다.
 10. 실패 시 현재 트래픽 상태를 다시 조회하고 직전 revision으로 100% 복구한 뒤 트래픽 수렴과 LB 전용 상태를 재검증합니다.
 11. Commit, 승인된 원본 digest와 실행 image digest, Secret ID·숫자 버전, 이전·신규 revision, 내부·공개 검증과 rollback 결과를 Actions Summary에 기록합니다.
+12. `deploy` Job이 성공하면 `release` Job이 정기 배포 PR을 확인하고 GitHub Release를 발행합니다.
 
 배포 스크립트는 commit SHA tag의 원본 manifest를 다시 조회하고 실행 digest를 독립적으로 확정합니다. 입력은 승인된 원본 또는 그 실행 digest만 허용하며 실제 배포와 후보 revision 비교에는 실행 digest를 사용합니다. 원본 인덱스와 하위 이미지의 digest가 다른 것은 정상입니다. 플랫폼이 없거나 중복되어 실행 이미지 선택이 모호하면 트래픽 전환 전에 실패합니다. 이 검증에는 인증된 Docker CLI와 Buildx가 필요합니다.
 
 0% 신규 revision은 외부 호출용 tag URL을 갖지 않고 기본 URL도 계속 비활성화하지만, deploy health check 과정에서 시작되므로 Flyway가 사용자 트래픽 전환 전에 운영 DB를 변경할 수 있습니다. 배포 실패 시 직전 애플리케이션 revision으로 트래픽을 100% 복구하되 DB Migration은 자동 rollback되지 않으므로 Migration 호환성과 Actions Summary를 반드시 확인합니다.
+
+### GitHub Release
+
+1. `develop → main` PR 제목을 `[Release] v2.0.0` 또는 `[Release] v2.0.0 - 2026-12-18 정기 배포`처럼 작성합니다. 새 버전은 직접 정하고 발행이 끝날 때까지 제목의 버전을 유지합니다.
+2. 기존과 같이 운영 배포를 승인합니다. 승인 거절, 취소 또는 배포 실패 시 발행하지 않습니다.
+3. 배포 성공 후 `Publish GitHub Release`가 병합 SHA와 배포 SHA가 같은 정기 배포 PR을 찾습니다. 일치하는 PR이 없으면 건너뜁니다. 해당 PR 제목에서 추출한 `v2.0.0` 태그를 배포 SHA에 생성하고 GitHub가 생성한 릴리스 노트와 함께 `PLIMAP v2.0.0`을 발행합니다.
+4. 저장소의 **Releases**에서 태그가 배포 Summary의 Commit을 가리키는지 확인합니다. Gradle 버전과 운영 이미지 태그는 변경하지 않습니다.
+
+`release` Job에만 태그와 릴리스 작성 권한(`contents: write`)과 PR 조회 권한(`pull-requests: read`)을 부여합니다. GitHub Release 발행 실패는 이미 전환된 운영 트래픽을 되돌리지 않습니다. 원인을 해결한 뒤 Actions에서 **Re-run failed jobs**로 발행만 재시도합니다. 같은 커밋의 태그만 있으면 릴리스를 이어서 만들고 이미 발행했다면 건너뜁니다. 기존 태그가 배포 커밋을 직접 가리키지 않으면 태그를 이동하지 않고 실패합니다.
 
 ### 현재 운영 기준 체크리스트
 
