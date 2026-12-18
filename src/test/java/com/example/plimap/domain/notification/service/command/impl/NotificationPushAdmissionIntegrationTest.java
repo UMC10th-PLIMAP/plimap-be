@@ -1,7 +1,6 @@
 package com.example.plimap.domain.notification.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -28,10 +27,10 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -216,23 +215,23 @@ class NotificationPushAdmissionIntegrationTest {
         UUID secondLease = UUID.randomUUID();
         Long firstDelivery = initialize(outbox, firstLease);
         Long secondDelivery = initialize(second, secondLease);
-        CountDownLatch locked = new CountDownLatch(1);
-        CountDownLatch started = new CountDownLatch(1);
+        var blockerPid = new CompletableFuture<Integer>();
+        var waiterPid = new CompletableFuture<Integer>();
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> transactions.executeWithoutResult(tx -> {
                 assertThat(admissions.prepare(outbox, firstDelivery, firstLease)).isNotNull();
-                locked.countDown();
+                blockerPid.complete(backendPid());
                 await(release);
             }));
             try {
-                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
-                var competing = executor.submit(() -> {
-                    started.countDown();
+                int blocker = blockerPid.get(10, TimeUnit.SECONDS);
+                var competing = executor.submit(() -> transactions.execute(tx -> {
+                    setLockTimeout();
+                    waiterPid.complete(backendPid());
                     return admissions.prepare(second, secondDelivery, secondLease);
-                });
-                assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
-                assertThatThrownBy(() -> competing.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                }));
+                awaitMemberLock(waiterPid.get(10, TimeUnit.SECONDS), blocker);
                 // when
                 release.countDown();
                 first.get(10, TimeUnit.SECONDS);
@@ -428,18 +427,20 @@ class NotificationPushAdmissionIntegrationTest {
         // given
         UUID lease = UUID.randomUUID();
         Long delivery = initialize(outbox, lease);
-        CountDownLatch started = new CountDownLatch(1);
+        var waiterPid = new CompletableFuture<Integer>();
         try (var executor = Executors.newSingleThreadExecutor()) {
             var pending = new java.util.concurrent.atomic.AtomicReference<
                     java.util.concurrent.Future<NotificationPushDeliveryRepository.Attempt>>();
             transactions.executeWithoutResult(tx -> {
+                setLockTimeout();
                 jdbc.queryForObject("SELECT id FROM member WHERE id = ? FOR NO KEY UPDATE", Long.class, recipient);
-                pending.set(executor.submit(() -> {
-                    started.countDown();
+                int blocker = backendPid();
+                pending.set(executor.submit(() -> transactions.execute(waitingTx -> {
+                    setLockTimeout();
+                    waiterPid.complete(backendPid());
                     return admissions.prepare(outbox, delivery, lease);
-                }));
-                await(started);
-                assertThatThrownBy(() -> pending.get().get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                })));
+                awaitMemberLock(waiterPid.orTimeout(5, TimeUnit.SECONDS).join(), blocker);
                 // when: Worker가 Outbox부터 잠갔다면 여기서 역순 잠금이 발생한다.
                 if (operation.equals("WITHDRAW")) {
                     withdrawals.withdrawByPenalty(recipient);
@@ -452,6 +453,39 @@ class NotificationPushAdmissionIntegrationTest {
         }
         assertThat(count()).isZero();
         verifyNoInteractions(sender);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "FOLLOW, FUTURE", "FOLLOW, DUE", "FOLLOW, EXPIRED",
+        "NIGHT_DIGEST, FUTURE", "NIGHT_DIGEST, DUE", "NIGHT_DIGEST, EXPIRED"
+    })
+    void 실제_DB시각으로_발송_창이_열린_Outbox만_선점한다(String type, String window) {
+        // given
+        Long candidateId = outbox;
+        if (type.equals("NIGHT_DIGEST")) {
+            doReturn(tonight()).when(time).currentTime();
+            attachFollowNotice(outbox, actor);
+            routeNight(outbox);
+            candidateId = digestId();
+        }
+        jdbc.update("""
+                UPDATE notification_push_outbox
+                SET available_at = clock_timestamp() + (? * interval '1 minute'),
+                    expires_at = clock_timestamp() + (? * interval '1 minute')
+                WHERE id = ?
+                """, window.equals("FUTURE") ? 1 : -2, window.equals("EXPIRED") ? -1 : 2, candidateId);
+        UUID lease = UUID.randomUUID();
+
+        // when
+        var claimed = transactions.execute(tx -> deliveries.claim(lease));
+
+        // then
+        if (window.equals("DUE")) {
+            assertThat(claimed).contains(candidateId);
+        } else {
+            assertThat(claimed).isEmpty();
+        }
     }
 
     @ParameterizedTest
@@ -892,6 +926,40 @@ class NotificationPushAdmissionIntegrationTest {
     private void makeDue() {
         jdbc.update("UPDATE notification_push_delivery SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE outbox_id = ?", outbox);
         jdbc.update("UPDATE notification_push_outbox SET available_at = clock_timestamp() - interval '1 second' WHERE id = ?", outbox);
+    }
+
+    private int backendPid() {
+        return jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+    }
+
+    private void setLockTimeout() {
+        jdbc.execute("SET LOCAL lock_timeout = '15s'");
+    }
+
+    private void awaitMemberLock(int waiter, int blocker) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        do {
+            jdbc.execute("SELECT pg_stat_clear_snapshot()");
+            boolean waiting = Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE pid = ? AND wait_event_type = 'Lock'
+                          AND ? = ANY(pg_blocking_pids(pid))
+                          AND query ~* 'from[[:space:]]+member([[:space:]]|$)'
+                          AND query ILIKE '%FOR NO KEY UPDATE%'
+                    )
+                    """, Boolean.class, waiter, blocker));
+            if (waiting) {
+                return;
+            }
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(exception);
+            }
+        } while (System.nanoTime() < deadline);
+        throw new AssertionError("PostgreSQL 회원 락 대기를 확인하지 못했습니다. waiter=" + waiter + ", blocker=" + blocker);
     }
 
     private static void await(CountDownLatch latch) {
