@@ -12,6 +12,8 @@ import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
 import com.example.plimap.domain.member.event.MembersBlockedEvent;
 import com.example.plimap.domain.member.event.MemberSuspendedEvent;
+import com.example.plimap.domain.member.event.MemberSuspensionStartedEvent;
+import com.example.plimap.domain.member.event.MemberSuspensionLiftedEvent;
 import com.example.plimap.domain.member.event.OnboardingCompletedEvent;
 import com.example.plimap.domain.member.event.MemberUnfollowedEvent;
 import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
@@ -378,10 +380,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         // 덮어쓰지 않도록 직렬화한다(같은 회원에 대한 두 번째 요청은 첫 번째가 커밋될 때까지 대기).
         Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        MemberStatus previousStatus = member.getStatus();
         boolean withdrawalRequired = member.applySanction(period, reasonCategory, reasonDetail);
         memberRepository.save(member);
         if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
             eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
+            if (previousStatus == MemberStatus.ACTIVE) {
+                eventPublisher.publishEvent(new MemberSuspensionStartedEvent(memberId, java.util.UUID.randomUUID()));
+            }
         }
         return withdrawalRequired;
     }
@@ -392,10 +398,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
         // applySanction과 같이 잠금 조회로 동시 벌점의 증가분이 서로 덮어쓰지 않게 한다.
         Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        MemberStatus previousStatus = member.getStatus();
         boolean withdrawalRequired = member.applyPenalty(reasonCategory, reasonDetail);
         memberRepository.save(member);
         if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
             eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
+            if (previousStatus == MemberStatus.ACTIVE) {
+                eventPublisher.publishEvent(new MemberSuspensionStartedEvent(memberId, java.util.UUID.randomUUID()));
+            }
         }
         return withdrawalRequired;
     }
@@ -435,11 +445,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     @Transactional
-    public void liftSuspension(Long memberId) {
+    public Member liftSuspension(Long memberId) {
+        boolean lifted = memberRepository.liftExpiredSuspension(memberId, Instant.now()) == 1;
         Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        member.liftSuspension();
-        memberRepository.save(member);
+        if (lifted) {
+            eventPublisher.publishEvent(new MemberSuspensionLiftedEvent(member));
+        }
+        return member;
     }
 
     @Override

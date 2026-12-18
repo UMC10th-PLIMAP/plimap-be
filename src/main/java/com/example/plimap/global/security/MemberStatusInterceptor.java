@@ -54,12 +54,15 @@ public class MemberStatusInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        if (member.getStatus() == MemberStatus.SUSPENDED) {
-            if (member.isSuspensionExpired()) {
-                memberCommandService.liftSuspension(member.getId());
+        if (member.isSuspensionExpired()) {
+            Member current = memberCommandService.liftSuspension(member.getId());
+            if (current.getStatus() == MemberStatus.ACTIVE) {
                 member.liftSuspension();
                 return true;
             }
+            member = current;
+        }
+        if (member.getStatus() == MemberStatus.SUSPENDED) {
             throw new MemberException(
                     MemberErrorCode.SUSPENDED,
                     "관리자에 의해 %s까지 정지된 계정입니다.".formatted(SUSPENDED_UNTIL_FORMAT.format(member.getSuspendedUntil()))

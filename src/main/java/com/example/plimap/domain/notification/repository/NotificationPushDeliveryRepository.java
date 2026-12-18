@@ -99,9 +99,15 @@ public class NotificationPushDeliveryRepository {
                     LEFT JOIN member actor ON actor.id = o.actor_id
                     WHERE o.id = :id AND o.status = 'PENDING' AND o.admission_block_reason IS NULL
                       AND o.digest_parent_id IS NULL AND o.expires_at > :now
-                      AND receiver.status = 'ACTIVE' AND receiver.deleted_at IS NULL
-                      AND (o.type = 'NIGHT_DIGEST' OR (
-                """ + ELIGIBLE_ACTIVITY + ")))")
+                      AND receiver.deleted_at IS NULL
+                      AND (
+                          (o.type = 'SUSPENSION' AND receiver.status = 'SUSPENDED' AND receiver.suspended_until > :now
+                              AND EXISTS (SELECT 1 FROM notification_suspension_episode e
+                                          WHERE e.member_id = receiver.id AND e.episode_id = o.event_id
+                                            AND e.lifted_at IS NULL))
+                          OR (o.type <> 'SUSPENSION' AND receiver.status = 'ACTIVE'
+                              AND (o.type = 'NIGHT_DIGEST' OR (
+                """ + ELIGIBLE_ACTIVITY + ")))))")
                 .param("id", id).param("now", now.atOffset(ZoneOffset.UTC))
                 .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
                 .query(Boolean.class).single();

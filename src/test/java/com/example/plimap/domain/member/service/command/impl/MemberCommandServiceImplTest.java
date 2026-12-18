@@ -779,15 +779,15 @@ class MemberCommandServiceImplTest {
     void 정지_해제시_ACTIVE로_복귀하고_정지일이_초기화된다() {
         Member member = Member.builder().nickname("예림").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
-        ReflectionTestUtils.setField(member, "suspendedUntil", Instant.now().minusSeconds(60));
+        when(memberRepository.liftExpiredSuspension(org.mockito.ArgumentMatchers.eq(MEMBER_ID),
+                org.mockito.ArgumentMatchers.any(Instant.class))).thenReturn(1);
         when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        memberCommandService.liftSuspension(MEMBER_ID);
+        assertThat(memberCommandService.liftSuspension(MEMBER_ID)).isSameAs(member);
 
         assertThat(member.getStatus()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(member.getSuspendedUntil()).isNull();
-        verify(memberRepository).save(member);
+        verify(eventPublisher).publishEvent(new com.example.plimap.domain.member.event.MemberSuspensionLiftedEvent(member));
     }
 
     @Test

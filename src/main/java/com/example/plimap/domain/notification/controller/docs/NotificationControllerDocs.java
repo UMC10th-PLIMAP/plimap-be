@@ -37,15 +37,15 @@ public interface NotificationControllerDocs {
                     - FOLLOW: 다른 회원이 나를 팔로우했을 때
                     - PIN_CREATED: 내가 팔로우한 회원이 PIN을 등록했을 때
                     - PIN_LIKED: 다른 회원이 내 PIN에 좋아요를 눌렀을 때
-                    - PIN_SAVED, PIN_SAVE_MILESTONE: 첫 저장 및 누적 저장 마일스톤 (생성 예정)
-                    - WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED: 소식 알림 (생성 예정)
+                    - PIN_SAVED, PIN_SAVE_MILESTONE: 첫 저장 및 누적 저장 마일스톤
+                    - WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED: 소식 알림
 
                     **알림 분류(category)**
                     - ALL: 전체 알림을 조회합니다. 기본값입니다.
                     - MAJOR: 좋아요, 팔로우 및 저장 알림을 조회합니다.
                     - SERVICE: 소식 알림을 조회합니다.
                     
-                    신규 유형은 조회 계약에 포함되며, 실제 알림 생성은 후속 단계에서 추가합니다.
+                    저장 및 소식 알림의 신규 생성은 배포 환경의 기능 설정에 따릅니다.
                     PIN_CREATED는 ALL에서만 조회할 수 있습니다.
                     회수된 알림, 차단된 회원과 관련된 알림, PIN 삭제 또는 신고로 숨겨진 알림 및 생성 후 30일이 지난 알림은 조회 대상에서 제외합니다.
                     필터 변경 시 기존 커서를 초기화하고 첫 페이지부터 조회해야 합니다.

@@ -1155,6 +1155,7 @@ CREATE TABLE pin_daily_count
 | 0.24.0 | 2026-12-18 | `notification`에 저장·소식 유형 6개와 nullable `save_count` 추가. 유형별 행위자 및 PIN 필수 여부와 저장 마일스톤 값 제약 반영 (#458) |
 | 0.25.0 | 2026-12-18 | `place`의 최초 PIN 상태 및 참조, `pin_save_milestone` 단계 이력, 첫 저장 회수 사유와 저장 푸시의 야간 묶음 제약 추가 (#458) |
 | 0.26.0 | 2026-12-18 | 가입 안내 이력 `notification_onboarding`, 삭제와 독립적인 최초 PIN 등록 이력 `notification_first_pin`, 신고별 처리 알림 이력 `notification_report_resolution` 추가 (#458) |
+| 0.27.0 | 2026-12-18 | `notification_suspension_episode` 추가. 제재 회차 UUID와 해제 이력을 저장하고 회원별 열린 회차를 하나로 제한하며, 회원 물리 삭제 시 정리 (#458) |
 
 ## 저장 알림 데이터
 

@@ -86,6 +86,8 @@ plimap:
   notification:
     pin-save-enabled: ${PIN_SAVE_NOTIFICATIONS_ENABLED:false}
     service-enabled: ${SERVICE_NOTIFICATIONS_ENABLED:false}
+    suspension-push-enabled: ${SUSPENSION_PUSH_ENABLED:false}
+    suspension-lift-enabled: ${SUSPENSION_LIFT_NOTIFICATION_ENABLED:false}
   fcm:
     enabled: ${FCM_ENABLED:false}
     outbox-enabled: ${FCM_OUTBOX_ENABLED:false}

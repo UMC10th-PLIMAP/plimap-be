@@ -80,6 +80,10 @@ class NotificationOpenApiIntegrationTest {
         // then
         assertThat(api.path("paths").path("/api/v1/notifications").path("get").path("parameters").toString())
                 .contains("category", "ALL", "MAJOR", "SERVICE");
+        assertThat(api.path("paths").path("/api/v1/notifications").path("get").path("description").asText())
+                .contains("PIN_SAVED", "PIN_SAVE_MILESTONE", "WELCOME", "FIRST_PIN_REMINDER", "REPORT_RESOLVED",
+                        "SUSPENSION_LIFTED", "배포 환경의 기능 설정")
+                .doesNotContain("생성 예정", "후속 단계");
         assertThat(api.path("paths").path("/api/v1/notifications/{notificationId}/read").has("patch")).isTrue();
         assertThat(api.path("paths").path("/api/v1/notifications/read-all").has("patch")).isTrue();
         assertThat(api.path("paths").path("/api/v1/notifications/unread-count").has("get")).isTrue();
