@@ -263,10 +263,11 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     // 동기화 결과는 MagazineCommandService가 따로 커밋하고, 로그는 save()의 자체 트랜잭션으로 남긴다.
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void syncMagazine(Long adminId) {
+    public MagazineSyncStatus syncMagazine(Long adminId) {
         MagazineSyncStatus status = magazineCommandService.sync();
         recordAction(adminId, AdminAction.MAGAZINE_SYNC, AdminActionTargetType.MAGAZINE_POST, "instagram", null,
                 status == MagazineSyncStatus.SUCCESS ? "매거진 동기화 성공" : "매거진 동기화 실패");
+        return status;
     }
 
     @Override
