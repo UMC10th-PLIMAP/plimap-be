@@ -8,6 +8,9 @@ const tag = 'v2.0.0';
 const pr = { number: 1, merged_at: '2026-12-18', merge_commit_sha: sha, title: '[Release] v2.0.0' };
 const ref = { object: { type: 'commit', sha } };
 const core = { info: () => {} };
+const changes = "## What's Changed\n* New Contributors 표시 수정 by @dev in #460";
+const history = '**Full Changelog**: https://github.com/UMC10th-PLIMAP/plimap-be/commits/v2.0.0';
+const contributors = '## New Contributors\n* @dev made their first contribution in #460';
 
 function fixture({ pulls = [pr], existingRef, release } = {}) {
   const writes = [];
@@ -36,6 +39,10 @@ function fixture({ pulls = [pr], existingRef, release } = {}) {
         },
       },
       repos: {
+        generateReleaseNotes: options => {
+          assert.deepEqual(options, { ...repo, tag_name: tag, target_commitish: sha });
+          return { data: { body: [changes, contributors, history].join('\n\n') } };
+        },
         getReleaseByTag: options => {
           assert.equal(options.tag, tag);
           return read(release);
@@ -73,8 +80,31 @@ test('최신 PR과 배포 PR이 달라도 배포 SHA에 태그와 정식 릴리�
   await publishRelease(github, repo, prepared, sha, core);
   assert.deepEqual(writes, [
     { ...repo, ref: 'refs/tags/v2.0.0', sha },
-    { ...repo, tag_name: tag, target_commitish: sha, name: 'PLIMAP v2.0.0', generate_release_notes: true },
+    { ...repo, tag_name: tag, target_commitish: sha, name: 'PLIMAP v2.0.0', body: changes + '\n\n' + history },
   ]);
+});
+
+test('신규 기여자 섹션이 없으면 PR 목록과 버전 비교 링크를 그대로 발행한다', async () => {
+  const { github, run, writes } = fixture();
+  const body = changes + '\n\n**Full Changelog**: https://github.com/UMC10th-PLIMAP/plimap-be/compare/v1.9.0...v2.0.0';
+  github.rest.repos.generateReleaseNotes = async () => ({ data: { body } });
+  await run();
+  assert.equal(writes[1].body, body);
+});
+
+test('신규 기여자 뒤에 다른 제목이 있으면 다음 섹션부터 보존한다', async () => {
+  const { github, run, writes } = fixture();
+  const body = [changes, contributors, '## Fixes', history].join('\n\n').replaceAll('\n', '\r\n');
+  github.rest.repos.generateReleaseNotes = async () => ({ data: { body } });
+  await run();
+  assert.equal(writes[1].body, [changes, '## Fixes', history].join('\n\n').replaceAll('\n', '\r\n'));
+});
+
+test('릴리스 노트 생성에 실패하면 태그도 생성하지 않는다', async () => {
+  const { github, run, writes } = fixture();
+  github.rest.repos.generateReleaseNotes = async () => { throw new Error('notes failed'); };
+  await assert.rejects(run, /notes failed/);
+  assert.deepEqual(writes, []);
 });
 
 test('해당 SHA에 병합된 정기 배포 PR이 없으면 건너뛴다', async () => {

@@ -50,6 +50,17 @@ async function checkRelease(github, repo, tag, sha) {
   return { existing, release };
 }
 
+function withoutNewContributors(body) {
+  let skipping = false;
+  return body.split('\n').filter(line => {
+    // Full Changelog는 Markdown 제목이 아니라 굵은 글씨로 시작한다.
+    if (line.startsWith('## ') || line.startsWith('**Full Changelog**')) {
+      skipping = line.trimEnd() === '## New Contributors';
+    }
+    return !skipping;
+  }).join('\n');
+}
+
 async function publishRelease(github, repo, tag, sha, core) {
   const { existing, release } = await checkRelease(github, repo, tag, sha);
   if (release) {
@@ -57,16 +68,18 @@ async function publishRelease(github, repo, tag, sha, core) {
     return;
   }
 
+  const target = { ...repo, tag_name: tag, target_commitish: sha };
+  const { data: notes } = await github.rest.repos.generateReleaseNotes(target);
+  const body = withoutNewContributors(notes.body);
+
   // 태그 생성 후 발행만 실패한 경우 같은 SHA의 태그를 재사용한다.
   if (!existing) {
     await github.rest.git.createRef({ ...repo, ref: `refs/tags/${tag}`, sha });
   }
   const { data } = await github.rest.repos.createRelease({
-    ...repo,
-    tag_name: tag,
-    target_commitish: sha,
+    ...target,
     name: `PLIMAP ${tag}`,
-    generate_release_notes: true,
+    body,
   });
   core.info(`Published ${tag}: ${data.html_url}`);
 }
