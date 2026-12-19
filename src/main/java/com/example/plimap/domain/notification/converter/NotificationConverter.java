@@ -1,5 +1,6 @@
 package com.example.plimap.domain.notification.converter;
 
+import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.notification.dto.Pagination;
 import com.example.plimap.domain.notification.dto.response.NotificationResponse;
 import com.example.plimap.domain.notification.entity.Notification;
@@ -18,21 +19,23 @@ public class NotificationConverter {
             boolean isFollowingViewer
     ) {
         Pin pin = notification.getPin();
+        Member actor = notification.getActor();
         return new NotificationResponse.Item(
                 notification.getId(),
                 notification.getType(),
-                notification.getActor().getId(),
-                notification.getActor().getNickname(),
-                actorProfileImageUrl,
-                isFollowing,
-                isFollowingViewer,
+                actor == null ? null : actor.getId(),
+                actor == null ? null : actor.getNickname(),
+                actor == null ? null : actorProfileImageUrl,
+                actor != null && isFollowing,
+                actor != null && isFollowingViewer,
                 pin != null ? pin.getId() : null,
                 pin != null ? pin.getPlace().getName() : null,
                 pin != null ? pin.getPlaceTrack().getTrack().getAlbumImageUrl() : null,
                 notification.isRead(),
                 notification.getCreatedAt(),
                 notification.getType() == NotificationType.PIN_LIKED
-                        ? Math.max(1, notification.getActorCount()) : null
+                        ? Math.max(1, notification.getActorCount()) : null,
+                notification.getSaveCount()
         );
     }
 

@@ -61,7 +61,7 @@ public class NotificationPushOutboxService {
 
         Instant now = time.currentTime();
         Instant eventTime = occurredAt == null ? now : occurredAt;
-        boolean digestType = policy == NotificationChannelPolicy.PIN_LIKED || policy == NotificationChannelPolicy.FOLLOW;
+        boolean digestType = policy.joinsNightDigest();
         var release = NotificationPushNightPolicy.releaseAt(digestType ? eventTime : now);
         boolean aggregate = digestType && release.isPresent();
         if (!aggregate && !settings.allows(recipientId, policy, eventTime)) {

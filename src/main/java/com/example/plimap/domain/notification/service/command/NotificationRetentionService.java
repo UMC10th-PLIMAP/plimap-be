@@ -5,6 +5,7 @@ import com.example.plimap.domain.notification.repository.NotificationRetentionRe
 import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,7 @@ public class NotificationRetentionService {
         }
         // 언팔로우/차단의 이력 갱신 및 알림 변경과 같은 회원 -> 알림 잠금 순서를 유지한다.
         memberInteractionLock.lock(expired.stream()
-                .flatMap(row -> Stream.of(row.recipientId(), row.actorId())).toList());
+                .flatMap(row -> Stream.of(row.recipientId(), row.actorId())).filter(Objects::nonNull).toList());
         return repository.deleteExpiredBatch(cutoff, expired.stream().map(row -> row.id()).toList());
     }
 }

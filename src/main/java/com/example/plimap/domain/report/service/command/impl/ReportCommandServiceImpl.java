@@ -5,6 +5,7 @@ import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.entity.Pin;
+import com.example.plimap.domain.pin.event.PinReportsResolvedEvent;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.report.dto.request.ReportRequest;
@@ -12,9 +13,12 @@ import com.example.plimap.domain.report.entity.Report;
 import com.example.plimap.domain.report.exception.ReportErrorCode;
 import com.example.plimap.domain.report.exception.ReportException;
 import com.example.plimap.domain.report.repository.ReportRepository;
+import com.example.plimap.domain.report.repository.ReportResolutionRepository;
 import com.example.plimap.domain.report.service.command.ReportCommandService;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +33,10 @@ public class ReportCommandServiceImpl implements ReportCommandService {
     private final PinQueryService pinQueryService;
     private final PinCommandService pinCommandService;
     private final ReportRepository reportRepository;
+    private final ReportResolutionRepository resolutions;
+
+    @Value("${plimap.notification.service-enabled:false}")
+    private boolean serviceNotificationsEnabled;
 
     @Override
     public void reportMember(Member reporter, Long reportedMemberId, ReportRequest.Create request) {
@@ -120,12 +128,29 @@ public class ReportCommandServiceImpl implements ReportCommandService {
 
     @Override
     public void markPinReportsReviewed(Long pinId) {
-        reportRepository.markReviewedByReportedPinId(pinId);
+        if (serviceNotificationsEnabled) {
+            reportRepository.flush();
+            resolutions.resolvePinReports(pinId);
+        } else {
+            reportRepository.markReviewedByReportedPinId(pinId);
+        }
     }
 
     @Override
     public void markMemberReportsReviewed(Long memberId) {
-        reportRepository.markReviewedByReportedMemberId(memberId);
+        if (serviceNotificationsEnabled) {
+            reportRepository.flush();
+            resolutions.resolveMemberReports(memberId);
+        } else {
+            reportRepository.markReviewedByReportedMemberId(memberId);
+        }
+    }
+
+    @EventListener
+    public void handlePinSanction(PinReportsResolvedEvent event) {
+        if (serviceNotificationsEnabled) {
+            resolutions.resolvePinReports(event.pinId());
+        }
     }
 
     private void saveReport(Report report, ReportErrorCode duplicateErrorCode) {

@@ -114,7 +114,10 @@ public class NotificationPushWorker {
         return switch (content.type()) {
             case "FOLLOW" -> content.nickname() + "님이 나를 팔로우하기 시작했어요.";
             case "PIN_LIKED" -> content.nickname() + "님이 내 핀을 좋아해요. 🎵";
+            case "PIN_SAVED" -> content.nickname() + "님이 내 핀을 저장했어요.";
+            case "PIN_SAVE_MILESTONE" -> "내 핀을 " + content.saveCount() + "명이 저장했어요 📌";
             case "NIGHT_DIGEST" -> "밤사이 새 소식 " + content.count() + "개가 도착했어요.";
+            case "SUSPENSION" -> "계정 이용 제한 안내가 도착했어요.";
             default -> throw new IllegalStateException("지원하지 않는 푸시 유형");
         };
     }
@@ -128,8 +131,9 @@ public class NotificationPushWorker {
         data.put("sentAt", attempt.getPreparedAt().toString());
         data.put("landing", switch (content.type()) {
             case "FOLLOW" -> "MEMBER_FEED";
-            case "PIN_LIKED" -> "PIN_DETAIL";
+            case "PIN_LIKED", "PIN_SAVED", "PIN_SAVE_MILESTONE" -> "PIN_DETAIL";
             case "NIGHT_DIGEST" -> "NOTIFICATION_LIST";
+            case "SUSPENSION" -> "APP_HOME";
             default -> throw new IllegalStateException("지원하지 않는 푸시 유형");
         });
         if (content.notificationId() != null) {

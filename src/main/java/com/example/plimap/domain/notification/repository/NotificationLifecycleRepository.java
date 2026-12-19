@@ -19,6 +19,31 @@ public class NotificationLifecycleRepository {
 
     private final JdbcClient jdbc;
 
+    public boolean hasFirstSaveToWithdraw(Long placeId, Long actorId) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM place p WHERE p.id = :place
+                      AND (EXISTS (
+                          SELECT 1 FROM notification n WHERE n.pin_id = p.first_pin_id AND n.actor_id = :actor
+                            AND n.type = 'PIN_SAVED' AND n.read_at IS NULL AND n.withdrawn_at IS NULL
+                      ) OR EXISTS (
+                          SELECT 1 FROM notification_push_outbox o
+                          WHERE o.pin_id = p.first_pin_id AND o.actor_id = :actor
+                            AND o.type = 'PIN_SAVED' AND o.status = 'PENDING'
+                      ))
+                )
+                """).param("place", placeId).param("actor", actorId).query(Boolean.class).single();
+    }
+
+    public void withdrawFirstSave(Long recipient, Long actor, Long pin) {
+        jdbc.sql("""
+                UPDATE notification SET withdrawn_at = clock_timestamp(), withdrawal_reason = 'SAVE_CANCELLED',
+                    updated_at = clock_timestamp()
+                WHERE recipient_id = :recipient AND actor_id = :actor AND pin_id = :pin
+                  AND type = 'PIN_SAVED' AND read_at IS NULL AND withdrawn_at IS NULL
+                """).param("recipient", recipient).param("actor", actor).param("pin", pin).update();
+    }
+
     public boolean isBlocked(Long recipientId, Long actorId) {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM member_block

@@ -21,6 +21,13 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     Optional<Member> findByIdAndStatusAndDeletedAtIsNull(Long id, MemberStatus status);
 
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            UPDATE member SET status = 'ACTIVE', suspended_until = NULL, updated_at = :now
+            WHERE id = :memberId AND deleted_at IS NULL AND status = 'SUSPENDED' AND suspended_until <= :now
+            """, nativeQuery = true)
+    int liftExpiredSuspension(Long memberId, Instant now);
+
     // 벌점 부여의 읽기-갱신 과정을 직렬화한다: 잠금 없이 읽으면 동시에 들어온 두 요청이
     // 같은 penaltyPoint를 읽어 하나의 증가가 유실될 수 있다(4점 경계에서는 자동탈퇴 캐스케이드
     // 중복 시작으로 이어짐). 다른 트랜잭션이 먼저 갱신 중이면 커밋될 때까지 대기한다.

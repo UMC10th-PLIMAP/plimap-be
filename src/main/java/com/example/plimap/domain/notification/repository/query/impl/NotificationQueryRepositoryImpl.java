@@ -56,7 +56,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                         isRecipientFollowedByActor(memberId, notification.actor.id)
                 ))
                 .from(notification)
-                .join(notification.actor, member).fetchJoin()
+                .leftJoin(notification.actor, member).fetchJoin()
                 .leftJoin(notification.pin, pin).fetchJoin()
                 .leftJoin(pin.place, place).fetchJoin()
                 .leftJoin(pin.placeTrack, placeTrack).fetchJoin()

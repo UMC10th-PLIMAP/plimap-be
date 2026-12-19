@@ -17,7 +17,8 @@ public class NotificationRetentionRepository {
                 SELECT id, recipient_id, actor_id FROM notification WHERE created_at <= :cutoff
                 ORDER BY created_at, id LIMIT 100
                 """).param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
-                .query((rs, row) -> new ExpiredNotification(rs.getLong("id"), rs.getLong("recipient_id"), rs.getLong("actor_id")))
+                .query((rs, row) -> new ExpiredNotification(rs.getLong("id"), rs.getLong("recipient_id"),
+                        rs.getObject("actor_id", Long.class)))
                 .list();
     }
 

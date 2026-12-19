@@ -13,6 +13,7 @@ import com.example.plimap.domain.pin.entity.PinTag;
 import com.example.plimap.domain.pin.entity.Tag;
 import com.example.plimap.domain.pin.event.PinCreatedEvent;
 import com.example.plimap.domain.pin.event.PinLikedEvent;
+import com.example.plimap.domain.pin.event.PinReportsResolvedEvent;
 import com.example.plimap.domain.pin.event.PinLikeCancelledEvent;
 import com.example.plimap.domain.pin.event.PinHiddenByReportsEvent;
 import com.example.plimap.domain.pin.event.PinsDeletedEvent;
@@ -27,6 +28,7 @@ import com.example.plimap.domain.pin.util.PinRegistrationDay;
 import com.example.plimap.domain.pin.service.query.TagQueryService;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
+import com.example.plimap.domain.place.service.command.PlaceFirstPinCommandService;
 import com.example.plimap.domain.place.service.query.PlaceQueryService;
 import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.PlaceTrack;
@@ -68,6 +70,7 @@ public class PinCommandServiceImpl implements PinCommandService {
     private final PinQueryRepository pinQueryRepository;
     private final Clock clock;
     private final MemberInteractionLock memberInteractionLock;
+    private final PlaceFirstPinCommandService firstPins;
 
     @Override
     public PinResponse.Summary createPin(Member currentMember, PinRequest.Create request) {
@@ -88,9 +91,11 @@ public class PinCommandServiceImpl implements PinCommandService {
         }
 
         // 노래 등록/조회
+        memberInteractionLock.lock(List.of(currentMember.getId()));
         PlaceTrack placeTrack = trackCommandService.getOrCreatePlaceTrack(place, TrackCommand.Create.builder().itunesTrackId(request.itunesTrackId()).build());
 
         // 핀 등록
+        firstPins.lockForRegistration(place.getId());
         Pin pin = Pin.create(currentMember, place, placeTrack, request, today);
         validatePinExistsByMemberAndPlace(currentMember, place);
         try {
@@ -101,6 +106,7 @@ public class PinCommandServiceImpl implements PinCommandService {
             }
             throw e;
         }
+        firstPins.register(place.getId(), pin.getId());
         // 대시보드 일별 등록 수(ADM-01). 내부 계정·관리자의 핀은 통계에서 뺀다.
         if (!currentMember.isInternal() && currentMember.getRole() != MemberRole.ADMIN) {
             pinRepository.incrementDailyCount(today);
@@ -182,6 +188,7 @@ public class PinCommandServiceImpl implements PinCommandService {
         pinRepository.flush();
         eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         deleteEmptyPlaceTracks(List.of(locationOf(pin)));
+        firstPins.disableDeleted(List.of(pinId));
     }
 
     @Override
@@ -254,10 +261,12 @@ public class PinCommandServiceImpl implements PinCommandService {
     public void penalizePin(Long pinId) {
         Pin pin = pinRepository.findByIdAndDeletedAtIsNullForUpdate(pinId)
                 .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
+        eventPublisher.publishEvent(new PinReportsResolvedEvent(pinId));
         // 벌점 삭제도 직접 삭제와 같은 흐름이다(정책 1-6): 신고·알림 정리 → 핀 삭제 → 곡 0건 정리
         eventPublisher.publishEvent(new PinsDeletedEvent(List.of(pin.getId())));
         pin.penalize();
         deleteEmptyPlaceTracks(List.of(locationOf(pin)));
+        firstPins.disableDeleted(List.of(pinId));
     }
 
     @Override
@@ -273,6 +282,7 @@ public class PinCommandServiceImpl implements PinCommandService {
         eventPublisher.publishEvent(new PinsDeletedEvent(locations.stream().map(PinLocationRow::pinId).toList()));
         pinRepository.deleteByMemberId(memberId);
         deleteEmptyPlaceTracks(locations);
+        firstPins.disableDeleted(locations.stream().map(PinLocationRow::pinId).toList());
     }
 
     // 핀 삭제 후 남은 핀이 0건인 곡을 장소에서 삭제한다(정책 2-5).
