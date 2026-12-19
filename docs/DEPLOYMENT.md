@@ -334,20 +334,32 @@ Public Access Prevention 조직 정책이 강제되어 있다면 공개 URL 방�
 ### 승인 배포 흐름
 
 1. `main` push에 대한 `PLIMAP CI`가 Gradle build와 test, PowerShell 구문 검증을 수행합니다.
-2. 성공한 CI의 정확한 commit SHA로 `Deploy Prod`의 비보호 `prepare` Job이 시작됩니다.
+2. 성공한 CI의 정확한 commit SHA로 `Deploy Prod`의 비보호 `prepare` Job이 시작됩니다. 정기 배포라면 제목에서 버전을 추출하고 태그와 릴리스 충돌을 검사한 뒤 승인 단계로 넘깁니다.
 3. `deploy` Job은 GitHub `production` Environment에서 대기하며 승인 전에는 Environment Variable, GCP OIDC 권한과 운영 리소스에 접근하지 않습니다.
 4. 필수 승인자가 Actions의 **Review deployments → Approve and deploy**를 선택합니다.
 5. 승인된 Job이 정확한 commit SHA checkout을 OCI revision label과 함께 image로 빌드·push합니다. 원격 이미지가 OCI index 또는 Docker manifest list이면 유일한 `linux/amd64` 실행 manifest를 선택하고, 해당 이미지의 실제 플랫폼과 revision label을 검증해 immutable 실행 digest를 확정합니다. 빌드 증명(attestation)은 인덱스에 유지하되 실행 이미지로 선택하지 않습니다.
-6. 입력 리소스와 기존 서비스의 단일 revision 100% 트래픽, LB 전용 ingress, 기본 URL 비활성 상태와 공개 Invoker IAM을 확인하고 각 Prod Secret의 `ENABLED` 숫자 버전을 고정합니다.
+6. 정기 배포 버전의 충돌 여부를 다시 검사하고 통과하면 Cloud Run 배포 스크립트를 실행합니다. 입력 리소스와 기존 서비스의 단일 revision 100% 트래픽, LB 전용 ingress, 기본 URL 비활성 상태와 공개 Invoker IAM을 확인하고 각 Prod Secret의 `ENABLED` 숫자 버전을 고정합니다.
 7. 공개 traffic tag 없이 `--no-traffic`과 deploy health check로 신규 revision을 시작하고, 제어 영역의 상태 반영 지연을 고려한 제한된 재시도로 Ready 상태와 실제 image digest를 확인합니다.
 8. 검증된 revision으로 트래픽을 100% 전환하고 실제 서비스 트래픽이 단일 revision 100%로 수렴하는지 확인합니다. 기본 `run.app` URL은 계속 비활성화합니다.
 9. 서비스 ingress와 기본 URL 비활성 상태를 재검증하고, 현재 운영값인 `PROD_PUBLIC_SMOKE_ENABLED=true`에 따라 `plimap.kr`의 프론트, CSRF 응답·cookie, Google OAuth 3xx·`Location`과 문서·Actuator 차단을 검증합니다.
 10. 실패 시 현재 트래픽 상태를 다시 조회하고 직전 revision으로 100% 복구한 뒤 트래픽 수렴과 LB 전용 상태를 재검증합니다.
 11. Commit, 승인된 원본 digest와 실행 image digest, Secret ID·숫자 버전, 이전·신규 revision, 내부·공개 검증과 rollback 결과를 Actions Summary에 기록합니다.
+12. 정기 배포의 `deploy` Job이 성공하면 `release` Job이 준비 단계에서 확인한 버전과 배포 SHA로 GitHub Release를 발행합니다.
 
 배포 스크립트는 commit SHA tag의 원본 manifest를 다시 조회하고 실행 digest를 독립적으로 확정합니다. 입력은 승인된 원본 또는 그 실행 digest만 허용하며 실제 배포와 후보 revision 비교에는 실행 digest를 사용합니다. 원본 인덱스와 하위 이미지의 digest가 다른 것은 정상입니다. 플랫폼이 없거나 중복되어 실행 이미지 선택이 모호하면 트래픽 전환 전에 실패합니다. 이 검증에는 인증된 Docker CLI와 Buildx가 필요합니다.
 
 0% 신규 revision은 외부 호출용 tag URL을 갖지 않고 기본 URL도 계속 비활성화하지만, deploy health check 과정에서 시작되므로 Flyway가 사용자 트래픽 전환 전에 운영 DB를 변경할 수 있습니다. 배포 실패 시 직전 애플리케이션 revision으로 트래픽을 100% 복구하되 DB Migration은 자동 rollback되지 않으므로 Migration 호환성과 Actions Summary를 반드시 확인합니다.
+
+### GitHub Release
+
+1. `develop → main` PR 제목을 `[Release] v2.0.0` 또는 `[Release] v2.0.0 - 2026-12-18 정기 배포`처럼 작성합니다. 버전은 매번 직접 정합니다. PR 검사에서 이미 존재하는 태그를 거부합니다.
+2. `prepare`는 병합 SHA와 배포 SHA가 일치하는 정기 배포 PR의 버전을 확인하고 Actions Summary에 기록합니다. 일치하는 PR이 없으면 릴리스 발행을 건너뜁니다. 승인자는 버전과 SHA를 확인하고 운영 배포를 승인합니다. 이후 제목을 수정해도 해당 실행의 버전은 바뀌지 않습니다.
+3. 승인 거절, 취소 또는 배포 실패 시 발행하지 않습니다. 배포 성공 후 `Publish GitHub Release`가 GitHub 자동 생성 노트에서 `New Contributors` 섹션만 제거하고 배포 SHA에 `v2.0.0` 태그와 `PLIMAP v2.0.0` 릴리스를 생성합니다. `What's Changed`의 PR 목록과 작성자 표시는 유지합니다. `Full Changelog`는 이전 태그가 없는 첫 발행에서는 해당 태그까지의 커밋 이력으로, 이후에는 이전 태그와 현재 태그의 비교 화면으로 연결됩니다.
+4. 저장소의 **Releases**에서 태그가 배포 Summary의 Commit을 가리키는지 확인합니다. Gradle 버전과 운영 이미지 태그는 변경하지 않습니다.
+
+버전 충돌은 운영 승인 전, Cloud Run 배포 직전, 실제 발행 시점에 검사합니다. 다른 커밋의 태그는 이동하지 않습니다. 승인 전에 충돌하면 해당 PR 제목을 미사용 버전으로 수정한 뒤 `prepare`부터 다시 실행합니다. 승인 이후 배포 직전 검사에서 충돌하면 제목을 수정하고 **Re-run all jobs**로 새 버전을 확인하고 다시 승인합니다. 사전 검사는 태그를 예약하지 않으므로 배포 중 수동으로 같은 태그를 만들지 않습니다.
+
+`prepare`는 읽기 권한만 사용하며 `release` Job에만 태그와 릴리스 작성 권한(`contents: write`)을 부여합니다. 발행 실패는 이미 전환된 운영 트래픽을 되돌리지 않습니다. 일시적인 오류라면 Actions에서 **Re-run failed jobs**로 발행만 재시도합니다. 같은 커밋의 태그만 있으면 릴리스를 이어서 만들고 이미 발행했다면 건너뜁니다.
 
 ### 현재 운영 기준 체크리스트
 

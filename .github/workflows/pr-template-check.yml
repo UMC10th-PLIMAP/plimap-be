@@ -13,7 +13,8 @@ concurrency:
   group: pr-template-check-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   pr-template-check:
@@ -22,6 +23,13 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      - name: Checkout release title validator
+        if: github.head_ref == 'develop' && github.base_ref == 'main'
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
       - name: Validate pull request title and body
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -31,10 +39,11 @@ jobs:
             const body = pr.body || '';
             const bodyWithoutComments = body.replace(/<!--[\s\S]*?-->/g, '');
             const errors = [];
-            const isReleasePr =
-              pr.head.ref === 'develop' &&
-              pr.base.ref === 'main' &&
-              /^\[Release\]\s+.+$/.test(title);
+            const isReleasePr = pr.head.ref === 'develop' && pr.base.ref === 'main';
+            if (isReleasePr) {
+              const { releaseTag, checkRelease } = require('./scripts/release/github-release.cjs');
+              await checkRelease(github, context.repo, releaseTag(title));
+            }
 
             const titlePattern = /^\[[^\[\]\r\n]+\]\s+.+$/;
             if (!titlePattern.test(title)) {

@@ -5,6 +5,7 @@ import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
@@ -490,6 +491,74 @@ public interface AdminControllerDocsV2 {
             AuthMember authMember,
             @PathVariable Long trackId
     );
+
+    @Operation(
+            summary = "매거진 게시물 조회",
+            description = """
+                    홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물과 마지막 동기화 결과를 조회합니다(ADM-06).
+                    - posts: 게시일 최신순. slot은 노출 중인 게시물에 최신순으로 NEW, POPULAR, PICK, STORY를 차례로 배정한 값이며, 숨김이거나 5번째 이후면 null입니다.
+                    - captionValid가 false면 캡션 첫 줄이 '- 문구' 형식이 아니라 title이 null입니다.
+                    - sync: 마지막 동기화 시도 시각과 결과(SUCCESS / FAILED). 한 번도 동기화하지 않았으면 둘 다 null입니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<MagazineOverview> getMagazine();
+
+    @Operation(
+            summary = "매거진 노출 변경",
+            description = """
+                    게시물의 홈 매거진 노출 여부를 바꿉니다(ADM-06). 슬롯은 노출 게시물 기준으로 다시 계산됩니다.
+                    이미 같은 값이면 아무것도 바꾸지 않고 성공을 반환합니다. 변경은 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "400",
+            description = "visible이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "COMMON_400_VALIDATION_FAILED",
+                            summary = "요청 검증 실패",
+                            value = CommonSwaggerErrorExamples.VALIDATION_FAILED
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "게시물이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "HOME_MAGAZINE_POST_NOT_FOUND",
+                            summary = "게시물 없음",
+                            value = AdminSwaggerErrorExamples.MAGAZINE_POST_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<Void> updateMagazineVisible(
+            AuthMember authMember,
+            @PathVariable Long postId,
+            @RequestBody @Valid AdminReqDTO.MagazineVisibility request
+    );
+
+    @Operation(
+            summary = "매거진 수동 동기화",
+            description = """
+                    인스타그램 게시물을 지금 다시 불러옵니다(ADM-06). 새 게시물은 노출 ON으로 추가하고, 기존 게시물의 노출 여부는 유지하며,
+                    인스타그램에서 지운 게시물은 지웁니다. 응답은 매거진 게시물 조회와 같은 형태입니다.
+                    인스타그램 호출이 실패해도 200이며, 기존 게시물은 그대로 두고 sync.status = FAILED로 알려 줍니다(토큰·계정 설정 확인 필요).
+                    실행은 성공·실패 모두 관리자 활동 로그에 남습니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<MagazineOverview> syncMagazine(AuthMember authMember);
 
     @Operation(
             summary = "장르 매핑 조회",

@@ -34,6 +34,9 @@ public enum AdminSuccessCode implements BaseSuccessCode {
     TRACK_VIDEO_CHANGED(HttpStatus.OK, "ADMIN_TRACK_VIDEO_CHANGED_SUCCESS", "곡의 YouTube 영상을 교체했습니다."),
     TRACK_PLAYBACK_FAILURE_CLEARED(HttpStatus.OK, "ADMIN_TRACK_PLAYBACK_FAILURE_CLEARED_SUCCESS",
             "곡의 재생 실패 기록을 초기화했습니다."),
+    MAGAZINE_FETCHED(HttpStatus.OK, "ADMIN_MAGAZINE_FETCHED_SUCCESS", "매거진 게시물을 조회했습니다."),
+    MAGAZINE_VISIBILITY_CHANGED(HttpStatus.OK, "ADMIN_MAGAZINE_VISIBILITY_CHANGED_SUCCESS", "매거진 노출 여부를 변경했습니다."),
+    MAGAZINE_SYNCED(HttpStatus.OK, "ADMIN_MAGAZINE_SYNCED_SUCCESS", "매거진 동기화를 실행했습니다. 결과는 sync.status를 확인해 주세요."),
     RANKING_TRACK_INCLUDED(HttpStatus.OK, "ADMIN_RANKING_TRACK_INCLUDED_SUCCESS", "곡의 주간 랭킹 제외를 해제했습니다."),
     INQUIRIES_FETCHED(HttpStatus.OK, "ADMIN_INQUIRIES_FETCHED_SUCCESS", "문의 목록을 조회했습니다."),
     INQUIRY_DETAIL_FETCHED(HttpStatus.OK, "ADMIN_INQUIRY_DETAIL_FETCHED_SUCCESS", "문의 상세 정보를 조회했습니다.");

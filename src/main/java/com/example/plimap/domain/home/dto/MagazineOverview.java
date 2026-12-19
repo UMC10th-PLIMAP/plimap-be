@@ -1,0 +1,52 @@
+package com.example.plimap.domain.home.dto;
+
+import com.example.plimap.domain.home.entity.MagazinePost;
+import com.example.plimap.domain.home.entity.MagazineSyncState;
+import com.example.plimap.domain.home.enums.MagazineSlot;
+import com.example.plimap.domain.home.enums.MagazineSyncStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.Instant;
+import java.util.List;
+
+// 관리자 홈 운영(ADM-06)의 매거진 게시물과 마지막 동기화 결과
+@Schema(name = "AdminMagazineResponse")
+public record MagazineOverview(
+        @Schema(description = "게시물 목록(게시일 최신순)")
+        List<Post> posts,
+        @Schema(description = "마지막 동기화 결과")
+        Sync sync
+) {
+
+    public MagazineOverview {
+        posts = List.copyOf(posts);
+    }
+
+    @Schema(name = "AdminMagazinePostResponse")
+    public record Post(
+            @Schema(description = "매거진 게시물 ID") Long id,
+            @Schema(description = "썸네일 이미지 URL(인스타 CDN, 동기화마다 갱신)", nullable = true) String thumbnailUrl,
+            @Schema(description = "홈 카드 타이틀(캡션 첫 줄 '- 문구'). 형식이 아니면 null", nullable = true) String title,
+            @Schema(description = "인스타그램 게시 시각") Instant postedAt,
+            @Schema(description = "현재 홈 슬롯. 숨김이거나 슬롯 4개 밖이면 null", nullable = true) MagazineSlot slot,
+            @Schema(description = "홈 노출 여부") boolean visible,
+            @Schema(description = "캡션이 '- 문구' 형식인지(false면 경고 배지)") boolean captionValid,
+            @Schema(description = "인스타그램 게시물 링크") String permalink
+    ) {
+
+        public static Post of(MagazinePost post, MagazineSlot slot) {
+            return new Post(post.getId(), post.getThumbnailUrl(), post.getTitle(), post.getPostedAt(), slot,
+                    post.isVisible(), post.getTitle() != null, post.getPermalink());
+        }
+    }
+
+    @Schema(name = "AdminMagazineSyncResponse")
+    public record Sync(
+            @Schema(description = "마지막 동기화 시도 시각. 아직 한 번도 안 했으면 null", nullable = true) Instant lastSyncedAt,
+            @Schema(description = "마지막 동기화 결과. 아직 한 번도 안 했으면 null", nullable = true) MagazineSyncStatus status
+    ) {
+
+        public static Sync from(MagazineSyncState state) {
+            return new Sync(state.getLastSyncedAt(), state.getLastStatus());
+        }
+    }
+}

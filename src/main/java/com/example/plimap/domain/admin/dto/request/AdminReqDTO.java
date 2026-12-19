@@ -120,6 +120,14 @@ public final class AdminReqDTO {
     ) {
     }
 
+    @Schema(name = "AdminMagazineVisibilityRequest")
+    public record MagazineVisibility(
+            @NotNull(message = "노출 여부를 입력해주세요.")
+            @Schema(description = "홈 매거진 노출 여부", example = "false")
+            Boolean visible
+    ) {
+    }
+
     @Schema(name = "AdminGenreMappingSaveRequest")
     public record GenreMappingSave(
             @NotBlank(message = "iTunes 장르를 입력해주세요.")

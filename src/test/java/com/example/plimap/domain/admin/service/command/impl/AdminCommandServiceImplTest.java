@@ -12,6 +12,9 @@ import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.MagazineOverview;
+import com.example.plimap.domain.home.enums.MagazineSyncStatus;
+import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
 import com.example.plimap.domain.member.dto.GenreOption;
 import com.example.plimap.domain.member.entity.Member;
@@ -36,6 +39,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -94,6 +99,9 @@ class AdminCommandServiceImplTest {
 
     @Mock
     private WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
+
+    @Mock
+    private MagazineCommandService magazineCommandService;
 
     @Mock
     private TrackManagementCommandService trackManagementCommandService;
@@ -583,6 +591,53 @@ class AdminCommandServiceImplTest {
         Member member = Member.builder().nickname("회원").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         return member;
+    }
+
+    @Test
+    void 매거진_노출을_바꾸면_활동_로그에_남긴다() {
+        // given
+        when(magazineCommandService.updateVisible(3L, false)).thenReturn(true);
+
+        // when
+        adminCommandService.updateMagazineVisible(ADMIN_ID, 3L, false);
+
+        // then
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.MAGAZINE_VISIBILITY);
+        assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.MAGAZINE_POST);
+        assertThat(log.getTargetId()).isEqualTo("3");
+        assertThat(log.getSummary()).isEqualTo("매거진 숨김");
+    }
+
+    @Test
+    void 매거진_노출이_그대로면_활동_로그에_남기지_않는다() {
+        // given
+        when(magazineCommandService.updateVisible(3L, true)).thenReturn(false);
+
+        // when
+        adminCommandService.updateMagazineVisible(ADMIN_ID, 3L, true);
+
+        // then
+        verifyNoInteractions(adminActionLogRepository);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SUCCESS, 매거진 동기화 성공", "FAILED, 매거진 동기화 실패"})
+    void 매거진_동기화_결과를_돌려주고_활동_로그에_남긴다(MagazineSyncStatus status, String summary) {
+        // given
+        MagazineOverview.Sync result = new MagazineOverview.Sync(Instant.parse("2026-12-19T01:00:00Z"), status);
+        when(magazineCommandService.sync()).thenReturn(result);
+
+        // when
+        MagazineOverview.Sync returned = adminCommandService.syncMagazine(ADMIN_ID);
+
+        // then
+        assertThat(returned).isEqualTo(result);
+        AdminActionLog log = savedLog();
+        assertThat(log.getAction()).isEqualTo(AdminAction.MAGAZINE_SYNC);
+        assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.MAGAZINE_POST);
+        assertThat(log.getTargetId()).isEqualTo("instagram");
+        assertThat(log.getSummary()).isEqualTo(summary);
     }
 
     private AdminActionLog savedLog() {
