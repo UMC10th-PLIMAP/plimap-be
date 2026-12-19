@@ -71,7 +71,7 @@ class FcmWorkerSchedulingConfigTest {
         when(admissions.route(eq(1L), any())).thenReturn(true);
         when(admissions.prepare(eq(1L), eq(10L), any())).thenReturn(new Attempt("mock-only", UUID.randomUUID(),
                 UUID.randomUUID(), 1, "FOLLOW", null, 2L, 3L, 1L).withContent(
-                new NotificationPushDeliveryRepository.PushContent("FOLLOW", null, 2L, 3L, "테스트", 0), Instant.now()));
+                new NotificationPushDeliveryRepository.PushContent("FOLLOW", null, 2L, 3L, "테스트", 0, null), Instant.now()));
         var registry = mock(NotificationEmitterRegistry.class);
         doAnswer(call -> { heartbeat.countDown(); return null; }).when(registry).sendHeartbeatToAll();
 

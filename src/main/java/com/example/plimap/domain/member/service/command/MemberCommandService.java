@@ -44,7 +44,7 @@ public interface MemberCommandService {
     // 사진·자기소개를 지우고 닉네임을 바꾼다. 사진 파일은 커밋 이후에 지운다.
     void penalizeProfile(Long memberId, String newNickname);
 
-    void liftSuspension(Long memberId);
+    Member liftSuspension(Long memberId);
 
     void replacePenalizedNickname(Long memberId, String newNickname);
 

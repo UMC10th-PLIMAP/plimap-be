@@ -77,7 +77,13 @@ class PlaceCommandServiceImplTest {
                 placePersistenceService,
                 placeQueryService,
                 placeLocationMetadataService,
-                pinQueryService
+                pinQueryService,
+                new com.example.plimap.domain.place.service.command.PlaceBookmarkCommandService(
+                        placeRepository, placeBookmarkRepository,
+                        mock(com.example.plimap.domain.place.repository.PlaceFirstPinRepository.class),
+                        mock(com.example.plimap.domain.member.service.command.MemberInteractionLock.class),
+                        mock(com.example.plimap.domain.notification.service.command.NotificationCommandService.class),
+                        org.springframework.transaction.support.TransactionOperations.withoutTransaction())
         );
         when(placeLocationMetadataService.getAdministrativeRegion(
                 org.mockito.ArgumentMatchers.anyDouble(),

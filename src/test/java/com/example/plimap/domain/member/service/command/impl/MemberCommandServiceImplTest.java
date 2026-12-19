@@ -79,7 +79,7 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 존재하지_않는_회원이면_예외가_발생한다() {
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.empty());
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("닉네임")))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
@@ -90,7 +90,7 @@ class MemberCommandServiceImplTest {
     void 이미_온보딩을_완료한_회원이면_예외가_발생한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(true);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("닉네임")))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
@@ -103,7 +103,7 @@ class MemberCommandServiceImplTest {
     void 닉네임이_이미_사용중이면_예외가_발생한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameAvailable("닉네임")).thenReturn(false);
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("닉네임")))
@@ -117,7 +117,7 @@ class MemberCommandServiceImplTest {
     void 닉네임이_금칙어이면_예외가_발생한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameForbidden("플리맵사용자1")).thenReturn(true);
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("플리맵사용자1")))
@@ -132,7 +132,7 @@ class MemberCommandServiceImplTest {
     void 정상_요청이면_온보딩을_완료하고_회원을_반환한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameAvailable("닉네임")).thenReturn(true);
 
         MemberReqDTO.Onboarding request = onboarding("닉네임");
@@ -147,7 +147,7 @@ class MemberCommandServiceImplTest {
     void 동시_요청으로_유니크_제약이_깨지면_닉네임_중복_예외로_변환한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameAvailable("닉네임")).thenReturn(true);
         doThrow(new DataIntegrityViolationException("duplicate")).when(memberRepository).flush();
 
@@ -779,15 +779,15 @@ class MemberCommandServiceImplTest {
     void 정지_해제시_ACTIVE로_복귀하고_정지일이_초기화된다() {
         Member member = Member.builder().nickname("예림").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
-        ReflectionTestUtils.setField(member, "suspendedUntil", Instant.now().minusSeconds(60));
+        when(memberRepository.liftExpiredSuspension(org.mockito.ArgumentMatchers.eq(MEMBER_ID),
+                org.mockito.ArgumentMatchers.any(Instant.class))).thenReturn(1);
         when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        memberCommandService.liftSuspension(MEMBER_ID);
+        assertThat(memberCommandService.liftSuspension(MEMBER_ID)).isSameAs(member);
 
         assertThat(member.getStatus()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(member.getSuspendedUntil()).isNull();
-        verify(memberRepository).save(member);
+        verify(eventPublisher).publishEvent(new com.example.plimap.domain.member.event.MemberSuspensionLiftedEvent(member));
     }
 
     @Test

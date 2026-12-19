@@ -16,7 +16,7 @@ public final class NotificationVisibility {
         return notification.recipient.id.eq(memberId)
                 .and(notification.withdrawnAt.isNull())
                 .and(notification.createdAt.gt(cutoff))
-                .and(Visibility.notBlocked(notification.actor.id, memberId))
+                .and(notification.actor.isNull().or(Visibility.notBlocked(notification.actor.id, memberId)))
                 .and(notification.pin.isNull().or(JPAExpressions.selectOne().from(target)
                         .where(target.id.eq(notification.pin.id), target.deletedAt.isNull(),
                                 target.reportCount.lt(Visibility.REPORT_HIDE_THRESHOLD)).exists()));

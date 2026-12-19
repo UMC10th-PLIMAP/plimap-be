@@ -87,8 +87,13 @@ public class MemberQueryServiceImpl implements MemberQueryService {
 
     @Override
     public Member getMemberById(Long memberId) {
-        return memberRepository.findById(memberId)
+        return findMemberById(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @Override
+    public Optional<Member> findMemberById(Long memberId) {
+        return memberRepository.findById(memberId);
     }
 
     @Override

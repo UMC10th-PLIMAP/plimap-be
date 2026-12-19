@@ -9,6 +9,7 @@ import com.example.plimap.domain.notification.entity.Notification;
 import com.example.plimap.domain.notification.enums.NotificationCategory;
 import com.example.plimap.domain.notification.service.command.NotificationReadCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationRetentionService;
+import com.example.plimap.domain.notification.service.query.NotificationQueryService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Duration;
@@ -35,6 +36,8 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
@@ -43,9 +46,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -62,6 +67,8 @@ class NotificationQueryRepositoryImplTest {
     @Autowired private NotificationReadCommandService readService;
     @Autowired private NotificationRetentionService retention;
     @Autowired private NotificationReadRepository readRepository;
+    @Autowired private NotificationQueryService notifications;
+    @Autowired private ObjectMapper jsonMapper;
     private Instant now;
 
     @Autowired
@@ -402,6 +409,102 @@ class NotificationQueryRepositoryImplTest {
         assertThat(notificationQueryRepository.countUnread(recipient.getId())).isEqualTo(2);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = NotificationType.class, names = {
+        "PIN_SAVED", "PIN_SAVE_MILESTONE", "WELCOME", "FIRST_PIN_REMINDER", "REPORT_RESOLVED", "SUSPENSION_LIFTED"
+    })
+    void 신규_알림_유형을_해당_분류에서_공통_DTO로_직렬화한다(NotificationType type) {
+        // given
+        boolean firstSave = type == NotificationType.PIN_SAVED;
+        boolean milestone = type == NotificationType.PIN_SAVE_MILESTONE;
+        Pin pin = firstSave || milestone ? pinLikedNotification.getPin() : null;
+        var saved = notificationRepository.saveAndFlush(
+                Notification.create(recipient, firstSave ? actor : null, pin, type, milestone ? 5 : null));
+        entityManager.clear();
+
+        // when
+        var category = pin == null ? NotificationCategory.SERVICE : NotificationCategory.MAJOR;
+        var item = notifications.findNotifications(recipient.getId(), null, 10, category).data().stream()
+                .filter(row -> row.notificationId().equals(saved.getId())).findFirst().orElseThrow();
+        var json = jsonMapper.readTree(jsonMapper.writeValueAsString(item));
+
+        // then
+        assertThat(json.path("type").asText()).isEqualTo(type.name());
+        assertThat(json.path("actorCount").isNull()).isTrue();
+        if (firstSave) {
+            assertThat(json.path("actorId").asLong()).isEqualTo(actor.getId());
+            assertThat(json.path("actorNickname").asText()).isEqualTo(actor.getNickname());
+        } else {
+            for (String field : new String[]{"actorId", "actorNickname", "actorProfileImageUrl"}) {
+                assertThat(json.path(field).isNull()).as(field).isTrue();
+            }
+            assertThat(json.path("isFollowing").isBoolean()).isTrue();
+            assertThat(json.path("isFollowing").asBoolean()).isFalse();
+            assertThat(json.path("isFollowingViewer").asBoolean()).isFalse();
+        }
+        if (pin == null) {
+            for (String field : new String[]{"pinId", "placeName", "albumImageUrl"}) {
+                assertThat(json.path(field).isNull()).as(field).isTrue();
+            }
+        } else {
+            assertThat(json.path("pinId").asLong()).isEqualTo(pin.getId());
+        }
+        if (milestone) {
+            assertThat(json.path("saveCount").asInt()).isEqualTo(5);
+        } else {
+            assertThat(json.path("saveCount").isNull()).isTrue();
+        }
+        var otherCategory = pin == null ? NotificationCategory.MAJOR : NotificationCategory.SERVICE;
+        assertThat(notifications.findNotifications(recipient.getId(), null, 10, otherCategory).data())
+                .noneMatch(row -> row.notificationId().equals(saved.getId()));
+    }
+
+    @Test
+    void 행위자_없는_알림은_차단과_상관없이_조회하고_읽고_만료시_정리한다() {
+        // given
+        var welcome = notificationRepository.saveAndFlush(Notification.create(recipient, null, null, NotificationType.WELCOME));
+        var report = notificationRepository.saveAndFlush(Notification.create(recipient, null, null, NotificationType.REPORT_RESOLVED));
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')",
+                actor.getId(), recipient.getId());
+        var first = notifications.findNotifications(recipient.getId(), null, 1, NotificationCategory.ALL);
+        assertThat(first.data()).hasSize(1);
+        assertThat(first.hasNext()).isTrue();
+        var second = notifications.findNotifications(recipient.getId(), first.nextCursor(), 1, NotificationCategory.ALL);
+        assertThat(java.util.stream.Stream.concat(first.data().stream(), second.data().stream()).toList())
+                .extracting(item -> item.notificationId()).containsExactlyInAnyOrder(welcome.getId(), report.getId());
+        assertThat(notifications.countUnread(recipient.getId())).isEqualTo(2);
+
+        // when / then
+        readService.markRead(recipient.getId(), welcome.getId());
+        assertThat(notifications.countUnread(recipient.getId())).isEqualTo(1);
+        readService.markAllRead(recipient.getId());
+        assertThat(notifications.countUnread(recipient.getId())).isZero();
+        jdbcTemplate.update("UPDATE notification SET created_at = clock_timestamp() - interval '31 days' WHERE id = ?",
+                welcome.getId());
+        assertThat(notifications.findNotifications(recipient.getId(), null, 10, NotificationCategory.SERVICE).data())
+                .extracting(item -> item.notificationId()).containsExactly(report.getId());
+        assertThat(retention.deleteExpiredBatch()).isPositive();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE id = ?", Long.class, welcome.getId()))
+                .isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "PIN_SAVED,false,true,", "WELCOME,true,false,", "WELCOME,false,true,", "WELCOME,false,false,5",
+        "PIN_SAVE_MILESTONE,false,true,", "PIN_SAVE_MILESTONE,false,true,1", "PIN_SAVE_MILESTONE,false,false,5",
+        "SUSPENSION,false,false,", "NIGHT_DIGEST,false,false,"
+    })
+    void DB가_유형에_맞지_않는_행위자_PIN_저장인원을_거부한다(String type, boolean withActor,
+                                                            boolean withPin, Integer saveCount) {
+        // when / then
+        assertThat(catchThrowable(() -> jdbcTemplate.update("""
+                INSERT INTO notification (recipient_id, actor_id, pin_id, type, save_count)
+                VALUES (?, ?, ?, ?, ?)
+                """, recipient.getId(), withActor ? actor.getId() : null,
+                withPin ? pinLikedNotification.getPin().getId() : null, type, saveCount)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     @Test
     void 타인의_알림과_없는_알림은_읽을_수_없다() {
         // when / then
@@ -647,7 +750,6 @@ class NotificationQueryRepositoryImplTest {
                 .name(name)
                 .nickname(nickname)
                 .introduction("안녕하세요")
-                .profileImageObjectKey("image_url")
                 .build();
     }
 

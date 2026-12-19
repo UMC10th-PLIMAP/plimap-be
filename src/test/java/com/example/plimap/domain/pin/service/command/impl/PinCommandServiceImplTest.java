@@ -70,6 +70,9 @@ class PinCommandServiceImplTest {
     @Mock
     private MemberInteractionLock memberInteractionLock;
 
+    @Mock
+    private com.example.plimap.domain.place.service.command.PlaceFirstPinCommandService firstPins;
+
     @InjectMocks
     private PinCommandServiceImpl pinCommandService;
 
@@ -349,6 +352,7 @@ class PinCommandServiceImplTest {
 
     @Test
     void 존재하지_않는_태그면_예외가_발생한다() {
+        ReflectionTestUtils.setField(member, "id", 1L);
         PinRequest.Create request = PinRequest.Create.builder()
                 .userLatitude(37.5267894104045)
                 .userLongitude(127.021265055462)
@@ -374,6 +378,7 @@ class PinCommandServiceImplTest {
 
     @Test
     void 태그가_5개_이상이면_예외가_발생한다() {
+        ReflectionTestUtils.setField(member, "id", 1L);
         PinRequest.Create request = PinRequest.Create.builder()
                 .userLatitude(37.5267894104045)
                 .userLongitude(127.021265055462)

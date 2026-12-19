@@ -16,6 +16,17 @@ import org.springframework.test.util.ReflectionTestUtils;
 class MemberTest {
 
     @Test
+    void 정지_종료_시각과_같은_시각은_만료로_판정한다() {
+        Instant end = Instant.parse("2026-12-19T00:00:00Z");
+        Member member = Member.builder().nickname("테스트").build();
+        ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
+        ReflectionTestUtils.setField(member, "suspendedUntil", end);
+
+        assertThat(member.isSuspensionExpiredAt(end.minusNanos(1))).isFalse();
+        assertThat(member.isSuspensionExpiredAt(end)).isTrue();
+    }
+
+    @Test
     void 이름에_빈_문자열을_보내면_null로_삭제된다() {
         // given
         Member member = Member.builder()

@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -21,6 +22,8 @@ public interface MemberQueryService {
     Member getActiveMember(Long memberId);
 
     Member getMemberById(Long memberId);
+
+    Optional<Member> findMemberById(Long memberId);
 
     Page<Member> searchMembers(String query, MemberStatus status, Pageable pageable);
 
