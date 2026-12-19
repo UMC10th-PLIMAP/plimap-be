@@ -20,8 +20,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,8 +32,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class MagazineCommandServiceImpl implements MagazineCommandService {
 
-    // 캡션 첫 줄이 '- 문구'면 문구가 홈 카드 타이틀이다.
-    private static final Pattern TITLE_LINE = Pattern.compile("^-\\s*(\\S.*)$");
     private static final int MAX_TITLE_LENGTH = 200;
     private static final DateTimeFormatter GRAPH_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ");
 
@@ -134,11 +130,18 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         if (caption == null) {
             return null;
         }
-        Matcher matcher = TITLE_LINE.matcher(caption.lines().findFirst().orElse("").strip());
-        if (!matcher.matches()) {
+        // 매거진 캡션은 첫 줄에 '-'만 쓰고 줄을 바꿔 타이틀을 쓴다. 같은 줄의 '- 문구'도 받는다.
+        List<String> lines = caption.lines().map(String::strip).toList();
+        if (lines.isEmpty() || !lines.getFirst().startsWith("-")) {
             return null;
         }
-        String title = matcher.group(1).strip();
+        String title = lines.getFirst().substring(1).strip();
+        if (title.isEmpty()) {
+            title = lines.stream().skip(1).filter(line -> !line.isEmpty()).findFirst().orElse(null);
+        }
+        if (title == null) {
+            return null;
+        }
         // 이모지(서로게이트 쌍)가 반으로 잘리지 않도록 코드 포인트 단위로 자른다.
         return title.codePointCount(0, title.length()) <= MAX_TITLE_LENGTH
                 ? title : title.substring(0, title.offsetByCodePoints(0, MAX_TITLE_LENGTH));

@@ -29,7 +29,7 @@ public record MagazineOverview(
             @Schema(description = "인스타그램 게시 시각") Instant postedAt,
             @Schema(description = "현재 홈 슬롯. 숨김이거나 슬롯 4개 밖이면 null", nullable = true) MagazineSlot slot,
             @Schema(description = "홈 노출 여부") boolean visible,
-            @Schema(description = "캡션이 '- 문구' 형식인지(false면 경고 배지)") boolean captionValid,
+            @Schema(description = "캡션 첫 줄이 '-'이고 다음 줄에 타이틀이 있는지(false면 경고 배지)") boolean captionValid,
             @Schema(description = "인스타그램 게시물 링크") String permalink
     ) {
 
