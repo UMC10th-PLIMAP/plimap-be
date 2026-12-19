@@ -20,7 +20,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.PrecisionModel;
-import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import com.example.plimap.domain.notification.repository.NotificationTimeRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -49,6 +52,8 @@ class NotificationPushWorkerIntegrationTest {
     @Autowired private MemberCommandService memberCommands;
     @Autowired private EntityManager entityManager;
     @Autowired private NotificationSettingsCommandService settings;
+    @Autowired private NotificationPushAdmissionCommandService admissions;
+    @MockitoSpyBean private NotificationTimeRepository time;
     private FcmSendService sender;
     private NotificationPushWorker worker;
     private Long recipient;
@@ -60,8 +65,11 @@ class NotificationPushWorkerIntegrationTest {
     void setup() {
         // 각 테스트의 수동 워커가 이전 테스트의 재시도 후보를 가져가지 않게 종료한다.
         jdbc.update("UPDATE notification_push_outbox SET status = 'CANCELLED' WHERE status = 'PENDING'");
+        Instant noon = time.currentTime().atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+                .atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
+        doReturn(noon).when(time).currentTime();
         sender = mock(FcmSendService.class);
-        worker = new NotificationPushWorker(repository, sender, sessions, transactions, Clock.systemUTC());
+        worker = new NotificationPushWorker(repository, sender, sessions, transactions, admissions);
         recipient = member();
         actor = member();
         memberCommands.follow(actor, recipient);
@@ -179,6 +187,21 @@ class NotificationPushWorkerIntegrationTest {
     }
 
     @Test
+    void 숫자형_RetryAfter는_DB_기준으로_대기시간을_적용한다() {
+        Instant before = jdbc.queryForObject("SELECT clock_timestamp()", java.time.OffsetDateTime.class).toInstant();
+        when(sender.send(any(), any(), any(), any()))
+                .thenThrow(FcmSendFailure.withRetryDelay(FcmSendFailure.Reason.UNAVAILABLE, 120));
+
+        worker.poll();
+
+        Instant scheduled = jdbc.queryForObject("SELECT next_attempt_at FROM notification_push_delivery WHERE outbox_id = ?",
+                java.time.OffsetDateTime.class, outboxId).toInstant();
+        assertThat(scheduled).isAfterOrEqualTo(before.plusSeconds(120));
+        worker.poll();
+        verify(sender).send(any(), any(), any(), any());
+    }
+
+    @Test
     void 대량_만료_후보를_제한적으로_정리하고_유효_후보를_선점한다() {
         jdbc.update("""
                 INSERT INTO notification_push_outbox
@@ -248,12 +271,12 @@ class NotificationPushWorkerIntegrationTest {
     @Test
     void 만료된_임대와_중단된_발송을_복구하고_중복_Delivery를_만들지_않는다() {
         UUID oldLease = UUID.randomUUID();
-        transactions.executeWithoutResult(tx -> {
+        Long delivery = transactions.execute(tx -> {
             assertThat(repository.claim(oldLease)).contains(outboxId);
             repository.createDeliveries(outboxId);
-            Long delivery = repository.dueDeliveries(outboxId).getFirst();
-            repository.prepare(outboxId, delivery);
+            return repository.dueDeliveries(outboxId).getFirst();
         });
+        admissions.prepare(outboxId, delivery, oldLease);
         worker.poll();
         verifyNoInteractions(sender);
         jdbc.update("UPDATE notification_push_outbox SET lease_until = clock_timestamp() - interval '1 second' WHERE id = ?", outboxId);
@@ -286,16 +309,16 @@ class NotificationPushWorkerIntegrationTest {
     }
 
     @Test
-    void 설정_OFF_후_ON으로_돌려도_기존_후보는_발송하지_않는다() {
+    void 설정_OFF_후_ON이면_대기중_후보를_발송한다() {
         // when
         settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, false, false));
         settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, true, false));
         worker.poll();
 
         // then
-        verifyNoInteractions(sender);
-        assertThat(status()).isEqualTo("CANCELLED");
-        assertThat(states()).isEmpty();
+        verify(sender).send(any(), any(), any(), any());
+        assertThat(status()).isEqualTo("COMPLETED");
+        assertThat(states()).containsExactly("ACCEPTED");
     }
 
     @Test
@@ -307,7 +330,6 @@ class NotificationPushWorkerIntegrationTest {
 
         // when
         settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, false, false));
-        settings.updateSettings(recipient, new com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest(null, true, false));
         makeDue();
         worker.poll();
 
@@ -353,7 +375,7 @@ class NotificationPushWorkerIntegrationTest {
         worker.poll();
 
         // then
-        assertThat(status()).isEqualTo("CANCELLED");
+        assertThat(status()).isEqualTo("COMPLETED");
         assertThat(states()).containsExactly("ACCEPTED");
     }
 
@@ -389,7 +411,7 @@ class NotificationPushWorkerIntegrationTest {
         String sensitiveMessage = "mock-sensitive-cleanup-detail";
         doThrow(new IllegalStateException(sensitiveMessage)).when(failingCleanup)
                 .deleteUnregistered(any(), any(), any());
-        worker = new NotificationPushWorker(repository, sender, failingCleanup, transactions, Clock.systemUTC());
+        worker = new NotificationPushWorker(repository, sender, failingCleanup, transactions, admissions);
         when(sender.send(any(), any(), any(), any()))
                 .thenThrow(new FcmSendFailure(FcmSendFailure.Reason.UNREGISTERED))
                 .thenReturn("accepted");

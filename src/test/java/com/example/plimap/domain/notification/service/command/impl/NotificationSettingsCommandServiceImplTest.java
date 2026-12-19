@@ -100,6 +100,5 @@ class NotificationSettingsCommandServiceImplTest {
     private void verifySavedBeforeCancellation(Settings expected) {
         var ordered = inOrder(repository);
         ordered.verify(repository).save(MEMBER_ID, expected);
-        ordered.verify(repository).cancelDisabled(MEMBER_ID, expected);
     }
 }

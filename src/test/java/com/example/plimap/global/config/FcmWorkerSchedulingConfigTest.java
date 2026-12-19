@@ -9,6 +9,7 @@ import com.example.plimap.domain.notification.repository.NotificationPushDeliver
 import com.example.plimap.domain.notification.service.command.FcmSendService;
 import com.example.plimap.domain.notification.service.command.FcmSessionCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushWorker;
+import com.example.plimap.domain.notification.service.command.NotificationPushAdmissionCommandService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
 import com.example.plimap.domain.notification.sse.NotificationHeartbeatScheduler;
 import java.time.Clock;
@@ -64,16 +65,19 @@ class FcmWorkerSchedulingConfigTest {
         var rows = mock(NotificationPushDeliveryRepository.class);
         when(rows.claim(any())).thenReturn(Optional.of(1L));
         when(rows.lockLease(any(), any())).thenReturn(true);
-        when(rows.isEligible(1L)).thenReturn(true);
         when(rows.hasSendBudget(any(), any())).thenReturn(true);
         when(rows.dueDeliveries(1L)).thenReturn(List.of(10L));
-        when(rows.prepare(1L, 10L)).thenReturn(Optional.of(new Attempt("mock-only", UUID.randomUUID(),
-                UUID.randomUUID(), 1, "FOLLOW", null, 2L, 3L, 1L)));
+        var admissions = mock(NotificationPushAdmissionCommandService.class);
+        when(admissions.route(eq(1L), any())).thenReturn(true);
+        when(admissions.prepare(eq(1L), eq(10L), any())).thenReturn(new Attempt("mock-only", UUID.randomUUID(),
+                UUID.randomUUID(), 1, "FOLLOW", null, 2L, 3L, 1L).withContent(
+                new NotificationPushDeliveryRepository.PushContent("FOLLOW", null, 2L, 3L, "테스트", 0), Instant.now()));
         var registry = mock(NotificationEmitterRegistry.class);
         doAnswer(call -> { heartbeat.countDown(); return null; }).when(registry).sendHeartbeatToAll();
 
         runner().withBean(FcmSendService.class, () -> sender)
                 .withBean(NotificationPushDeliveryRepository.class, () -> rows)
+                .withBean(NotificationPushAdmissionCommandService.class, () -> admissions)
                 .withPropertyValues("plimap.fcm.enabled=true", "plimap.fcm.worker-enabled=true")
                 .run(context -> {
                     try {
@@ -117,6 +121,12 @@ class FcmWorkerSchedulingConfigTest {
                 return callback.doInTransaction(mock(TransactionStatus.class));
             });
             return template;
+        }
+
+        @Bean
+        @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+        NotificationPushAdmissionCommandService admissions() {
+            return mock(NotificationPushAdmissionCommandService.class);
         }
 
         @Bean

@@ -10,7 +10,8 @@ import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.notification.repository.NotificationPushOutboxRepository;
 import com.example.plimap.domain.notification.repository.NotificationSettingsRepository;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
-import java.time.Clock;
+import com.example.plimap.domain.notification.repository.NotificationPushNightRepository;
+import com.example.plimap.domain.notification.repository.NotificationTimeRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -31,11 +32,12 @@ class NotificationPushOutboxServiceTest {
     @Test
     void 두_설정이_모두_켜져야_푸시_후보를_저장할_수_있다() {
         var repository = mock(NotificationPushOutboxRepository.class);
-        Clock clock = Clock.systemUTC();
+        var time = mock(NotificationTimeRepository.class);
+        var nights = mock(NotificationPushNightRepository.class);
         var settings = mock(NotificationSettingsRepository.class);
-        var fcmDisabled = new NotificationPushOutboxService(repository, clock, settings, false, true);
-        var outboxDisabled = new NotificationPushOutboxService(repository, clock, settings, true, false);
-        var enabled = new NotificationPushOutboxService(repository, clock, settings, true, true);
+        var fcmDisabled = new NotificationPushOutboxService(repository, time, nights, settings, false, true);
+        var outboxDisabled = new NotificationPushOutboxService(repository, time, nights, settings, true, false);
+        var enabled = new NotificationPushOutboxService(repository, time, nights, settings, true, true);
         UUID eventId = UUID.randomUUID();
 
         assertThat(fcmDisabled.enqueue("key", eventId, NotificationChannelPolicy.FOLLOW, 1L, 2L, null)).isFalse();

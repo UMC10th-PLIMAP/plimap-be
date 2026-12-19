@@ -53,20 +53,6 @@ public class NotificationSettingsRepository {
         return enabled && (since == null || !occurredAt.isBefore(since));
     }
 
-    public void cancelDisabled(Long memberId, Settings settings) {
-        jdbc.sql("""
-                UPDATE notification_push_outbox SET status = 'CANCELLED', updated_at = clock_timestamp()
-                WHERE recipient_id = :member AND status = 'PENDING'
-                  AND ((type IN ('PIN_LIKED', 'PIN_SAVED') AND NOT :likes) OR (type = 'FOLLOW' AND NOT :follow))
-                """).param("member", memberId).param("likes", settings.likeAndSaveEnabled()).param("follow", settings.followEnabled()).update();
-        jdbc.sql("""
-                UPDATE notification_push_delivery d SET status = 'CANCELLED', updated_at = clock_timestamp()
-                FROM notification_push_outbox o WHERE o.id = d.outbox_id AND o.recipient_id = :member
-                  AND o.status = 'CANCELLED' AND d.status IN ('PENDING','RETRY')
-                  AND ((o.type IN ('PIN_LIKED', 'PIN_SAVED') AND NOT :likes) OR (o.type = 'FOLLOW' AND NOT :follow))
-                """).param("member", memberId).param("likes", settings.likeAndSaveEnabled()).param("follow", settings.followEnabled()).update();
-    }
-
     private OffsetDateTime offset(Instant instant) {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }

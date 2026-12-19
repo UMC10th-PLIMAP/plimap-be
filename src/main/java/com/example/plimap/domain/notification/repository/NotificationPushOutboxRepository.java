@@ -17,11 +17,11 @@ public interface NotificationPushOutboxRepository extends Repository<Notificatio
                  available_at, expires_at, status, created_at, updated_at)
             VALUES
                 (:recipientId, :actorId, :pinId, :type, :eventId, :key,
-                 :availableAt, :expiresAt, 'PENDING', :availableAt, :availableAt)
+                 :availableAt, :expiresAt, 'PENDING', :now, :now)
             ON CONFLICT ON CONSTRAINT uk_notification_push_outbox_dedup DO NOTHING
             """, nativeQuery = true)
     int insertCandidate(Long recipientId, Long actorId, Long pinId, String type, UUID eventId,
-                        String key, Instant availableAt, Instant expiresAt);
+                        String key, Instant availableAt, Instant expiresAt, Instant now);
 
     @Modifying
     @Query(value = """
@@ -30,6 +30,11 @@ public interface NotificationPushOutboxRepository extends Repository<Notificatio
              WHERE deduplication_key = :key
             """, nativeQuery = true)
     void attachNotification(String key, Long notificationId);
+
+    @Modifying
+    @Query(value = "UPDATE notification_push_outbox SET status = :status, updated_at = :now WHERE id = :id AND status = 'PENDING'",
+            nativeQuery = true)
+    void terminateCandidate(Long id, String status, Instant now);
 
     @Modifying
     @Query(value = """

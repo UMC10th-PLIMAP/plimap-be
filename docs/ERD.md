@@ -1198,6 +1198,7 @@ CREATE TABLE pin_daily_count
 | 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |
 | 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
 | 0.23.0 | 2026-12-18 | 홈 매거진 `magazine_post`·`magazine_sync_state` 테이블, 동기화 순번 `magazine_sync_generation_seq`와 관리자 활동 로그 `action`(`MAGAZINE_VISIBILITY`, `MAGAZINE_SYNC`)·`target_type`(`MAGAZINE_POST`) 값 추가 (HM-05, ADM-06) |
+| 0.24.0 | 2026-12-19 | FCM 발송 제한 이력을 위한 `notification_push_admission`·`notification_push_pin_gate` 추가. `notification_push_outbox`에 발송 제한 사유와 야간 묶음 자기 참조 FK를 추가하고, 기존 한도 초과 Outbox와 미발송 Delivery를 종료 (#453) |
 
 ## FCM Outbox 및 Delivery
 
@@ -1235,3 +1236,31 @@ erDiagram
         varchar failure_reason
     }
 ```
+
+## FCM 발송 제한 및 야간 묶음
+
+```mermaid
+erDiagram
+    member ||--o{ notification_push_admission : "ON DELETE CASCADE"
+    member ||--o{ notification_push_pin_gate : "ON DELETE CASCADE"
+    notification_push_outbox o|--o{ notification_push_outbox : "digest_parent_id ON DELETE CASCADE"
+    notification_push_admission {
+        bigint member_id PK,FK
+        date quota_date PK
+        bigint outbox_id PK
+        timestamptz admitted_at
+    }
+    notification_push_pin_gate {
+        bigint member_id PK,FK
+        bigint pin_id PK
+        timestamptz next_allowed_at
+        bigint last_outbox_id
+    }
+    notification_push_outbox {
+        bigint id PK
+        varchar admission_block_reason
+        timestamptz admission_blocked_at
+        bigint digest_parent_id FK
+    }
+```
+

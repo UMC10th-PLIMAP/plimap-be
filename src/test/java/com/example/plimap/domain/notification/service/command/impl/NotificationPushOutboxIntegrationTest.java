@@ -108,6 +108,7 @@ class NotificationPushOutboxIntegrationTest {
         Long pin = createPin(author);
         notifications.createPinCreatedNotifications(pin, author);
         // when: 생성 트랜잭션들은 이미 커밋되어 있다.
+        org.mockito.Mockito.doAnswer(call -> databaseTime()).when(timeRepository).currentTime();
         Instant authorReadThrough = readService.markAllRead(author);
         Instant followerReadThrough = readService.markAllRead(follower);
         // then
@@ -205,8 +206,8 @@ class NotificationPushOutboxIntegrationTest {
         settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false));
 
         // when
-        projectLikeAt(pin, recipient, actor, Instant.now().toString());
-        memberCommands.follow(actor, recipient);
+        projectLikeAt(pin, recipient, actor, testDaytime().toString());
+        projectFollowAt(recipient, actor, testDaytime());
 
         // then
         assertThat(notificationCount(recipient)).isEqualTo(2);
@@ -224,8 +225,8 @@ class NotificationPushOutboxIntegrationTest {
         settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false));
 
         // when
-        memberCommands.follow(actor, recipient);
-        projectLikeAt(pin, recipient, actor, Instant.now().toString());
+        projectFollowAt(recipient, actor, testDaytime());
+        projectLikeAt(pin, recipient, actor, testDaytime().toString());
         transactions.executeWithoutResult(tx -> outbox.enqueue(UUID.randomUUID().toString(), UUID.randomUUID(),
                 NotificationChannelPolicy.SUSPENSION, recipient, null, null));
 
@@ -237,7 +238,163 @@ class NotificationPushOutboxIntegrationTest {
         transactions.executeWithoutResult(tx -> outbox.enqueue(UUID.randomUUID().toString(), UUID.randomUUID(),
                 NotificationChannelPolicy.SUSPENSION, recipient, null, null));
         assertThat(jdbc.queryForList("SELECT type FROM notification_push_outbox WHERE recipient_id = ? AND status = 'PENDING'", String.class, recipient))
-                .containsExactly("SUSPENSION", "SUSPENSION");
+                .containsExactlyInAnyOrder("PIN_LIKED", "SUSPENSION", "SUSPENSION");
+    }
+
+    @Test
+    void 야간OFF_발생후_ON도_원본과_묶음을_보존하고_필수후보는_별도_예약한다() {
+        // given
+        Long recipient = createMember();
+        Long actor = createMember();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false));
+        var zone = java.time.ZoneId.of("Asia/Seoul");
+        Instant night = databaseTime().atZone(zone).toLocalDate().atTime(21, 0).atZone(zone).toInstant();
+        org.mockito.Mockito.doReturn(night).when(timeRepository).currentTime();
+        org.mockito.Mockito.when(clock.instant()).thenReturn(night.minusSeconds(9 * 3600));
+        // when
+        projectFollowAt(recipient, actor, night);
+        transactions.executeWithoutResult(tx -> outbox.enqueue(UUID.randomUUID().toString(), UUID.randomUUID(),
+                NotificationChannelPolicy.SUSPENSION, recipient, null, null));
+        settings.updateSettings(recipient, new NotificationSettingsRequest(null, true, false));
+        // then
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification_push_outbox source
+                JOIN notification_push_outbox parent ON parent.id = source.digest_parent_id
+                WHERE source.recipient_id = ? AND source.type = 'FOLLOW' AND source.notification_id IS NOT NULL
+                  AND source.status = 'PENDING' AND parent.type = 'NIGHT_DIGEST'
+                """, Long.class, recipient)).isEqualTo(1);
+        Instant release = com.example.plimap.domain.notification.service.NotificationPushNightPolicy.releaseAt(night).orElseThrow();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND type = 'SUSPENSION'
+                    AND digest_parent_id IS NULL AND available_at = ? AND expires_at = ?
+                """, Long.class, recipient, release.atOffset(java.time.ZoneOffset.UTC),
+                release.plusSeconds(13 * 3600).atOffset(java.time.ZoneOffset.UTC))).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,NEW", "1,OPEN", "1,FROZEN", "7200,NEW", "7201,NEW", "86401,NEW"})
+    void 지연된_야간_팔로우는_원래_묶음과_마감을_따른다(long delay, String parentState) {
+        Long recipient = createMember();
+        Long actor = createMember();
+        Instant release = nextTestMorning();
+        Instant occurred = release.minusSeconds(1);
+        if (!parentState.equals("NEW")) {
+            seedNightParent(recipient, release, parentState.equals("FROZEN"));
+        }
+        org.mockito.Mockito.doReturn(release.plusSeconds(delay)).when(timeRepository).currentTime();
+        UUID eventId = projectFollowAt(recipient, actor, occurred);
+
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        verify(sse).sendToMember(eq(recipient), eq("notification"), any());
+        boolean joined = delay < 7200 && !parentState.equals("FROZEN");
+        assertThat(jdbc.queryForObject("SELECT status FROM notification_push_outbox WHERE event_id = ?",
+                String.class, eventId)).isEqualTo(joined ? "PENDING" : delay >= 7200 ? "EXPIRED" : "CANCELLED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification_push_outbox source JOIN notification_push_outbox parent
+                    ON parent.id = source.digest_parent_id
+                WHERE source.event_id = ? AND parent.available_at = ? AND parent.expires_at = ?
+                """, Long.class, eventId, release.atOffset(java.time.ZoneOffset.UTC),
+                release.plusSeconds(7200).atOffset(java.time.ZoneOffset.UTC))).isEqualTo(joined ? 1L : 0L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND type = 'NIGHT_DIGEST'",
+                Long.class, recipient)).isEqualTo(joined || parentState.equals("FROZEN") ? 1L : 0L);
+    }
+
+    @Test
+    void 지연된_야간_좋아요는_OFF기간에_발생해도_주간_재활성화_검사를_적용하지_않는다() {
+        Long recipient = createMember();
+        Long actor = createMember();
+        Long pin = createPin(recipient);
+        Instant release = nextTestMorning();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false));
+        org.mockito.Mockito.doReturn(release.plusSeconds(1)).when(timeRepository).currentTime();
+        settings.updateSettings(recipient, new NotificationSettingsRequest(true, null, false));
+        jdbc.update("UPDATE notification_settings SET like_and_save_enabled_since = ? WHERE member_id = ?",
+                release.atOffset(java.time.ZoneOffset.UTC), recipient);
+
+        UUID eventId = projectLikeAt(pin, recipient, actor, release.minusSeconds(1).toString());
+
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        verify(sse).sendToMember(eq(recipient), eq("notification"), any());
+        assertThat(jdbc.queryForObject("SELECT digest_parent_id IS NOT NULL FROM notification_push_outbox WHERE event_id = ?",
+                Boolean.class, eventId)).isTrue();
+    }
+
+    @Test
+    void 주간_발생_이벤트는_야간에_처리돼도_기존_설정_검사를_적용한다() {
+        Long recipient = createMember();
+        Long actor = createMember();
+        Instant release = nextTestMorning();
+        Instant daytime = release.minusSeconds(20 * 3600);
+        settings.updateSettings(recipient, new NotificationSettingsRequest(null, false, false));
+        org.mockito.Mockito.doReturn(release.minusSeconds(1)).when(timeRepository).currentTime();
+
+        UUID eventId = projectFollowAt(recipient, actor, daytime);
+
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        assertThat(candidateCount(eventId)).isZero();
+        verify(sse).sendToMember(eq(recipient), eq("notification"), any());
+    }
+
+    @Test
+    void 묶음_확정_트랜잭션을_기다린_지연_원본은_편입되지_않는다() throws Exception {
+        Long recipient = createMember();
+        Long actor = createMember();
+        Instant release = nextTestMorning();
+        Long parent = seedNightParent(recipient, release, false);
+        org.mockito.Mockito.doReturn(release.plusSeconds(1)).when(timeRepository).currentTime();
+        CountDownLatch started = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var pending = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<UUID>>();
+            transactions.executeWithoutResult(tx -> {
+                jdbc.update("UPDATE notification_push_outbox SET deliveries_initialized = true WHERE id = ?", parent);
+                pending.set(executor.submit(() -> {
+                    started.countDown();
+                    return projectFollowAt(recipient, actor, release.minusSeconds(1));
+                }));
+                await(started);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> pending.get().get(200, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            });
+            UUID eventId = pending.get().get(10, TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("""
+                    SELECT status = 'CANCELLED' AND digest_parent_id IS NULL
+                    FROM notification_push_outbox WHERE event_id = ?
+                    """, Boolean.class, eventId)).isTrue();
+        }
+        assertThat(notificationCount(recipient)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND type = 'NIGHT_DIGEST'",
+                Long.class, recipient)).isEqualTo(1);
+    }
+
+    private Instant testDaytime() {
+        var zone = java.time.ZoneId.of("Asia/Seoul");
+        return databaseTime().atZone(zone).toLocalDate().atTime(12, 0).atZone(zone).toInstant();
+    }
+
+    private Instant nextTestMorning() {
+        var zone = java.time.ZoneId.of("Asia/Seoul");
+        return databaseTime().atZone(zone).toLocalDate().plusDays(1).atTime(8, 0).atZone(zone).toInstant();
+    }
+
+    private Long seedNightParent(Long recipient, Instant release, boolean frozen) {
+        return jdbc.queryForObject("""
+                INSERT INTO notification_push_outbox (recipient_id, type, event_id, deduplication_key,
+                    available_at, expires_at, status, created_at, updated_at, deliveries_initialized)
+                VALUES (?, 'NIGHT_DIGEST', gen_random_uuid(), ?, ?, ?, 'PENDING', clock_timestamp(), clock_timestamp(), ?)
+                RETURNING id
+                """, Long.class, recipient, "NIGHT_DIGEST:" + recipient + ":" + release,
+                release.atOffset(java.time.ZoneOffset.UTC), release.plusSeconds(7200).atOffset(java.time.ZoneOffset.UTC), frozen);
+    }
+
+    private UUID projectFollowAt(Long recipient, Long actor, Instant occurred) {
+        UUID eventId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO member_follow (follower_id, following_id, notification_event_id, notification_event_at)
+                VALUES (?, ?, ?, ?)
+                """, actor, recipient, eventId, occurred.atOffset(java.time.ZoneOffset.UTC));
+        notifications.createFollowNotification(recipient, actor, eventId);
+        return eventId;
     }
 
     @Test
@@ -247,7 +404,7 @@ class NotificationPushOutboxIntegrationTest {
         Long actor = createMember();
         Long pin = createPin(recipient);
         settings.updateSettings(recipient, new NotificationSettingsRequest(false, null, false));
-        Instant occurred = Instant.now();
+        Instant occurred = testDaytime().minusSeconds(86400);
         settings.updateSettings(recipient, new NotificationSettingsRequest(true, null, false));
 
         // when
@@ -257,7 +414,7 @@ class NotificationPushOutboxIntegrationTest {
         // then
         assertThat(notificationCount(recipient)).isEqualTo(1);
         assertThat(outboxCount(recipient, "PENDING")).isZero();
-        projectLikeAt(pin, recipient, createMember(), Instant.now().toString());
+        projectLikeAt(pin, recipient, createMember(), testDaytime().plusSeconds(86400).toString());
         assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
     }
 
@@ -272,11 +429,14 @@ class NotificationPushOutboxIntegrationTest {
         org.mockito.Mockito.when(clock.instant()).thenAnswer(call -> Instant.now().plusSeconds(appOffsetSeconds));
         settings.updateSettings(recipient, new NotificationSettingsRequest(false, false, false));
         UUID delayedEvent = UUID.randomUUID();
+        Instant daytimeBefore = testDaytime().minusSeconds(86400);
         if (type == NotificationChannelPolicy.PIN_LIKED) {
-            jdbc.update("INSERT INTO pin_like (pin_id, member_id, notification_event_id, created_at) VALUES (?, ?, ?, clock_timestamp())",
-                    pin, actor, delayedEvent);
+            jdbc.update("INSERT INTO pin_like (pin_id, member_id, notification_event_id, created_at) VALUES (?, ?, ?, ?)",
+                    pin, actor, delayedEvent, daytimeBefore.atOffset(java.time.ZoneOffset.UTC));
         } else {
             insertFollow(recipient, actor, delayedEvent);
+            jdbc.update("UPDATE member_follow SET notification_event_at = ? WHERE notification_event_id = ?",
+                    daytimeBefore.atOffset(java.time.ZoneOffset.UTC), delayedEvent);
         }
         Instant beforeOn = databaseTime();
 
@@ -297,9 +457,9 @@ class NotificationPushOutboxIntegrationTest {
         assertThat(candidateCount(delayedEvent)).isZero();
         Long freshActor = createMember();
         if (type == NotificationChannelPolicy.PIN_LIKED) {
-            like(pin, freshActor);
+            projectLikeAt(pin, recipient, freshActor, testDaytime().plusSeconds(86400).toString());
         } else {
-            memberCommands.follow(freshActor, recipient);
+            projectFollowAt(recipient, freshActor, testDaytime().plusSeconds(86400));
         }
         assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
         settings.updateSettings(recipient, new NotificationSettingsRequest(true, true, false));
@@ -366,7 +526,7 @@ class NotificationPushOutboxIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void 설정_OFF와_좋아요가_경합해도_대기후보를_남기지_않는다(boolean offFirst) throws Exception {
+    void 설정_OFF와_좋아요가_경합하면_기존_후보는_발송직전까지_보존한다(boolean offFirst) throws Exception {
         // given
         Long recipient = createMember();
         Long actor = createMember();
@@ -379,7 +539,15 @@ class NotificationPushOutboxIntegrationTest {
 
         // then
         assertThat(notificationCount(recipient)).isEqualTo(1);
-        assertThat(outboxCount(recipient, "PENDING")).isZero();
+        Instant occurred = jdbc.queryForObject("SELECT created_at FROM pin_like WHERE pin_id = ? AND member_id = ?",
+                java.time.OffsetDateTime.class, pin, actor).toInstant();
+        if (com.example.plimap.domain.notification.service.NotificationPushNightPolicy.releaseAt(occurred).isPresent()) {
+            assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
+        } else {
+            assertThat(outboxCount(recipient, "PENDING")).isBetween(0, offFirst ? 0 : 1);
+        }
+        assertThat(outboxCount(recipient, "CANCELLED")).isZero();
+        assertThat(settingsQuery.getSettings(recipient).likeAndSaveEnabled()).isFalse();
     }
 
     @Test
@@ -723,7 +891,7 @@ class NotificationPushOutboxIntegrationTest {
         Long recipient = createMember();
         Long actor = createMember();
         Long pin = createPin(recipient);
-        UUID previous = projectLikeAt(pin, recipient, actor, "2026-12-12T14:00:00Z");
+        UUID previous = projectLikeAt(pin, recipient, actor, "2026-12-12T11:00:00Z");
         jdbc.update("UPDATE pin SET like_count = 1 WHERE id = ?", pin);
         cancelLike(pin, actor);
         fixedLike(pin, actor);
@@ -900,7 +1068,7 @@ class NotificationPushOutboxIntegrationTest {
 
     private void fixedLike(Long pin, Long actor) {
         Long owner = jdbc.queryForObject("SELECT member_id FROM pin WHERE id = ?", Long.class, pin);
-        projectLikeAt(pin, owner, actor, "2026-12-12T14:00:00Z");
+        projectLikeAt(pin, owner, actor, "2026-12-12T11:00:00Z");
         jdbc.update("UPDATE pin SET like_count = like_count + 1 WHERE id = ?", pin);
     }
     private void like(Long pin, Long actor) {
@@ -912,7 +1080,7 @@ class NotificationPushOutboxIntegrationTest {
     }
 
     private int outboxCount(Long recipient, String status) {
-        return jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND status = ?",
+        return jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND status = ? AND type <> 'NIGHT_DIGEST'",
                 Integer.class, recipient, status);
     }
 

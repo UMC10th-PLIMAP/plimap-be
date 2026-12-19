@@ -7,7 +7,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.DateTimeException;
-import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
@@ -44,8 +43,7 @@ public class FcmSendServiceImpl implements FcmSendService {
         if (response.getStatus() == 200 && parsed.path("name").isTextual() && !parsed.path("name").asText().isBlank()) {
             return parsed.path("name").asText();
         }
-        throw new FcmSendFailure(reasonOf(response.getStatus(), parsed.path("error")),
-                retryAfter(response.getRetryAfter()));
+        throw failureWithRetryAfter(reasonOf(response.getStatus(), parsed.path("error")), response.getRetryAfter());
     }
 
     private FcmSendFailure.Reason reasonOf(int status, JsonNode error) {
@@ -68,17 +66,19 @@ public class FcmSendServiceImpl implements FcmSendService {
         };
     }
 
-    private Instant retryAfter(String value) {
-        if (value == null) {
-            return null;
-        }
-        try {
-            if (value.trim().matches("[0-9]+")) {
-                return Instant.now().plusSeconds(Long.parseLong(value.trim()));
+    private FcmSendFailure failureWithRetryAfter(FcmSendFailure.Reason reason, String value) {
+        if (value != null) {
+            String header = value.trim();
+            try {
+                if (header.matches("[0-9]+")) {
+                    return FcmSendFailure.withRetryDelay(reason, Long.parseLong(header));
+                }
+                return new FcmSendFailure(reason,
+                        ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant());
+            } catch (DateTimeException | NumberFormatException exception) {
+                // 잘못된 Retry-After는 Worker의 기본 backoff를 사용한다.
             }
-            return ZonedDateTime.parse(value.trim(), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-        } catch (DateTimeException | NumberFormatException exception) {
-            return null;
         }
+        return new FcmSendFailure(reason);
     }
 }

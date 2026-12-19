@@ -2,7 +2,7 @@ package com.example.plimap.domain.notification.service.command;
 
 import com.example.plimap.domain.notification.repository.NotificationPushDeliveryRepository;
 import com.example.plimap.domain.notification.repository.NotificationPushDeliveryRepository.Attempt;
-import java.time.Clock;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -23,43 +23,32 @@ public class NotificationPushWorker {
     private final FcmSendService sender;
     private final FcmSessionCommandService sessions;
     private final TransactionTemplate transactions;
-    private final Clock clock;
+    private final NotificationPushAdmissionCommandService admissions;
 
     @Scheduled(scheduler = "fcmWorkerTaskScheduler", fixedDelayString = "${plimap.fcm.worker-delay-ms:5000}")
     public void poll() {
         // 한 번에 한 논리 작업을 처리해 다음 작업의 임대가 대기 중 만료되는 것을 방지한다.
         transactions.executeWithoutResult(status -> deliveries.expireBatch());
+        admissions.cleanupDigests();
+        admissions.deleteExpiredHistoryBatch();
         UUID lease = UUID.randomUUID();
         Long id = transactions.execute(status -> deliveries.claim(lease).orElse(null));
         if (id == null) {
             return;
         }
         try {
+            if (!admissions.route(id, lease)) {
+                return;
+            }
             var due = transactions.execute(status -> {
                 if (!deliveries.lockLease(id, lease)) {
-                    return java.util.List.<Long>of();
-                }
-                if (!deliveries.isEligible(id)) {
-                    deliveries.cancel(id);
                     return java.util.List.<Long>of();
                 }
                 deliveries.createDeliveries(id);
                 return deliveries.dueDeliveries(id);
             });
             for (Long deliveryId : due) {
-                Attempt attempt = transactions.execute(status -> {
-                    if (!deliveries.lockLease(id, lease)) {
-                        return null;
-                    }
-                    if (!deliveries.isEligible(id)) {
-                        deliveries.cancel(id);
-                        return null;
-                    }
-                    if (!deliveries.hasSendBudget(id, lease)) {
-                        return null;
-                    }
-                    return deliveries.prepare(id, deliveryId).orElse(null);
-                });
+                Attempt attempt = admissions.prepare(id, deliveryId, lease);
                 if (attempt != null) {
                     send(id, deliveryId, lease, attempt);
                 }
@@ -80,9 +69,10 @@ public class NotificationPushWorker {
         String result = "ACCEPTED";
         String reason = null;
         int delay = 0;
+        Instant retryAfter = null;
         try {
             sender.send(attempt.getToken(), "PLIMAP",
-                    attempt.getType().equals("FOLLOW") ? "새로운 팔로우 소식이 도착했어요." : "내 핀에 새로운 좋아요가 도착했어요.",
+                    body(attempt),
                     payload(attempt));
         } catch (FcmSendFailure failure) {
             reason = failure.getReason().name();
@@ -92,10 +82,8 @@ public class NotificationPushWorker {
             result = retryable && attempt.getAttempt() < 3 ? "RETRY" : "FAILED";
             delay = (failure.getReason() == FcmSendFailure.Reason.QUOTA_EXCEEDED ? 60 : 30)
                     * (1 << (attempt.getAttempt() - 1));
-            if (failure.getRetryAfter() != null) {
-                long seconds = java.time.Duration.between(clock.instant(), failure.getRetryAfter()).getSeconds() + 1;
-                delay = (int) Math.max(delay, Math.min(Integer.MAX_VALUE, seconds));
-            }
+            delay = (int) Math.max(delay, Math.min(Integer.MAX_VALUE, failure.getRetryAfterSeconds()));
+            retryAfter = failure.getRetryAfter();
             if (failure.getReason() == FcmSendFailure.Reason.UNREGISTERED) {
                 try {
                     sessions.deleteUnregistered(attempt.getSessionId(), attempt.getToken(), attempt.getRegistrationVersion());
@@ -112,29 +100,49 @@ public class NotificationPushWorker {
         String deliveryStatus = result;
         String failureReason = reason;
         int delaySeconds = delay;
+        Instant retryAt = retryAfter;
         transactions.executeWithoutResult(status -> {
             if (!deliveries.lockLease(outboxId, lease)) {
                 return;
             }
-            deliveries.record(deliveryId, deliveryStatus, failureReason, delaySeconds);
+            deliveries.record(deliveryId, deliveryStatus, failureReason, delaySeconds, retryAt);
         });
     }
 
+    private String body(Attempt attempt) {
+        var content = attempt.getContent();
+        return switch (content.type()) {
+            case "FOLLOW" -> content.nickname() + "님이 나를 팔로우하기 시작했어요.";
+            case "PIN_LIKED" -> content.nickname() + "님이 내 핀을 좋아해요. 🎵";
+            case "NIGHT_DIGEST" -> "밤사이 새 소식 " + content.count() + "개가 도착했어요.";
+            default -> throw new IllegalStateException("지원하지 않는 푸시 유형");
+        };
+    }
+
     private Map<String, String> payload(Attempt attempt) {
+        var content = attempt.getContent();
         Map<String, String> data = new HashMap<>();
         data.put("schemaVersion", "1");
         data.put("pushId", attempt.getOutboxId().toString());
-        data.put("type", attempt.getType());
-        data.put("sentAt", clock.instant().toString());
-        data.put("landing", attempt.getType().equals("FOLLOW") ? "MEMBER_FEED" : "PIN_DETAIL");
-        if (attempt.getNotificationId() != null) {
-            data.put("notificationId", attempt.getNotificationId().toString());
+        data.put("type", content.type());
+        data.put("sentAt", attempt.getPreparedAt().toString());
+        data.put("landing", switch (content.type()) {
+            case "FOLLOW" -> "MEMBER_FEED";
+            case "PIN_LIKED" -> "PIN_DETAIL";
+            case "NIGHT_DIGEST" -> "NOTIFICATION_LIST";
+            default -> throw new IllegalStateException("지원하지 않는 푸시 유형");
+        });
+        if (content.notificationId() != null) {
+            data.put("notificationId", content.notificationId().toString());
         }
-        if (attempt.getPinId() != null) {
-            data.put("pinId", attempt.getPinId().toString());
+        if (content.pinId() != null) {
+            data.put("pinId", content.pinId().toString());
         }
-        if (attempt.getType().equals("FOLLOW")) {
-            data.put("actorId", attempt.getActorId().toString());
+        if (content.type().equals("FOLLOW")) {
+            data.put("actorId", content.actorId().toString());
+        }
+        if (content.type().equals("NIGHT_DIGEST")) {
+            data.put("count", Long.toString(content.count()));
         }
         return data;
     }
