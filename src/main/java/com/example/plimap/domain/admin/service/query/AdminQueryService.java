@@ -3,6 +3,7 @@ package com.example.plimap.domain.admin.service.query;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.inquiry.enums.InquiryCategory;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -31,6 +32,8 @@ public interface AdminQueryService {
     AdminResponse.Dashboard getDashboard();
 
     WeeklyRankingOverview getWeeklyRanking();
+
+    MagazineOverview getMagazine();
 
     AdminResponse.GenreMappings getGenreMappings();
 

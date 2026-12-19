@@ -59,6 +59,10 @@ CORS와 OAuth 프론트 allowlist는 쉼표로 Origin을 구분합니다. CORS�
 | `KAKAO_ADMIN_KEY` | `plimap-dev-kakao-admin-key` |
 | `APPLE_PRIVATE_KEY` | `plimap-dev-apple-private-key` |
 | `SOCIAL_TOKEN_ENCRYPTION_KEY` | `plimap-dev-social-token-encryption-key` |
+| `INSTAGRAM_ACCOUNT_ID` | `plimap-dev-instagram-account-id` |
+| `INSTAGRAM_ACCESS_TOKEN` | `plimap-dev-instagram-access-token` |
+
+`INSTAGRAM_*`는 홈 매거진(HM-05) 인스타그램 동기화용입니다. Meta 비즈니스 포트폴리오의 시스템 사용자 토큰(만료 없음)과 IG 계정 ID를 넣습니다. Dev는 `INSTAGRAM_SYNC_ENABLED=true`로 1시간마다 동기화합니다. Prod는 아직 연결하지 않았으며, 연결할 때 `plimap-prod-instagram-*` Secret과 `deploy-prod.ps1` 매핑을 함께 추가합니다.
 
 ## Dev 최초 입력 또는 값 교체
 
