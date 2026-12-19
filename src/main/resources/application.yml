@@ -155,6 +155,19 @@ itunes:
   connect-timeout: 2s
   read-timeout: 5s
 
+# 홈 매거진(HM-05) 인스타그램 게시물 조회. 계정 ID·토큰은 Meta 비즈니스 포트폴리오의 시스템 사용자 토큰(만료 없음)
+# 비어 있으면 동기화만 실패로 기록되고 애플리케이션은 정상 기동한다.
+instagram:
+  api:
+    base-url: https://graph.facebook.com
+    account-id: ${INSTAGRAM_ACCOUNT_ID:}
+    access-token: ${INSTAGRAM_ACCESS_TOKEN:}
+    connect-timeout: 2s
+    read-timeout: 10s
+  sync:
+    # 1시간마다 자동 동기화. 인스턴스마다 돌지만 상태 행 잠금으로 순서대로 반영한다.
+    enabled: ${INSTAGRAM_SYNC_ENABLED:false}
+
 # YouTube Data API v3 설정
 youtube:
   api:

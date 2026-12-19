@@ -13,6 +13,9 @@ import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.MagazineOverview;
+import com.example.plimap.domain.home.enums.MagazineSyncStatus;
+import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -35,6 +38,7 @@ import com.example.plimap.domain.track.service.command.TrackManagementCommandSer
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -61,6 +65,7 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     private final PenaltyHistoryRepository penaltyHistoryRepository;
     private final WeeklyTrackRankingCommandService weeklyTrackRankingCommandService;
     private final TrackManagementCommandService trackManagementCommandService;
+    private final MagazineCommandService magazineCommandService;
 
     @Override
     public void reviewPinReport(Long adminId, Long pinId, boolean grantPenalty) {
@@ -245,6 +250,25 @@ public class AdminCommandServiceImpl implements AdminCommandService {
             recordAction(adminId, AdminAction.RANKING_TRACK_INCLUDE, AdminActionTargetType.TRACK, trackId, null,
                     "주간 랭킹 제외 해제");
         }
+    }
+
+    @Override
+    public void updateMagazineVisible(Long adminId, Long postId, boolean visible) {
+        if (magazineCommandService.updateVisible(postId, visible)) {
+            recordAction(adminId, AdminAction.MAGAZINE_VISIBILITY, AdminActionTargetType.MAGAZINE_POST, postId,
+                    null, visible ? "매거진 노출" : "매거진 숨김");
+        }
+    }
+
+    // 인스타그램 호출을 관리자 트랜잭션 안에서 기다리지 않도록 트랜잭션 없이 실행한다.
+    // 동기화 결과는 MagazineCommandService가 따로 커밋하고, 로그는 save()의 자체 트랜잭션으로 남긴다.
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public MagazineOverview.Sync syncMagazine(Long adminId) {
+        MagazineOverview.Sync result = magazineCommandService.sync();
+        recordAction(adminId, AdminAction.MAGAZINE_SYNC, AdminActionTargetType.MAGAZINE_POST, "instagram", null,
+                result.status() == MagazineSyncStatus.SUCCESS ? "매거진 동기화 성공" : "매거진 동기화 실패");
+        return result;
     }
 
     @Override

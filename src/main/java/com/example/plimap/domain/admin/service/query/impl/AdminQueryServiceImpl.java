@@ -13,7 +13,9 @@ import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
+import com.example.plimap.domain.home.service.query.MagazineQueryService;
 import com.example.plimap.domain.home.service.query.WeeklyTrackRankingQueryService;
 import com.example.plimap.domain.inquiry.dto.Pagination;
 import com.example.plimap.domain.inquiry.entity.Inquiry;
@@ -77,6 +79,7 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     private final AdminActionLogQueryRepository adminActionLogQueryRepository;
     private final Clock clock;
     private final WeeklyTrackRankingQueryService weeklyTrackRankingQueryService;
+    private final MagazineQueryService magazineQueryService;
     private final TrackManagementQueryService trackManagementQueryService;
 
     @Override
@@ -226,6 +229,11 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     @Override
     public WeeklyRankingOverview getWeeklyRanking() {
         return weeklyTrackRankingQueryService.getRankingOverview();
+    }
+
+    @Override
+    public MagazineOverview getMagazine() {
+        return magazineQueryService.getOverview();
     }
 
     @Override

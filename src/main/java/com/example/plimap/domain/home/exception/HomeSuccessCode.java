@@ -14,6 +14,11 @@ public enum HomeSuccessCode implements BaseSuccessCode {
             "HOME_WEEKLY_TOP_TRACKS_SUCCESS",
             "주간 인기 곡 조회에 성공했습니다."),
 
+    MAGAZINE_FETCHED(
+            HttpStatus.OK,
+            "HOME_MAGAZINE_FETCHED_SUCCESS",
+            "홈 매거진을 조회했습니다."),
+
     CONTEXT_FETCHED(
             HttpStatus.OK,
             "HOME_CONTEXT_FETCHED_SUCCESS",

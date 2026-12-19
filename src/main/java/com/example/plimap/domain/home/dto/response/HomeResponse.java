@@ -3,6 +3,8 @@ package com.example.plimap.domain.home.dto.response;
 import com.example.plimap.domain.place.dto.PlaceAdministrativeRegion;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.plimap.domain.home.entity.WeeklyTrackRankingItem;
+import com.example.plimap.domain.home.enums.MagazineSlot;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -36,6 +38,29 @@ public final class HomeResponse {
                     item.getClipStartMs(), track.getTitle(), track.getArtistName(),
                     track.getAlbumImageUrl(), item.getPinCount(), item.getRepresentativeRegion(),
                     item.getOtherPlaceCount());
+        }
+    }
+
+    @Schema(name = "HomeMagazineResponse")
+    public record Magazine(
+            @Schema(description = "슬롯 순서(NEW, POPULAR, PICK, STORY)대로 최대 4개. 비어 있으면 매거진 섹션을 숨깁니다.")
+            List<MagazinePost> posts
+    ) {
+        public Magazine { posts = List.copyOf(posts); }
+    }
+
+    @Schema(name = "HomeMagazinePostResponse")
+    public record MagazinePost(
+            @Schema(description = "슬롯", example = "NEW") MagazineSlot slot,
+            @Schema(description = "카드 타이틀(캡션 첫 줄 '- 문구'). 캡션 형식이 아니면 null", nullable = true) String title,
+            @Schema(description = "썸네일 이미지 URL", nullable = true) String thumbnailUrl,
+            @Schema(description = "슬라이드 이미지 URL. 캐러셀이면 전체, 아니면 대표 이미지 하나") List<String> imageUrls,
+            @Schema(description = "인스타그램 게시물 링크") String permalink,
+            @Schema(description = "인스타그램 게시 시각") Instant postedAt
+    ) {
+        public static MagazinePost of(com.example.plimap.domain.home.entity.MagazinePost post, MagazineSlot slot) {
+            return new MagazinePost(slot, post.getTitle(), post.getThumbnailUrl(), List.copyOf(post.getImageUrls()),
+                    post.getPermalink(), post.getPostedAt());
         }
     }
 

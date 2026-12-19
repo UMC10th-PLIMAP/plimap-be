@@ -4,5 +4,6 @@ public enum AdminActionTargetType {
     PIN,
     MEMBER,
     TRACK,
-    GENRE_MAPPING
+    GENRE_MAPPING,
+    MAGAZINE_POST
 }
