@@ -31,10 +31,14 @@ public class SuspensionNotificationListener {
 
     @EventListener
     public void onStarted(MemberSuspensionStartedEvent event) {
+        UUID episodeId = event.episodeId();
+        if (event.replacesExpiredEpisode()) {
+            // 회차 종료와 회원의 ACTIVE 전이는 별개의 처리다.
+            episodes.finishBeforeReplacement(event.memberId(), episodeId);
+        }
         if (!pushEnabled && !liftEnabled) {
             return;
         }
-        UUID episodeId = event.episodeId();
         if (episodes.start(event.memberId(), episodeId, liftEnabled) && pushEnabled) {
             outbox.enqueue("SUSPENSION:" + episodeId, episodeId, NotificationChannelPolicy.SUSPENSION,
                     event.memberId(), null, null);

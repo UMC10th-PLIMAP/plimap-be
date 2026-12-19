@@ -1,8 +1,6 @@
 package com.example.plimap.domain.notification.service.command;
 
-import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.event.OnboardingCompletedEvent;
-import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.notification.enums.NotificationType;
@@ -73,14 +71,8 @@ public class ServiceNotificationCommandService {
     }
 
     private void create(Long memberId, NotificationType type) {
-        Member member;
-        try {
-            member = members.getMemberById(memberId);
-        } catch (MemberException exception) {
-            // 신고 처리 이후 신고자가 탈퇴했을 수 있다.
-            return;
-        }
-        notifications.createServiceNotification(member, type);
+        members.findMemberById(memberId)
+                .ifPresent(member -> notifications.createServiceNotification(member, type));
     }
 
     private void process(Runnable action) {

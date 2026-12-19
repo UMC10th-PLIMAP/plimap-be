@@ -39,8 +39,12 @@ FCM data의 값은 문자열이다. `schemaVersion`은 `"1"`, `pushId`는 논리
 |---|---|---|---|
 | PIN_LIKED | {닉네임}님이 내 핀을 좋아해요. 🎵 | PIN_DETAIL | pinId, 연결된 notificationId |
 | FOLLOW | {닉네임}님이 나를 팔로우하기 시작했어요. | MEMBER_FEED | actorId, 연결된 notificationId |
+| PIN_SAVED | {닉네임}님이 내 핀을 저장했어요. | PIN_DETAIL | pinId, 연결된 notificationId |
+| PIN_SAVE_MILESTONE | 내 핀을 {N}명이 저장했어요 📌 | PIN_DETAIL | pinId, 연결된 notificationId |
 | NIGHT_DIGEST | 밤사이 새 소식 {N}개가 도착했어요. | NOTIFICATION_LIST | count |
 | SUSPENSION | 계정 이용 제한 안내가 도착했어요. | APP_HOME | 공통 필드만 포함 |
+
+`saveCount`는 누적 저장의 인앱 알림 응답에 포함한다. 푸시에서는 본문에 도달 인원을 표시하며 FCM data에는 `saveCount`를 추가하지 않는다.
 
 N이 1인 묶음은 대표 원본의 유형과 랜딩·식별자를 사용하고 pushId는 묶음 부모 ID를 사용한다. 기존 개별 랜딩을 처리하는 FE는 같은 타입과 필드를 사용한다. FE에서 NIGHT_DIGEST의 NOTIFICATION_LIST를 알림 목록에 연결한다. 대표 닉네임은 발송 준비에 조회하며 Outbox와 집계 이력에 저장하지 않는다.
 

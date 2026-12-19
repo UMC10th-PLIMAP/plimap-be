@@ -276,6 +276,41 @@ class NotificationPushOutboxIntegrationTest {
         assertNoServicePush(reporter);
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 100})
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void 탈퇴한_신고자의_기록을_소비하고_다음_정상_신고를_처리한다(
+            int withdrawnReports, org.springframework.boot.test.system.CapturedOutput output) {
+        Long withdrawn = createMember();
+        Long reporter = createMember();
+        jdbc.update("DELETE FROM member WHERE id = ?", withdrawn);
+        long firstReport = Long.MAX_VALUE - 200;
+        try {
+            jdbc.update("""
+                    INSERT INTO notification_report_resolution (report_id, reporter_id)
+                    VALUES (?, ?)
+                    """, firstReport + withdrawnReports, reporter);
+            jdbc.update("""
+                    INSERT INTO notification_report_resolution (report_id, reporter_id)
+                    SELECT ? + n, ? FROM generate_series(0, ?) AS n
+                    """, firstReport, withdrawn, withdrawnReports - 1);
+
+            serviceNotifications.processBatch();
+            serviceNotifications.processBatch();
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM notification_report_resolution
+                    WHERE report_id BETWEEN ? AND ? AND reporter_id IS NOT NULL
+                    """, Long.class, firstReport, firstReport + withdrawnReports)).isZero();
+            assertThat(serviceTypes(reporter)).containsExactly("REPORT_RESOLVED");
+            serviceNotifications.processBatch();
+            assertThat(serviceTypes(reporter)).containsExactly("REPORT_RESOLVED");
+            assertThat(output.getAll()).doesNotContain("UnexpectedRollbackException");
+        } finally {
+            jdbc.update("DELETE FROM notification_report_resolution WHERE report_id BETWEEN ? AND ?",
+                    firstReport, firstReport + withdrawnReports);
+        }
+    }
+
     private MemberReqDTO.Onboarding onboardingRequest() {
         var request = new MemberReqDTO.Onboarding();
         org.springframework.test.util.ReflectionTestUtils.setField(request, "nickname",

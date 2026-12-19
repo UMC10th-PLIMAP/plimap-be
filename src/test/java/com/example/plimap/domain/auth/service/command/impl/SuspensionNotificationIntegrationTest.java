@@ -175,6 +175,36 @@ class SuspensionNotificationIntegrationTest {
         assertThat(outboxTypes(memberId)).containsExactly("SUSPENSION", "SUSPENSION");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 인증_요청_없이_만료된_제재에_다시_제재하면_새_회차가_생긴다(boolean penalty) {
+        Long memberId = member().getId();
+        commands.applySanction(memberId, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "첫 제재");
+        commands.applySanction(memberId, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "정지 중 추가 제재");
+        assertThat(outboxTypes(memberId)).containsExactly("SUSPENSION");
+        Long oldCandidate = jdbc.queryForObject("SELECT id FROM notification_push_outbox WHERE recipient_id = ?",
+                Long.class, memberId);
+        UUID oldEpisode = jdbc.queryForObject("SELECT event_id FROM notification_push_outbox WHERE id = ?", UUID.class, oldCandidate);
+        jdbc.update("UPDATE member SET suspended_until = clock_timestamp() WHERE id = ?", memberId);
+
+        boolean withdraw = penalty
+                ? commands.applyPenalty(memberId, ReportCategory.OTHER, "만료 후 벌점")
+                : commands.applySanction(memberId, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "만료 후 제재");
+
+        assertThat(withdraw).isFalse();
+        assertThat(outboxTypes(memberId)).containsExactly("SUSPENSION", "SUSPENSION");
+        assertThat(deliveries.isEligible(oldCandidate, Instant.now())).isFalse();
+        assertThat(jdbc.queryForObject("SELECT lifted_at IS NOT NULL FROM notification_suspension_episode WHERE episode_id = ?",
+                Boolean.class, oldEpisode)).isTrue();
+        assertThat(notificationTypes(memberId)).isEmpty();
+        Long newCandidate = jdbc.queryForObject("SELECT max(id) FROM notification_push_outbox WHERE recipient_id = ?",
+                Long.class, memberId);
+        UUID newEpisode = jdbc.queryForObject("SELECT event_id FROM notification_push_outbox WHERE id = ?", UUID.class, newCandidate);
+        transactions.executeWithoutResult(status -> events.publishEvent(new MemberSuspensionStartedEvent(memberId, newEpisode, true)));
+        assertThat(outboxTypes(memberId)).containsExactly("SUSPENSION", "SUSPENSION");
+        assertThat(deliveries.isEligible(newCandidate, Instant.now())).isTrue();
+    }
+
     @Test
     void 자동탈퇴_대상과_기존_만료제재는_소급해서_알리지_않는다() {
         Long automatic = member().getId();

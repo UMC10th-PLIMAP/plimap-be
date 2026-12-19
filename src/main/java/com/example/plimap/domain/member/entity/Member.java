@@ -191,8 +191,12 @@ public class Member extends SoftDeleteEntity {
     }
 
     public boolean isSuspensionExpired() {
+        return isSuspensionExpiredAt(Instant.now());
+    }
+
+    public boolean isSuspensionExpiredAt(Instant now) {
         return status == MemberStatus.SUSPENDED
                 && suspendedUntil != null
-                && !suspendedUntil.isAfter(Instant.now());
+                && !suspendedUntil.isAfter(now);
     }
 }

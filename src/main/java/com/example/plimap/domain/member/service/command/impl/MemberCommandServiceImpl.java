@@ -32,6 +32,8 @@ import com.example.plimap.global.external.storage.ProfileImageStorageException;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
+import java.util.UUID;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -376,35 +378,26 @@ public class MemberCommandServiceImpl implements MemberCommandService {
     @Override
     @Transactional
     public boolean applySanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
-        // PESSIMISTIC_WRITE로 조회해 동시에 들어온 벌점 부여 요청이 서로의 증가분을
-        // 덮어쓰지 않도록 직렬화한다(같은 회원에 대한 두 번째 요청은 첫 번째가 커밋될 때까지 대기).
-        Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        MemberStatus previousStatus = member.getStatus();
-        boolean withdrawalRequired = member.applySanction(period, reasonCategory, reasonDetail);
-        memberRepository.save(member);
-        if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
-            eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
-            if (previousStatus == MemberStatus.ACTIVE) {
-                eventPublisher.publishEvent(new MemberSuspensionStartedEvent(memberId, java.util.UUID.randomUUID()));
-            }
-        }
-        return withdrawalRequired;
+        return applyMemberSanction(memberId, member -> member.applySanction(period, reasonCategory, reasonDetail));
     }
 
     @Override
     @Transactional
     public boolean applyPenalty(Long memberId, ReportCategory reasonCategory, String reasonDetail) {
-        // applySanction과 같이 잠금 조회로 동시 벌점의 증가분이 서로 덮어쓰지 않게 한다.
+        return applyMemberSanction(memberId, member -> member.applyPenalty(reasonCategory, reasonDetail));
+    }
+
+    private boolean applyMemberSanction(Long memberId, Predicate<Member> apply) {
         Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
         MemberStatus previousStatus = member.getStatus();
-        boolean withdrawalRequired = member.applyPenalty(reasonCategory, reasonDetail);
+        boolean expired = member.isSuspensionExpiredAt(Instant.now());
+        boolean withdrawalRequired = apply.test(member);
         memberRepository.save(member);
         if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
             eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
-            if (previousStatus == MemberStatus.ACTIVE) {
-                eventPublisher.publishEvent(new MemberSuspensionStartedEvent(memberId, java.util.UUID.randomUUID()));
+            if (previousStatus == MemberStatus.ACTIVE || expired) {
+                eventPublisher.publishEvent(new MemberSuspensionStartedEvent(memberId, UUID.randomUUID(), expired));
             }
         }
         return withdrawalRequired;
