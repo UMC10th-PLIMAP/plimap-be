@@ -52,7 +52,7 @@ public final class HomeResponse {
     @Schema(name = "HomeMagazinePostResponse")
     public record MagazinePost(
             @Schema(description = "슬롯", example = "NEW") MagazineSlot slot,
-            @Schema(description = "카드 타이틀(캡션 첫 줄 '- 문구'). 캡션 형식이 아니면 null", nullable = true) String title,
+            @Schema(description = "카드 타이틀. 캡션 첫 줄이 '-'만 있으면 다음 첫 줄, '- 문구'면 그 문구. 둘 다 아니면 null", nullable = true) String title,
             @Schema(description = "썸네일 이미지 URL", nullable = true) String thumbnailUrl,
             @Schema(description = "슬라이드 이미지 URL. 캐러셀이면 전체, 아니면 대표 이미지 하나") List<String> imageUrls,
             @Schema(description = "인스타그램 게시물 링크") String permalink,
