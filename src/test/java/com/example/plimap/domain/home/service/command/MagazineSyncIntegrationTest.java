@@ -60,7 +60,7 @@ class MagazineSyncIntegrationTest {
                 image("1", null, "2026-12-11T10:00:00+0000")));
 
         // when
-        MagazineSyncStatus status = magazineCommandService.sync();
+        MagazineSyncStatus status = magazineCommandService.sync().status();
 
         // then
         assertThat(status).isEqualTo(MagazineSyncStatus.SUCCESS);
@@ -119,7 +119,7 @@ class MagazineSyncIntegrationTest {
                 incomplete));
 
         // when
-        MagazineSyncStatus status = magazineCommandService.sync();
+        MagazineSyncStatus status = magazineCommandService.sync().status();
 
         // then
         assertThat(status).isEqualTo(MagazineSyncStatus.SUCCESS);
@@ -135,7 +135,7 @@ class MagazineSyncIntegrationTest {
         when(instagramMediaClient.fetchAllMedia()).thenThrow(new InstagramClientException("Instagram media API responded 400"));
 
         // when
-        MagazineSyncStatus status = magazineCommandService.sync();
+        MagazineSyncStatus status = magazineCommandService.sync().status();
 
         // then
         assertThat(status).isEqualTo(MagazineSyncStatus.FAILED);
@@ -168,6 +168,28 @@ class MagazineSyncIntegrationTest {
     }
 
     @Test
+    void 먼저_시작한_동기화의_실패는_늦게_시작한_동기화의_성공을_덮어쓰지_않는다() {
+        // given: A가 목록을 받는 사이 B가 성공을 기록하고, 그 뒤 A는 실패한다.
+        AtomicInteger calls = new AtomicInteger();
+        when(instagramMediaClient.fetchAllMedia()).thenAnswer(invocation -> {
+            if (calls.getAndIncrement() == 0) {
+                magazineCommandService.sync();
+                throw new InstagramClientException("Instagram media API responded 500");
+            }
+            return List.of(image("1", "- 첫째", "2026-12-11T10:00:00+0000"));
+        });
+
+        // when
+        MagazineSyncStatus status = magazineCommandService.sync().status();
+
+        // then: A의 결과는 실패지만, 저장된 상태와 게시물은 B의 성공 그대로다.
+        assertThat(status).isEqualTo(MagazineSyncStatus.FAILED);
+        MagazineOverview overview = magazineQueryService.getOverview();
+        assertThat(overview.sync().status()).isEqualTo(MagazineSyncStatus.SUCCESS);
+        assertThat(overview.posts()).hasSize(1);
+    }
+
+    @Test
     void id_없는_게시물이_오면_기존_게시물을_두고_실패로_기록한다() {
         // given
         when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 첫째", "2026-12-11T10:00:00+0000")));
@@ -175,7 +197,7 @@ class MagazineSyncIntegrationTest {
         when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image(null, "- 이상함", "2026-12-12T10:00:00+0000")));
 
         // when
-        MagazineSyncStatus status = magazineCommandService.sync();
+        MagazineSyncStatus status = magazineCommandService.sync().status();
 
         // then
         assertThat(status).isEqualTo(MagazineSyncStatus.FAILED);

@@ -1,5 +1,6 @@
 package com.example.plimap.domain.home.service.command.impl;
 
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.entity.MagazinePost;
 import com.example.plimap.domain.home.entity.MagazineSyncState;
 import com.example.plimap.domain.home.enums.MagazineSyncStatus;
@@ -45,17 +46,25 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
 
     // 외부 API 호출은 트랜잭션 밖에서 하고, 반영과 결과 기록만 트랜잭션으로 묶는다.
     @Override
-    public MagazineSyncStatus sync() {
-        Instant fetchStartedAt = Instant.now();
+    public MagazineOverview.Sync sync() {
+        // 순번은 조회 전에 DB에서 받아, 실행이 겹쳐도 어느 쪽 목록이 최신인지 시계와 관계없이 가린다.
+        long generation = syncStates.nextGeneration();
         try {
             List<InstagramMediaResponse.Media> media = instagramMediaClient.fetchAllMedia();
-            transactionTemplate.executeWithoutResult(status -> apply(media, fetchStartedAt));
-            return MagazineSyncStatus.SUCCESS;
+            Instant syncedAt = Instant.now();
+            transactionTemplate.executeWithoutResult(status -> apply(media, generation, syncedAt));
+            return new MagazineOverview.Sync(syncedAt, MagazineSyncStatus.SUCCESS);
         } catch (RuntimeException exception) {
             log.warn("Magazine sync failed: {}", exception.getMessage());
-            transactionTemplate.executeWithoutResult(status -> lockState()
-                    .recordFailure(Instant.now(), exception.getMessage()));
-            return MagazineSyncStatus.FAILED;
+            Instant failedAt = Instant.now();
+            transactionTemplate.executeWithoutResult(status -> {
+                MagazineSyncState state = lockState();
+                // 늦게 시작한 실행이 이미 성공을 기록했으면 먼저 시작한 실행의 실패로 덮어쓰지 않는다.
+                if (!state.isSupersededBy(generation)) {
+                    state.recordFailure(failedAt, exception.getMessage());
+                }
+            });
+            return new MagazineOverview.Sync(failedAt, MagazineSyncStatus.FAILED);
         }
     }
 
@@ -71,12 +80,11 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         return true;
     }
 
-    private void apply(List<InstagramMediaResponse.Media> media, Instant fetchStartedAt) {
+    private void apply(List<InstagramMediaResponse.Media> media, long generation, Instant syncedAt) {
         MagazineSyncState state = lockState();
-        // 조회가 겹쳐 더 늦게 시작한 동기화가 먼저 반영됐다면, 오래된 목록으로 게시물을 지우거나 되살리지 않는다.
-        // ponytail: 인스턴스 간 시계 차이는 무시한다. 문제가 되면 반영 순번 컬럼을 둔다.
-        if (state.getLastSyncedAt() != null && state.getLastSyncedAt().isAfter(fetchStartedAt)) {
-            log.info("Magazine sync skipped stale snapshot: fetchStartedAt={}", fetchStartedAt);
+        // 더 늦게 시작한 실행이 먼저 반영됐다면, 오래된 목록으로 게시물을 지우거나 되살리지 않는다.
+        if (state.isSupersededBy(generation)) {
+            log.info("Magazine sync skipped stale snapshot: generation={}", generation);
             return;
         }
         if (media.stream().anyMatch(item -> item.id() == null)) {
@@ -101,7 +109,7 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         }
         // 인스타에서 지운 게시물은 매거진에서도 지운다(ADM-06 정책 2).
         posts.deleteAll(remaining.values());
-        state.recordSuccess(Instant.now());
+        state.recordSuccess(generation, syncedAt);
     }
 
     private void upsert(MagazinePost existing, InstagramMediaResponse.Media item) {

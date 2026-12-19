@@ -37,7 +37,16 @@ public class MagazineSyncState {
     @Column(name = "last_error", length = MAX_ERROR_LENGTH)
     private String lastError;
 
-    public void recordSuccess(Instant syncedAt) {
+    @Column(name = "applied_generation", nullable = false)
+    private long appliedGeneration;
+
+    // 이 실행보다 늦게 시작한 실행이 이미 게시물에 반영했는지
+    public boolean isSupersededBy(long generation) {
+        return appliedGeneration >= generation;
+    }
+
+    public void recordSuccess(long generation, Instant syncedAt) {
+        this.appliedGeneration = generation;
         this.lastSyncedAt = syncedAt;
         this.lastStatus = MagazineSyncStatus.SUCCESS;
         this.lastError = null;

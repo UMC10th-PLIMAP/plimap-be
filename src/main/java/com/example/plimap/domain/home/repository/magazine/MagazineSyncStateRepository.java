@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface MagazineSyncStateRepository extends JpaRepository<MagazineSyncState, Short> {
 
@@ -14,4 +15,9 @@ public interface MagazineSyncStateRepository extends JpaRepository<MagazineSyncS
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM MagazineSyncState s WHERE s.id = :id")
     Optional<MagazineSyncState> findForUpdate(@Param("id") Short id);
+
+    // nextval은 읽기 전용 트랜잭션에서 쓸 수 없어 쓰기 트랜잭션으로 연다.
+    @Transactional
+    @Query(value = "SELECT nextval('magazine_sync_generation_seq')", nativeQuery = true)
+    long nextGeneration();
 }
