@@ -36,7 +36,7 @@ public class MagazinePost extends BaseEntity {
     @Column(name = "caption")
     private String caption;
 
-    // 캡션 첫 줄이 '- 문구' 형식일 때만 채운다. null이면 관리자 화면에 캡션 형식 경고를 띄운다.
+    // 캡션 첫 줄이 '-'(다음 줄에 문구) 또는 '- 문구' 형식일 때만 채운다. null이면 관리자 화면에 캡션 형식 경고를 띄운다.
     @Column(name = "title", length = 200)
     private String title;
 
