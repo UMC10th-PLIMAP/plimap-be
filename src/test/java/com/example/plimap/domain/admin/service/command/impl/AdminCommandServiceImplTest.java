@@ -12,6 +12,7 @@ import com.example.plimap.domain.admin.exception.AdminException;
 import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.enums.MagazineSyncStatus;
 import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
@@ -38,6 +39,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -618,21 +621,23 @@ class AdminCommandServiceImplTest {
         verifyNoInteractions(adminActionLogRepository);
     }
 
-    @Test
-    void 매거진_동기화_결과를_돌려주고_성공_실패를_활동_로그에_남긴다() {
+    @ParameterizedTest
+    @CsvSource({"SUCCESS, 매거진 동기화 성공", "FAILED, 매거진 동기화 실패"})
+    void 매거진_동기화_결과를_돌려주고_활동_로그에_남긴다(MagazineSyncStatus status, String summary) {
         // given
-        when(magazineCommandService.sync()).thenReturn(MagazineSyncStatus.FAILED);
+        MagazineOverview.Sync result = new MagazineOverview.Sync(Instant.parse("2026-12-19T01:00:00Z"), status);
+        when(magazineCommandService.sync()).thenReturn(result);
 
         // when
-        MagazineSyncStatus status = adminCommandService.syncMagazine(ADMIN_ID);
+        MagazineOverview.Sync returned = adminCommandService.syncMagazine(ADMIN_ID);
 
         // then
-        assertThat(status).isEqualTo(MagazineSyncStatus.FAILED);
+        assertThat(returned).isEqualTo(result);
         AdminActionLog log = savedLog();
         assertThat(log.getAction()).isEqualTo(AdminAction.MAGAZINE_SYNC);
         assertThat(log.getTargetType()).isEqualTo(AdminActionTargetType.MAGAZINE_POST);
         assertThat(log.getTargetId()).isEqualTo("instagram");
-        assertThat(log.getSummary()).isEqualTo("매거진 동기화 실패");
+        assertThat(log.getSummary()).isEqualTo(summary);
     }
 
     private AdminActionLog savedLog() {

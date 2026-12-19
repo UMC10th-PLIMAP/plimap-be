@@ -1,6 +1,6 @@
 package com.example.plimap.domain.admin.service.command;
 
-import com.example.plimap.domain.home.enums.MagazineSyncStatus;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.report.enums.ReportCategory;
@@ -42,7 +42,7 @@ public interface AdminCommandService {
     void updateMagazineVisible(Long adminId, Long postId, boolean visible);
 
     // 매거진 수동 동기화(ADM-06). 성공·실패 모두 활동 로그에 남긴다.
-    MagazineSyncStatus syncMagazine(Long adminId);
+    MagazineOverview.Sync syncMagazine(Long adminId);
 
     // 장르 매핑·곡 장르 지정(ADM-07). genreId null은 각각 '매핑 안 함'·지정 해제다.
     void saveGenreMapping(Long adminId, String itunesGenre, Long genreId);

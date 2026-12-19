@@ -10,7 +10,6 @@ import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.home.dto.MagazineOverview;
-import com.example.plimap.domain.home.enums.MagazineSyncStatus;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.pin.enums.PinReportFilter;
@@ -203,11 +202,10 @@ public class AdminControllerV2 implements AdminControllerDocsV2 {
     @Override
     @PostMapping("/home/magazine/sync")
     public ApiResponse<MagazineOverview> syncMagazine(@AuthenticationPrincipal AuthMember authMember) {
-        MagazineSyncStatus status = adminCommandService.syncMagazine(authMember.getMember().getId());
-        // 다른 동기화가 그사이 끝나도 이번 실행의 결과를 돌려준다.
-        MagazineOverview overview = adminQueryService.getMagazine();
-        return ApiResponse.success(AdminSuccessCode.MAGAZINE_SYNCED, new MagazineOverview(overview.posts(),
-                new MagazineOverview.Sync(overview.sync().lastSyncedAt(), status)));
+        MagazineOverview.Sync result = adminCommandService.syncMagazine(authMember.getMember().getId());
+        // 다른 동기화가 그사이 끝나도 이번 실행의 시각과 결과를 돌려준다.
+        return ApiResponse.success(AdminSuccessCode.MAGAZINE_SYNCED,
+                new MagazineOverview(adminQueryService.getMagazine().posts(), result));
     }
 
     @Override

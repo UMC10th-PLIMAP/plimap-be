@@ -13,6 +13,7 @@ import com.example.plimap.domain.admin.repository.AdminActionLogRepository;
 import com.example.plimap.domain.admin.repository.PenaltyHistoryRepository;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.enums.MagazineSyncStatus;
 import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.domain.home.service.command.WeeklyTrackRankingCommandService;
@@ -263,11 +264,11 @@ public class AdminCommandServiceImpl implements AdminCommandService {
     // 동기화 결과는 MagazineCommandService가 따로 커밋하고, 로그는 save()의 자체 트랜잭션으로 남긴다.
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public MagazineSyncStatus syncMagazine(Long adminId) {
-        MagazineSyncStatus status = magazineCommandService.sync();
+    public MagazineOverview.Sync syncMagazine(Long adminId) {
+        MagazineOverview.Sync result = magazineCommandService.sync();
         recordAction(adminId, AdminAction.MAGAZINE_SYNC, AdminActionTargetType.MAGAZINE_POST, "instagram", null,
-                status == MagazineSyncStatus.SUCCESS ? "매거진 동기화 성공" : "매거진 동기화 실패");
-        return status;
+                result.status() == MagazineSyncStatus.SUCCESS ? "매거진 동기화 성공" : "매거진 동기화 실패");
+        return result;
     }
 
     @Override

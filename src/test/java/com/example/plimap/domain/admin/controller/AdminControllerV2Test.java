@@ -475,7 +475,8 @@ class AdminControllerV2Test {
     void 매거진_수동_동기화는_이번_실행_결과와_현재_목록을_돌려준다() throws Exception {
         // given: 그사이 다른 동기화가 성공을 기록해도 이번 실행이 실패면 FAILED다.
         mockLoginAs(MemberRole.ADMIN);
-        when(adminCommandService.syncMagazine(MEMBER_ID)).thenReturn(MagazineSyncStatus.FAILED);
+        when(adminCommandService.syncMagazine(MEMBER_ID)).thenReturn(
+                new MagazineOverview.Sync(Instant.parse("2026-12-17T01:00:00Z"), MagazineSyncStatus.FAILED));
         when(adminQueryService.getMagazine()).thenReturn(new MagazineOverview(List.of(),
                 new MagazineOverview.Sync(Instant.parse("2026-12-17T02:00:00Z"), MagazineSyncStatus.SUCCESS)));
 
@@ -485,7 +486,7 @@ class AdminControllerV2Test {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_MAGAZINE_SYNCED_SUCCESS"))
                 .andExpect(jsonPath("$.result.sync.status").value("FAILED"))
-                .andExpect(jsonPath("$.result.sync.lastSyncedAt").value("2026-12-17T02:00:00Z"));
+                .andExpect(jsonPath("$.result.sync.lastSyncedAt").value("2026-12-17T01:00:00Z"));
     }
 
     @Test
