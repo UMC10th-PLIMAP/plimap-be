@@ -9,6 +9,7 @@ import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.dto.RepresentativePinInfo;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.track.dto.AlbumImage;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -62,6 +63,7 @@ public class PinQueryServiceImpl implements PinQueryService {
     private final PlaceTrackLikeQueryService placeTrackLikeQueryService;
     private final Clock clock;
     private final ClusterAndPinQueryRepository clusterAndPinRepository;
+    private final PinSkinProvider pinSkinProvider;
     GeometryFactory geometryFactory = new GeometryFactory(new PrecisionModel(), 4326);
 
     @Override
@@ -141,7 +143,7 @@ public class PinQueryServiceImpl implements PinQueryService {
         Pin pin = pinQueryRepository.getPinPreview(pinId, viewerId)
                 .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
 
-        return PinConverter.toPinPreview(pin, profileImageStorage.getPublicUrlOrNull(pin.getMember().getProfileImageObjectKey()), null, null);
+        return PinConverter.toPinPreview(pin, profileImageStorage.getPublicUrlOrNull(pin.getMember().getProfileImageObjectKey()), null, pinSkinProvider.getPinSkin(pin.getId()));
     }
 
     @Override
