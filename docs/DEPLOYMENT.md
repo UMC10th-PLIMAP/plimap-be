@@ -331,10 +331,6 @@ Bucket 생성·정책 변경 명령은 일상 배포 절차에 포함하지 않�
 
 Public Access Prevention 조직 정책이 강제되어 있다면 공개 URL 방식은 사용할 수 없습니다. 이 경우 정책을 임의로 우회하지 말고 signed URL 또는 프록시 제공 방식으로 별도 설계를 변경합니다.
 
-### 운영 알림 설정 확인
-
-승인 전에 [알림 환경변수 8개](../scripts/gcp/SECRETS.md#운영-fcm-및-알림-설정)를 확인합니다. 최초 배포에서는 `PROD_FCM_SESSION_ENABLED=false`로 [호환 리비전을 먼저 확보](FCM_DEVICE_TOKENS.md#redis-호환-배포와-롤백)합니다. 저장 알림은 [최초 PIN과 기존 마일스톤 초기화](policy/NOTIFICATION_LIFECYCLE.md#저장-알림-초기화-및-활성화) 이후에 켭니다. 푸시 발송 전에는 [Worker 운영 조건](policy/FCM_WORKER.md)을 확인합니다.
-
 ### 승인 배포 흐름
 
 1. `main` push에 대한 `PLIMAP CI`가 Gradle build와 test, PowerShell 구문 검증을 수행합니다.
