@@ -4,6 +4,7 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.dto.Pagination;
+import com.example.plimap.domain.pin.dto.PinSkinProperties;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
@@ -19,6 +20,7 @@ import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.entity.PlaceSource;
@@ -35,10 +37,9 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
+
+import java.time.*;
+
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -90,6 +91,8 @@ class PinQueryServiceImplTest {
 
     @Mock
     private ClusterAndPinQueryRepository clusterAndPinRepository;
+
+    private PinSkinProvider pinSkinProvider;
 
     @Spy
     private PinLocationValidator pinLocationValidator = new PinLocationValidator();
@@ -191,6 +194,18 @@ class PinQueryServiceImplTest {
         ReflectionTestUtils.setField(member2, "id", 2L);
         ReflectionTestUtils.setField(place, "id", 1L);
         ReflectionTestUtils.setField(pin, "id", 1L);
+
+        PinSkinProperties properties = new PinSkinProperties();
+        properties.setStartAt(LocalDateTime.of(2026, 12, 15, 0, 0));
+        properties.setEndAt(LocalDateTime.of(2027, 1, 1, 0, 0));
+
+        Clock fixedClock = Clock.fixed(
+                Instant.parse("2026-12-24T03:00:00Z"),
+                ZoneId.of("Asia/Seoul")
+        );
+
+        pinSkinProvider = new PinSkinProvider(properties, fixedClock);
+        ReflectionTestUtils.setField(pinQueryService, "pinSkinProvider", pinSkinProvider);
     }
 
 
@@ -645,5 +660,22 @@ class PinQueryServiceImplTest {
 
         // when & then
         assertThat(pinQueryService.hasRegisteredPinToday(1L)).isTrue();
+    }
+
+    @Test
+    void 핀_상세조회_시_이벤트_기간에_맞는_핀_스킨을_반환한다() {
+        // given
+        when(pinQueryRepository.getPinPreview(pin.getId(), 1L))
+                .thenReturn(Optional.of(pin));
+
+        // when
+        PinResponse.PinPreview result =
+                pinQueryService.getPinPreview(pin.getId(), 1L);
+
+        // then
+        int expectedIndex = Math.floorMod(Long.hashCode(pin.getId()), 10) + 1;
+        String expectedSkin = "XMAS_%02d".formatted(expectedIndex);
+
+        assertThat(result.pinSkin()).isEqualTo(expectedSkin);
     }
 }
