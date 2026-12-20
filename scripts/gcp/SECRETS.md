@@ -134,6 +134,24 @@ Kakao와 Google에는 dev 전용 OAuth client를 사용합니다. 각 Provider C
 
 `https://admin.plimap.kr`은 Prod 데이터를 관리하는 전용 프론트 Origin이므로 두 allowlist에서 제거할 수 없습니다. 배포 스크립트는 GitHub Environment Variable에 저장된 추가 Origin을 보존하면서 Prod 공개 Origin과 Admin Origin을 병합하고 중복을 제거합니다.
 
+### 운영 FCM 및 알림 설정
+
+GitHub `production` Environment의 각 변수는 `true` 또는 `false`로 설정합니다. 워크플로와 수동 배포 모두 생략한 항목은 `false`로 전달합니다.
+
+| Environment Variable | 스크립트 인자 | Cloud Run 환경변수 |
+| --- | --- | --- |
+| `PROD_FCM_ENABLED` | `FcmEnabled` | `FCM_ENABLED` |
+| `PROD_FCM_SESSION_ENABLED` | `FcmSessionEnabled` | `FCM_SESSION_ENABLED` |
+| `PROD_FCM_OUTBOX_ENABLED` | `FcmOutboxEnabled` | `FCM_OUTBOX_ENABLED` |
+| `PROD_FCM_WORKER_ENABLED` | `FcmWorkerEnabled` | `FCM_WORKER_ENABLED` |
+| `PROD_PIN_SAVE_NOTIFICATIONS_ENABLED` | `PinSaveNotificationsEnabled` | `PIN_SAVE_NOTIFICATIONS_ENABLED` |
+| `PROD_SERVICE_NOTIFICATIONS_ENABLED` | `ServiceNotificationsEnabled` | `SERVICE_NOTIFICATIONS_ENABLED` |
+| `PROD_SUSPENSION_PUSH_ENABLED` | `SuspensionPushEnabled` | `SUSPENSION_PUSH_ENABLED` |
+| `PROD_SUSPENSION_LIFT_NOTIFICATION_ENABLED` | `SuspensionLiftNotificationEnabled` | `SUSPENSION_LIFT_NOTIFICATION_ENABLED` |
+
+`FCM_PROJECT_ID`는 배포 대상 GCP 프로젝트 ID를 사용합니다. `PROD_FCM_ENABLED=true`일 때는 Spring AOT를 끕니다.
+`PROD_FCM_OUTBOX_ENABLED=false`는 새 발송 후보 생성을 중지합니다. 기존 후보의 발송도 중지하려면 `PROD_FCM_WORKER_ENABLED=false`로 배포하고 이전 리비전의 작업 종료를 확인합니다.
+
 ## Prod Secret Manager 매핑
 
 Prod Secret은 Dev와 별도 ID와 값을 사용합니다. `deploy-prod.ps1`은 다음 Secret의 `latest` 버전 metadata를 조회해 상태가 `ENABLED`인지 확인한 뒤, 그 시점의 숫자 버전을 환경변수에 고정합니다. Secret payload는 읽거나 출력하지 않습니다.
