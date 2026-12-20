@@ -29,5 +29,7 @@ public interface PinCommandService {
 
     void hardDeleteLikesByMember(Long memberId);
 
+    void deleteMutualLikes(Long memberId, Long otherMemberId);
+
     PinResponse.PlaceAccessToken createPlaceAccessToken(Long memberId, Long pinId);
 }

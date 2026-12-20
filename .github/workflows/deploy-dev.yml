@@ -68,6 +68,8 @@ jobs:
           DEV_FRONTEND_REDIRECT_URI: ${{ vars.DEV_FRONTEND_REDIRECT_URI }}
           DEV_CORS_ALLOWED_ORIGINS: ${{ vars.DEV_CORS_ALLOWED_ORIGINS }}
           DEV_OAUTH_ALLOWED_FRONTEND_ORIGINS: ${{ vars.DEV_OAUTH_ALLOWED_FRONTEND_ORIGINS }}
+          DEV_FCM_ENABLED: ${{ vars.DEV_FCM_ENABLED || 'false' }}
+          DEV_FCM_SESSION_ENABLED: ${{ vars.DEV_FCM_SESSION_ENABLED || 'false' }}
         run: |
           $publicBaseUrl = if ($env:DEV_PUBLIC_BASE_URL) {
             $env:DEV_PUBLIC_BASE_URL
@@ -75,6 +77,8 @@ jobs:
             "https://dev.plimap.kr"
           }
           ./scripts/gcp/deploy-dev.ps1 `
+            -FcmSessionEnabled $env:DEV_FCM_SESSION_ENABLED `
+            -FcmEnabled $env:DEV_FCM_ENABLED `
             -Image $env:IMAGE `
             -PublicBaseUrl $publicBaseUrl `
             -FrontendRedirectUri $env:DEV_FRONTEND_REDIRECT_URI `

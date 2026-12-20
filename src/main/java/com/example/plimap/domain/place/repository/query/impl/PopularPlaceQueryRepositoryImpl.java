@@ -2,6 +2,7 @@ package com.example.plimap.domain.place.repository.query.impl;
 
 import com.example.plimap.domain.place.dto.PopularPlaceCandidate;
 import com.example.plimap.domain.place.repository.query.PopularPlaceQueryRepository;
+import com.example.plimap.global.visibility.Visibility;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
@@ -13,20 +14,8 @@ import org.springframework.stereotype.Repository;
 public class PopularPlaceQueryRepositoryImpl implements PopularPlaceQueryRepository {
 
     private static final int RESULT_LIMIT = 6;
-    private static final int REPORT_HIDE_THRESHOLD = 10;
-    private static final String VISIBLE_PIN_CONDITION = """
-                  AND p.report_count < %d
-                  AND NOT EXISTS (
-                      SELECT 1 FROM report r
-                      WHERE r.reporter_member_id = :memberId
-                        AND r.reported_pin_id = p.id
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM report r
-                      WHERE r.reporter_member_id = :memberId
-                        AND r.reported_member_id = p.member_id
-                  )
-            """.formatted(REPORT_HIDE_THRESHOLD);
+    // 인기 장소 집계도 뷰어에게 보이는 핀만 센다(정책 1-4).
+    private static final String VISIBLE_PIN_CONDITION = Visibility.pinVisibleSql("p", "memberId");
     private static final String ACTIVE_PIN_COUNTS = """
             WITH active_pin_counts AS MATERIALIZED (
                 SELECT p.place_id, COUNT(*) AS pin_count

@@ -8,7 +8,9 @@ param(
     [string]$FrontendRedirectUri = "",
     [string]$CorsAllowedOrigins = "",
     [string]$OAuthAllowedFrontendOrigins = "",
-    [string]$ProfileImageBucket = "profile-images"
+    [string]$ProfileImageBucket = "profile-images",
+    [ValidateSet("true", "false")][string]$FcmEnabled = "false",
+    [ValidateSet("true", "false")][string]$FcmSessionEnabled = "false"
 )
 
 Set-StrictMode -Version Latest
@@ -32,6 +34,8 @@ $secretMap = [ordered]@{
     KAKAO_ADMIN_KEY            = "plimap-dev-kakao-admin-key"
     APPLE_PRIVATE_KEY          = "plimap-dev-apple-private-key"
     SOCIAL_TOKEN_ENCRYPTION_KEY = "plimap-dev-social-token-encryption-key"
+    INSTAGRAM_ACCOUNT_ID       = "plimap-dev-instagram-account-id"
+    INSTAGRAM_ACCESS_TOKEN     = "plimap-dev-instagram-access-token"
 }
 
 $privateNetworkOriginPatterns = @(
@@ -239,6 +243,9 @@ function Write-EnvironmentFile {
 
     $lines = @(
         "SPRING_PROFILES_ACTIVE: 'dev'",
+        "FCM_ENABLED: '$FcmEnabled'",
+        "FCM_SESSION_ENABLED: '$FcmSessionEnabled'",
+        "FCM_PROJECT_ID: '$ProjectId'",
         "PUBLIC_BASE_URL: $(ConvertTo-YamlSingleQuoted $PublicOrigin)",
         "CORS_ALLOWED_ORIGINS: $(ConvertTo-YamlSingleQuoted $CorsAllowedOrigins)",
         "OAUTH_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted $FrontendRedirectUri)",
@@ -246,7 +253,8 @@ function Write-EnvironmentFile {
         "KAKAO_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted "$PublicOrigin/oauth/callback/kakao")",
         "GOOGLE_REDIRECT_URI: $(ConvertTo-YamlSingleQuoted "$PublicOrigin/oauth/callback/google")",
         "PROFILE_IMAGE_STORAGE_PROVIDER: 'supabase'",
-        "PROFILE_IMAGE_BUCKET: $(ConvertTo-YamlSingleQuoted $ProfileImageBucket)"
+        "PROFILE_IMAGE_BUCKET: $(ConvertTo-YamlSingleQuoted $ProfileImageBucket)",
+        "INSTAGRAM_SYNC_ENABLED: 'true'"
     )
 
     $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)

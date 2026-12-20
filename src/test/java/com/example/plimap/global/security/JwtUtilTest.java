@@ -3,6 +3,7 @@ package com.example.plimap.global.security;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.member.entity.Member;
 import java.time.Duration;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,6 +15,22 @@ class JwtUtilTest {
     private static final String SECRET = "test-only-jwt-secret-key-do-not-use-in-production-0123456789";
 
     private final JwtUtil jwtUtil = new JwtUtil(SECRET);
+
+    @Test
+    void 앱_토큰_쌍에는_동일한_FCM_세션이_들어가고_웹_토큰에는_없다() {
+        AuthMember member = authMember(1L);
+        UUID sessionId = UUID.randomUUID();
+
+        String access = jwtUtil.createAccessToken(member, sessionId);
+        String refresh = jwtUtil.createRefreshToken(member, sessionId);
+
+        assertThat(jwtUtil.isAccessToken(access)).isTrue();
+        assertThat(jwtUtil.isRefreshToken(refresh)).isTrue();
+        assertThat(jwtUtil.getFcmSessionId(access)).isEqualTo(sessionId);
+        assertThat(jwtUtil.getFcmSessionId(refresh)).isEqualTo(sessionId);
+        assertThat(jwtUtil.getFcmSessionId(jwtUtil.createAccessToken(member))).isNull();
+        assertThat(jwtUtil.getFcmSessionId(jwtUtil.createRefreshToken(member))).isNull();
+    }
 
     @Test
     void 발급한_토큰마다_서로_다른_JTI를_가진다() {

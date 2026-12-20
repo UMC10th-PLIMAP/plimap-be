@@ -1,8 +1,10 @@
 package com.example.plimap.domain.pin.service.query.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.dto.Pagination;
+import com.example.plimap.domain.pin.dto.PinSkinProperties;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
@@ -18,6 +20,7 @@ import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.entity.PlaceSource;
@@ -34,6 +37,9 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
+
+import java.time.*;
+
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -54,6 +60,10 @@ class PinQueryServiceImplTest {
 
     @InjectMocks
     private PinQueryServiceImpl pinQueryService;
+
+    // 2026-12-01 15:30 UTC = 2026-12-02 00:30 KST
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-01T15:30:00Z"), ZoneOffset.UTC);
 
     @Mock
     private PinQueryRepository pinQueryRepository;
@@ -81,6 +91,8 @@ class PinQueryServiceImplTest {
 
     @Mock
     private ClusterAndPinQueryRepository clusterAndPinRepository;
+
+    private PinSkinProvider pinSkinProvider;
 
     @Spy
     private PinLocationValidator pinLocationValidator = new PinLocationValidator();
@@ -182,6 +194,18 @@ class PinQueryServiceImplTest {
         ReflectionTestUtils.setField(member2, "id", 2L);
         ReflectionTestUtils.setField(place, "id", 1L);
         ReflectionTestUtils.setField(pin, "id", 1L);
+
+        PinSkinProperties properties = new PinSkinProperties();
+        properties.setStartAt(LocalDateTime.of(2026, 12, 15, 0, 0));
+        properties.setEndAt(LocalDateTime.of(2027, 1, 1, 0, 0));
+
+        Clock fixedClock = Clock.fixed(
+                Instant.parse("2026-12-24T03:00:00Z"),
+                ZoneId.of("Asia/Seoul")
+        );
+
+        pinSkinProvider = new PinSkinProvider(properties, fixedClock);
+        ReflectionTestUtils.setField(pinQueryService, "pinSkinProvider", pinSkinProvider);
     }
 
 
@@ -220,7 +244,7 @@ class PinQueryServiceImplTest {
         when(pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(), request.latitude(), request.longitude()))
                 .thenReturn(328.98070823323764);
 
-        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(member, request);
         assertThat(result.status())
                 .isEqualTo(AvailabilityStatus.CREATABLE_NEW_PLACE);
         assertThat(result.registrable()).isTrue();
@@ -238,7 +262,7 @@ class PinQueryServiceImplTest {
         when(pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(), request.latitude(), request.longitude()))
                 .thenReturn(17838.988483971672);
 
-        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(member, request);
         assertThat(result.status())
                 .isEqualTo(AvailabilityStatus.OUT_OF_RANGE);
         assertThat(result.registrable()).isFalse();
@@ -246,6 +270,27 @@ class PinQueryServiceImplTest {
 
         verify(pinQueryRepository, never())
                 .findNearestActivePinWithin10m(anyDouble(), anyDouble());
+    }
+
+    @Test
+    void 테스터는_500m_밖에서_지도_선택을_할_수_있고_근접_검사를_적용받는다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        PinRequest.PinAvailability request = new PinRequest.PinAvailability(37.5, 127.0, 35.0, 129.0);
+        when(pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(),
+                request.latitude(), request.longitude())).thenReturn(300_000.0);
+        when(pinQueryRepository.findNearestActivePinWithin10m(request.latitude(), request.longitude()))
+                .thenReturn(Optional.empty(), Optional.of(5.0));
+
+        // when
+        PinResponse.PinAvailability available = pinQueryService.validatePinAvailability(tester, request);
+        PinResponse.PinAvailability tooClose = pinQueryService.validatePinAvailability(tester, request);
+
+        // then
+        assertThat(available.registrable()).isTrue();
+        assertThat(available.distanceFromUserMeters()).isEqualTo(300_000.0);
+        assertThat(tooClose.registrable()).isFalse();
+        assertThat(tooClose.status()).isEqualTo(AvailabilityStatus.TOO_CLOSE_TO_PIN);
     }
 
     @Test
@@ -262,7 +307,7 @@ class PinQueryServiceImplTest {
         when(pinQueryRepository.findNearestActivePinWithin10m(request.latitude(), request.longitude()))
                 .thenReturn(Optional.of(11.09875689));
 
-        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability result = pinQueryService.validatePinAvailability(member, request);
         assertThat(result.status())
                 .isEqualTo(AvailabilityStatus.TOO_CLOSE_TO_PIN);
         assertThat(result.registrable()).isFalse();
@@ -271,7 +316,7 @@ class PinQueryServiceImplTest {
 
     @Test
     void 빈_장소_아이디목록_입력시_빈_Map을_반환한다() {
-        Map<Long, PlacePinInfo> result = pinQueryService.findPinInfosByPlaceIds(List.of());
+        Map<Long, PlacePinInfo> result = pinQueryService.findPinInfosByPlaceIds(List.of(), null);
         assertThat(result).isEqualTo(Collections.emptyMap());
     }
 
@@ -478,6 +523,27 @@ class PinQueryServiceImplTest {
     }
 
     @Test
+    void 테스터는_반경_밖에서_볼_수_있는_핀_목록을_조회한다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        given(placeTrackFinder.getActivePlaceTrack(1L)).willReturn(placeTrack);
+        given(pinLocationValidator.calculateDistance(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                .willReturn(700.0);
+        given(pinQueryRepository.findPinListByPlaceTrackIdAndSortType(
+                1L, null, 10, PinSortType.LATEST, 1L
+        )).willReturn(pagination);
+
+        // when
+        Pagination<PinResponse.PinDetail> result = pinQueryService.findPinListByPlaceTrackIdAndSortType(
+                tester, null, 10, PinSortType.LATEST, 1L, request, null);
+
+        // then
+        assertThat(result).isEqualTo(pagination);
+        verifyNoInteractions(placeAccessTokenRepository);
+    }
+
+    @Test
     void 내가_등록한_핀이_있으면_핀_목록_조회에_성공한다() {
         // given
         given(placeTrackFinder.getActivePlaceTrack(1L)).willReturn(placeTrack);
@@ -585,5 +651,31 @@ class PinQueryServiceImplTest {
                         member, null, 10, PinSortType.LATEST, 1L, request, "token"))
                 .isInstanceOf(PinException.class)
                 .hasMessage(PinErrorCode.PIN_ACCESS_DENIED.getMessage());
+    }
+
+    @Test
+    void 오늘_등록_여부는_KST_날짜로_조회한다() {
+        // given: 고정 시각 2026-12-01T15:30Z = KST 12-02 00:30
+        when(pinRepository.existsByMember_IdAndRegisteredOn(1L, LocalDate.of(2026, 12, 2))).thenReturn(true);
+
+        // when & then
+        assertThat(pinQueryService.hasRegisteredPinToday(1L)).isTrue();
+    }
+
+    @Test
+    void 핀_상세조회_시_이벤트_기간에_맞는_핀_스킨을_반환한다() {
+        // given
+        when(pinQueryRepository.getPinPreview(pin.getId(), 1L))
+                .thenReturn(Optional.of(pin));
+
+        // when
+        PinResponse.PinPreview result =
+                pinQueryService.getPinPreview(pin.getId(), 1L);
+
+        // then
+        int expectedIndex = Math.floorMod(Long.hashCode(pin.getId()), 10) + 1;
+        String expectedSkin = "XMAS_%02d".formatted(expectedIndex);
+
+        assertThat(result.pinSkin()).isEqualTo(expectedSkin);
     }
 }

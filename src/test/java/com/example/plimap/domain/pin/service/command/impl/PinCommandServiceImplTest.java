@@ -1,6 +1,8 @@
 package com.example.plimap.domain.pin.service.command.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.service.command.MemberInteractionLock;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -27,6 +29,8 @@ import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.service.command.impl.TrackCommandServiceImpl;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import com.example.plimap.domain.pin.event.PinsDeletedEvent;
+import com.example.plimap.domain.pin.dto.PinLocationRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +38,13 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import org.hibernate.exception.ConstraintViolationException;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -46,6 +56,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatCode;
@@ -56,8 +67,18 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class PinCommandServiceImplTest {
 
+    @Mock
+    private MemberInteractionLock memberInteractionLock;
+
+    @Mock
+    private com.example.plimap.domain.place.service.command.PlaceFirstPinCommandService firstPins;
+
     @InjectMocks
     private PinCommandServiceImpl pinCommandService;
+
+    // 2026-12-01 15:30 UTC = 2026-12-02 00:30 KST. 등록일은 KST 기준이어야 한다.
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-01T15:30:00Z"), ZoneOffset.UTC);
 
     @Mock
     TagQueryService tagQueryService;
@@ -208,12 +229,104 @@ class PinCommandServiceImplTest {
 
         assertThat(result.writerNickname())
                 .isEqualTo(member.getNickname());
-        verify(pinRepository).save(any(Pin.class));
+        ArgumentCaptor<Pin> pinCaptor = ArgumentCaptor.forClass(Pin.class);
+        verify(pinRepository).saveAndFlush(pinCaptor.capture());
+        assertThat(pinCaptor.getValue().getRegisteredOn()).isEqualTo(LocalDate.of(2026, 12, 2));
+        verify(pinRepository).incrementDailyCount(LocalDate.of(2026, 12, 2));
         verify(pinTagRepository).saveAll(anyList());
 
         ArgumentCaptor<PinCreatedEvent> eventCaptor = ArgumentCaptor.forClass(PinCreatedEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
         assertThat(eventCaptor.getValue().authorId()).isEqualTo(1L);
+    }
+
+    @Test
+    void 내부_계정과_관리자의_핀은_대시보드_일별_등록_수에_더하지_않는다() {
+        // given
+        ReflectionTestUtils.setField(member, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(tagQueryService.getTagsByNames(anyList())).thenReturn(new ArrayList<>(List.of(tag1, tag2)));
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+
+        // when: 내부 계정
+        ReflectionTestUtils.setField(member, "internal", true);
+        pinCommandService.createPin(member, createRequest());
+        // when: 관리자
+        ReflectionTestUtils.setField(member, "internal", false);
+        ReflectionTestUtils.setField(member, "role", MemberRole.ADMIN);
+        pinCommandService.createPin(member, createRequest());
+
+        // then
+        verify(pinRepository, never()).incrementDailyCount(any());
+    }
+
+    @Test
+    void 오늘_KST_기준으로_이미_등록한_핀이_있으면_등록할_수_없다() {
+        ReflectionTestUtils.setField(member, "id", 1L);
+        PinRequest.Create request = new PinRequest.Create(
+                37.5267894104045, 127.021265055462, 1L, 1L, 70000, "소개", List.of(), true);
+        // 삭제된 핀도 포함해 조회한다(삭제해도 그날 횟수는 돌아오지 않음).
+        when(pinRepository.existsByMember_IdAndRegisteredOn(1L, LocalDate.of(2026, 12, 2))).thenReturn(true);
+
+        assertThatThrownBy(() -> pinCommandService.createPin(member, request))
+                .isInstanceOf(PinException.class)
+                .hasMessage("핀은 하루에 1번만 등록할 수 있습니다.");
+
+        verify(placeQueryService, never()).getActivePlace(any());
+        verify(pinRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 테스터는_원거리에서_같은_날_핀을_등록하고_KST_등록일을_보존한다() {
+        // given
+        Member tester = Member.create(MemberRole.TESTER);
+        ReflectionTestUtils.setField(tester, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+        PinRequest.Create request = new PinRequest.Create(35.0, 129.0, 1L, 1L, 0, "소개", List.of(), true);
+
+        // when
+        pinCommandService.createPin(tester, request);
+
+        // then
+        ArgumentCaptor<Pin> pinCaptor = ArgumentCaptor.forClass(Pin.class);
+        verify(pinRepository).saveAndFlush(pinCaptor.capture());
+        assertThat(pinCaptor.getValue().getRegisteredOn()).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(pinCaptor.getValue().isDailyLimitApplies()).isFalse();
+        verify(pinRepository, never()).existsByMember_IdAndRegisteredOn(anyLong(), any());
+        verify(pinLocationValidator, never()).validateWithin500m(anyDouble(), anyDouble(), any());
+        verify(pinRepository).existsByMemberAndPlaceAndDeletedAtIsNull(tester, place);
+    }
+
+    @Test
+    void 동시_요청이_하루_제한_유니크에_걸리면_하루_제한_예외로_변환한다() {
+        stubCreatePinUntilSave();
+        when(pinRepository.saveAndFlush(any(Pin.class))).thenThrow(new DataIntegrityViolationException("dup",
+                new ConstraintViolationException("dup", null, "uk_pin_member_registered_on")));
+
+        assertThatThrownBy(() -> pinCommandService.createPin(member, createRequest()))
+                .isInstanceOf(PinException.class)
+                .hasMessage("핀은 하루에 1번만 등록할 수 있습니다.");
+    }
+
+    @Test
+    void 다른_제약_위반은_그대로_던진다() {
+        stubCreatePinUntilSave();
+        DataIntegrityViolationException other = new DataIntegrityViolationException("dup",
+                new ConstraintViolationException("dup", null, "uk_pin_member_place_active"));
+        when(pinRepository.saveAndFlush(any(Pin.class))).thenThrow(other);
+
+        assertThatThrownBy(() -> pinCommandService.createPin(member, createRequest())).isSameAs(other);
+    }
+
+    private void stubCreatePinUntilSave() {
+        ReflectionTestUtils.setField(member, "id", 1L);
+        when(placeQueryService.getActivePlace(1L)).thenReturn(place);
+        when(trackCommandService.getOrCreatePlaceTrack(any(), any())).thenReturn(placeTrack);
+    }
+
+    private PinRequest.Create createRequest() {
+        return new PinRequest.Create(37.5267894104045, 127.021265055462, 1L, 1L, 70000, "소개", List.of(), true);
     }
 
     @Test
@@ -239,6 +352,7 @@ class PinCommandServiceImplTest {
 
     @Test
     void 존재하지_않는_태그면_예외가_발생한다() {
+        ReflectionTestUtils.setField(member, "id", 1L);
         PinRequest.Create request = PinRequest.Create.builder()
                 .userLatitude(37.5267894104045)
                 .userLongitude(127.021265055462)
@@ -264,6 +378,7 @@ class PinCommandServiceImplTest {
 
     @Test
     void 태그가_5개_이상이면_예외가_발생한다() {
+        ReflectionTestUtils.setField(member, "id", 1L);
         PinRequest.Create request = PinRequest.Create.builder()
                 .userLatitude(37.5267894104045)
                 .userLongitude(127.021265055462)
@@ -323,12 +438,18 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(member, "id", 1L);
         ReflectionTestUtils.setField(pin, "id", 1L);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L))
                 .thenReturn(Optional.of(pin));
+
+        ReflectionTestUtils.setField(placeTrack, "id", 10L);
 
         pinCommandService.deletePin(member, 1L);
 
         assertThat(pin.getDeletedAt()).isNotNull();
+        // 신고·알림 정리 이벤트 → 곡 0건 정리. 장소는 남긴다.
+        InOrder order = inOrder(eventPublisher, trackCommandService);
+        order.verify(eventPublisher).publishEvent(new PinsDeletedEvent(List.of(1L)));
+        order.verify(trackCommandService).deletePlaceTracksWithoutPins(Set.of(10L));
     }
 
     @Test
@@ -337,7 +458,7 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(member2, "id", 2L);
         ReflectionTestUtils.setField(pin, "id", 1L);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L))
                 .thenReturn(Optional.of(pin));
 
         assertThatThrownBy(() -> pinCommandService.deletePin(member2, 1L))
@@ -352,13 +473,18 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(pin, "id", 1L);
         ReflectionTestUtils.setField(pin, "reportCount", 5);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L))
                 .thenReturn(Optional.of(pin));
+
+        ReflectionTestUtils.setField(placeTrack, "id", 10L);
 
         pinCommandService.penalizePin(1L);
 
         assertThat(pin.getDeletedAt()).isNotNull();
         assertThat(pin.getReportCount()).isEqualTo(0);
+        // 벌점 삭제도 직접 삭제와 같은 정리 흐름을 탄다.
+        verify(eventPublisher).publishEvent(new PinsDeletedEvent(List.of(1L)));
+        verify(trackCommandService).deletePlaceTracksWithoutPins(Set.of(10L));
     }
 
     @Test
@@ -377,9 +503,17 @@ class PinCommandServiceImplTest {
 
     @Test
     void 회원의_핀을_전부_하드삭제한다() {
+        when(pinRepository.findLocationsByMemberId(1L)).thenReturn(List.of(
+                new PinLocationRow(100L, 10L),
+                new PinLocationRow(101L, 11L)));
+
         pinCommandService.hardDeleteAllByMember(1L);
 
-        verify(pinRepository).deleteByMemberId(1L);
+        // 신고·알림(RESTRICT)을 먼저 정리한 뒤 핀을 하드 삭제하고, 곡 0건 정리를 한다. 장소는 남긴다.
+        InOrder order = inOrder(eventPublisher, pinRepository, trackCommandService);
+        order.verify(eventPublisher).publishEvent(new PinsDeletedEvent(List.of(100L, 101L)));
+        order.verify(pinRepository).deleteByMemberId(1L);
+        order.verify(trackCommandService).deletePlaceTracksWithoutPins(Set.of(10L, 11L));
     }
 
     @Test
@@ -410,16 +544,17 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(member, "id", 1L);
         ReflectionTestUtils.setField(pin, "id", 1L);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinQueryRepository.getPinPreview(1L, 1L))
                 .thenReturn(Optional.of(pin));
-        when(pinLikeRepository.insertIfAbsent(1L, 1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L)).thenReturn(Optional.of(pin));
+        when(pinLikeRepository.insertIfAbsent(eq(1L), eq(1L), any()))
                 .thenReturn(1);
 
         // when
         pinCommandService.createPinLike(member, pin.getId());
 
         // then
-        verify(pinLikeRepository).insertIfAbsent(member.getId(), pin.getId());
+        verify(pinLikeRepository).insertIfAbsent(eq(pin.getId()), eq(member.getId()), any());
         verify(pinRepository).increaseLikeCount(1L);
 
         ArgumentCaptor<PinLikedEvent> eventCaptor = ArgumentCaptor.forClass(PinLikedEvent.class);
@@ -436,10 +571,11 @@ class PinCommandServiceImplTest {
         ReflectionTestUtils.setField(pin, "id", 1L);
         ReflectionTestUtils.setField(pin, "likeCount", 10);
 
-        when(pinRepository.findByIdAndDeletedAtIsNull(1L))
+        when(pinQueryRepository.getPinPreview(1L, 1L))
                 .thenReturn(Optional.of(pin));
 
-        when(pinLikeRepository.insertIfAbsent(1L, 1L))
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L)).thenReturn(Optional.of(pin));
+        when(pinLikeRepository.insertIfAbsent(eq(1L), eq(1L), any()))
                 .thenReturn(0);
 
         when(pinRepository.findLikeCountById(1L))
@@ -453,7 +589,7 @@ class PinCommandServiceImplTest {
         assertThat(response.likedByMe()).isTrue();
         assertThat(response.likeCount()).isEqualTo(10);
 
-        verify(pinLikeRepository).insertIfAbsent(1L, 1L);
+        verify(pinLikeRepository).insertIfAbsent(eq(1L), eq(1L), any());
         verify(pinRepository, never()).increaseLikeCount(1L);
         verify(eventPublisher, never()).publishEvent(any(PinLikedEvent.class));
     }
@@ -468,6 +604,7 @@ class PinCommandServiceImplTest {
         when(pinRepository.findByIdAndDeletedAtIsNull(1L))
                 .thenReturn(Optional.of(pin));
 
+        when(pinRepository.findByIdAndDeletedAtIsNullForUpdate(1L)).thenReturn(Optional.of(pin));
         when(pinLikeRepository.deleteByPinIdAndMemberId(1L, 1L))
                 .thenReturn(1);
 

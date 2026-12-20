@@ -25,8 +25,12 @@ jobs:
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       deploy-sha: ${{ steps.commit.outputs.deploy-sha }}
+      release-tag: ${{ steps.version.outputs.tag }}
 
     steps:
       - name: Resolve tested commit
@@ -39,6 +43,25 @@ jobs:
             exit 1
           fi
           echo "deploy-sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout release script from the workflow revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Check release version before approval
+        id: version
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ steps.commit.outputs.deploy-sha }}
+        with:
+          script: |
+            const { prepareRelease } = require('./scripts/release/github-release.cjs');
+            const tag = await prepareRelease(github, context.repo, process.env.DEPLOY_SHA, core);
+            core.setOutput('tag', tag);
+            if (tag) await core.summary.addHeading(`Release ${tag}`).addCodeBlock(process.env.DEPLOY_SHA).write();
 
   deploy:
     name: Approve and deploy Prod
@@ -114,6 +137,17 @@ jobs:
           }
           "DEPLOY_IMAGE=$runtimeImage" >> $env:GITHUB_ENV
 
+      - name: Recheck release version before Cloud Run deployment
+        if: needs.prepare.outputs.release-tag != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ needs.prepare.outputs.deploy-sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
+        with:
+          script: |
+            const { checkRelease } = require('./scripts/release/github-release.cjs');
+            await checkRelease(github, context.repo, process.env.RELEASE_TAG, process.env.DEPLOY_SHA);
+
       - name: Deploy candidate, verify, and promote
         shell: pwsh
         env:
@@ -123,6 +157,14 @@ jobs:
           PROD_CORS_ALLOWED_ORIGINS: ${{ vars.PROD_CORS_ALLOWED_ORIGINS }}
           PROD_OAUTH_ALLOWED_FRONTEND_ORIGINS: ${{ vars.PROD_OAUTH_ALLOWED_FRONTEND_ORIGINS }}
           PROD_GCS_BUCKET: ${{ vars.PROD_GCS_BUCKET }}
+          PROD_FCM_ENABLED: ${{ vars.PROD_FCM_ENABLED || 'false' }}
+          PROD_FCM_SESSION_ENABLED: ${{ vars.PROD_FCM_SESSION_ENABLED || 'false' }}
+          PROD_FCM_OUTBOX_ENABLED: ${{ vars.PROD_FCM_OUTBOX_ENABLED || 'false' }}
+          PROD_FCM_WORKER_ENABLED: ${{ vars.PROD_FCM_WORKER_ENABLED || 'false' }}
+          PROD_PIN_SAVE_NOTIFICATIONS_ENABLED: ${{ vars.PROD_PIN_SAVE_NOTIFICATIONS_ENABLED || 'false' }}
+          PROD_SERVICE_NOTIFICATIONS_ENABLED: ${{ vars.PROD_SERVICE_NOTIFICATIONS_ENABLED || 'false' }}
+          PROD_SUSPENSION_PUSH_ENABLED: ${{ vars.PROD_SUSPENSION_PUSH_ENABLED || 'false' }}
+          PROD_SUSPENSION_LIFT_NOTIFICATION_ENABLED: ${{ vars.PROD_SUSPENSION_LIFT_NOTIFICATION_ENABLED || 'false' }}
           PROD_VPC_NETWORK: ${{ vars.PROD_VPC_NETWORK }}
           PROD_VPC_SUBNET: ${{ vars.PROD_VPC_SUBNET }}
           PROD_PUBLIC_SMOKE_ENABLED: ${{ vars.PROD_PUBLIC_SMOKE_ENABLED }}
@@ -145,6 +187,14 @@ jobs:
           }
 
           ./scripts/gcp/deploy-prod.ps1 `
+            -FcmSessionEnabled $env:PROD_FCM_SESSION_ENABLED `
+            -FcmEnabled $env:PROD_FCM_ENABLED `
+            -FcmOutboxEnabled $env:PROD_FCM_OUTBOX_ENABLED `
+            -FcmWorkerEnabled $env:PROD_FCM_WORKER_ENABLED `
+            -PinSaveNotificationsEnabled $env:PROD_PIN_SAVE_NOTIFICATIONS_ENABLED `
+            -ServiceNotificationsEnabled $env:PROD_SERVICE_NOTIFICATIONS_ENABLED `
+            -SuspensionPushEnabled $env:PROD_SUSPENSION_PUSH_ENABLED `
+            -SuspensionLiftNotificationEnabled $env:PROD_SUSPENSION_LIFT_NOTIFICATION_ENABLED `
             -Image $env:DEPLOY_IMAGE `
             -DeployCommit $env:DEPLOY_SHA `
             -PublicBaseUrl $publicBaseUrl `
@@ -211,3 +261,30 @@ jobs:
           }
 
           $lines | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, deploy]
+    if: success() && needs.prepare.outputs.release-tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout release script from the workflow revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Publish the deployed commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ needs.prepare.outputs.deploy-sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
+        with:
+          script: |
+            const { publishRelease } = require('./scripts/release/github-release.cjs');
+            await publishRelease(github, context.repo, process.env.RELEASE_TAG, process.env.DEPLOY_SHA, core);

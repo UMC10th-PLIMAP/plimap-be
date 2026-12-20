@@ -30,6 +30,7 @@ public class MemberStatusInterceptor implements HandlerInterceptor {
     private static final Set<AllowedRequest> ALLOWED_DURING_RESTRICTION = Set.of(
             new AllowedRequest(HttpMethod.GET, "/api/v1/auth/csrf"),
             new AllowedRequest(HttpMethod.DELETE, "/api/v1/auth/logout"),
+            new AllowedRequest(HttpMethod.DELETE, "/api/v1/notifications/device-token"),
             new AllowedRequest(HttpMethod.GET, "/api/v1/members/me"),
             new AllowedRequest(HttpMethod.DELETE, "/api/v1/members/me"),
             // 정지/탈퇴 회원도 제재 이의제기 등 문의는 남길 수 있어야 한다.
@@ -53,12 +54,15 @@ public class MemberStatusInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        if (member.getStatus() == MemberStatus.SUSPENDED) {
-            if (member.isSuspensionExpired()) {
-                memberCommandService.liftSuspension(member.getId());
+        if (member.isSuspensionExpired()) {
+            Member current = memberCommandService.liftSuspension(member.getId());
+            if (current.getStatus() == MemberStatus.ACTIVE) {
                 member.liftSuspension();
                 return true;
             }
+            member = current;
+        }
+        if (member.getStatus() == MemberStatus.SUSPENDED) {
             throw new MemberException(
                     MemberErrorCode.SUSPENDED,
                     "관리자에 의해 %s까지 정지된 계정입니다.".formatted(SUSPENDED_UNTIL_FORMAT.format(member.getSuspendedUntil()))

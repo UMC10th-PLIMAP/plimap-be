@@ -1,22 +1,20 @@
 package com.example.plimap.domain.member.service.command.impl;
 
-import com.example.plimap.domain.auth.exception.AuthErrorCode;
-import com.example.plimap.domain.auth.exception.AuthException;
-import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
 import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
-import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
+import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.global.external.storage.ProfileImageObjectKeyGenerator;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
@@ -55,13 +53,13 @@ class MemberCommandServiceImplTest {
 
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final MemberFollowRepository memberFollowRepository = mock(MemberFollowRepository.class);
+    private final MemberBlockRepository memberBlockRepository = mock(MemberBlockRepository.class);
+    private final PinCommandService pinCommandService = mock(PinCommandService.class);
     private final MemberQueryService memberQueryService = mock(MemberQueryService.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
     private final ProfileImageObjectKeyGenerator profileImageObjectKeyGenerator =
             mock(ProfileImageObjectKeyGenerator.class);
-    private final SocialAccountCommandService socialAccountCommandService =
-            mock(SocialAccountCommandService.class);
 
     private MemberCommandServiceImpl memberCommandService;
 
@@ -70,17 +68,18 @@ class MemberCommandServiceImplTest {
         memberCommandService = new MemberCommandServiceImpl(
                 memberRepository,
                 memberFollowRepository,
+                memberBlockRepository,
+                pinCommandService,
                 memberQueryService,
                 eventPublisher,
                 profileImageStorage,
-                profileImageObjectKeyGenerator,
-                socialAccountCommandService
+                profileImageObjectKeyGenerator
         );
     }
 
     @Test
     void 존재하지_않는_회원이면_예외가_발생한다() {
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.empty());
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("닉네임")))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
@@ -91,7 +90,7 @@ class MemberCommandServiceImplTest {
     void 이미_온보딩을_완료한_회원이면_예외가_발생한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(true);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("닉네임")))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
@@ -104,7 +103,7 @@ class MemberCommandServiceImplTest {
     void 닉네임이_이미_사용중이면_예외가_발생한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameAvailable("닉네임")).thenReturn(false);
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("닉네임")))
@@ -118,7 +117,7 @@ class MemberCommandServiceImplTest {
     void 닉네임이_금칙어이면_예외가_발생한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameForbidden("플리맵사용자1")).thenReturn(true);
 
         assertThatThrownBy(() -> memberCommandService.completeOnboarding(MEMBER_ID, onboarding("플리맵사용자1")))
@@ -133,7 +132,7 @@ class MemberCommandServiceImplTest {
     void 정상_요청이면_온보딩을_완료하고_회원을_반환한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameAvailable("닉네임")).thenReturn(true);
 
         MemberReqDTO.Onboarding request = onboarding("닉네임");
@@ -148,7 +147,7 @@ class MemberCommandServiceImplTest {
     void 동시_요청으로_유니크_제약이_깨지면_닉네임_중복_예외로_변환한다() {
         Member member = mock(Member.class);
         when(member.isOnboarded()).thenReturn(false);
-        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
         when(memberQueryService.isNicknameAvailable("닉네임")).thenReturn(true);
         doThrow(new DataIntegrityViolationException("duplicate")).when(memberRepository).flush();
 
@@ -297,26 +296,45 @@ class MemberCommandServiceImplTest {
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.CANNOT_FOLLOW_SELF));
 
-        verify(memberRepository, never()).findByIdAndDeletedAtIsNull(any());
+        verify(memberRepository, never()).findByIdAndDeletedAtIsNullForUpdate(any());
+    }
+
+    @Test
+    void 팔로우와_차단은_두_회원을_ID_오름차순으로_잠근다() {
+        // 요청 순서와 무관하게 낮은 ID부터 잠가야 동시에 실행되는 팔로우·차단끼리 교착되지 않는다.
+        Member lower = mock(Member.class);
+        Member higher = mock(Member.class);
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(lower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(higher));
+        when(memberBlockRepository.insertIfAbsent(OTHER_MEMBER_ID, MEMBER_ID, "MANUAL")).thenReturn(1);
+
+        memberCommandService.follow(OTHER_MEMBER_ID, MEMBER_ID);
+        memberCommandService.block(OTHER_MEMBER_ID, MEMBER_ID);
+
+        InOrder order = inOrder(memberRepository);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID);
+        order.verify(memberRepository).findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID);
     }
 
     @Test
     void 팔로우를_요청한_회원이_탈퇴한_회원이면_예외가_발생한다() {
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.empty());
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
 
-        verify(memberRepository, never()).findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID);
+        verify(memberRepository, never()).findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID);
         verify(memberFollowRepository, never()).existsById(any());
     }
 
     @Test
     void 팔로우_대상_회원이_존재하지_않으면_예외가_발생한다() {
         Member follower = mock(Member.class);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.empty());
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID))
                 .isInstanceOfSatisfying(MemberException.class, exception ->
@@ -329,8 +347,8 @@ class MemberCommandServiceImplTest {
     void 이미_팔로우_중이면_예외가_발생한다() {
         Member follower = mock(Member.class);
         Member following = mock(Member.class);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
         when(memberFollowRepository.existsById(new MemberFollowId(MEMBER_ID, OTHER_MEMBER_ID))).thenReturn(true);
 
         assertThatThrownBy(() -> memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID))
@@ -346,8 +364,8 @@ class MemberCommandServiceImplTest {
         when(follower.getId()).thenReturn(MEMBER_ID);
         Member following = mock(Member.class);
         when(following.getId()).thenReturn(OTHER_MEMBER_ID);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
         when(memberFollowRepository.existsById(new MemberFollowId(MEMBER_ID, OTHER_MEMBER_ID))).thenReturn(false);
 
         memberCommandService.follow(MEMBER_ID, OTHER_MEMBER_ID);
@@ -361,8 +379,8 @@ class MemberCommandServiceImplTest {
         when(follower.getId()).thenReturn(MEMBER_ID);
         Member following = mock(Member.class);
         when(following.getId()).thenReturn(OTHER_MEMBER_ID);
-        when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(follower));
-        when(memberRepository.findByIdAndDeletedAtIsNull(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(follower));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(following));
         when(memberFollowRepository.existsById(new MemberFollowId(MEMBER_ID, OTHER_MEMBER_ID))).thenReturn(false);
         doThrow(new DataIntegrityViolationException("duplicate")).when(memberFollowRepository).saveAndFlush(any(MemberFollow.class));
 
@@ -382,6 +400,8 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 팔로우_중이_아니면_언팔로우_시_예외가_발생한다() {
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
         when(memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(MEMBER_ID, OTHER_MEMBER_ID)).thenReturn(0L);
 
         assertThatThrownBy(() -> memberCommandService.unfollow(MEMBER_ID, OTHER_MEMBER_ID))
@@ -391,6 +411,8 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 정상_요청이면_언팔로우한다() {
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(OTHER_MEMBER_ID)).thenReturn(Optional.of(mock(Member.class)));
         when(memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(MEMBER_ID, OTHER_MEMBER_ID)).thenReturn(1L);
 
         memberCommandService.unfollow(MEMBER_ID, OTHER_MEMBER_ID);
@@ -409,73 +431,90 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 기존_이미지가_없던_회원이_최초로_업로드하면_삭제를_호출하지_않는다() {
-        Member member = mock(Member.class);
-        when(member.getProfileImageObjectKey()).thenReturn(null);
+        Member member = Member.builder().nickname("회원").status(MemberStatus.ACTIVE).build();
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                eq(MEMBER_ID), eq(MemberStatus.ACTIVE), eq(""), eq("members/1/new.webp"), any())).thenReturn(1);
         when(profileImageStorage.getPublicUrl("members/1/new.webp"))
                 .thenReturn(URI.create("https://project.supabase.co/storage/v1/object/public/profile-images/members/1/new.webp"));
 
         MemberResponse.ProfileImage result = memberCommandService.uploadProfileImage(MEMBER_ID, webpFile());
 
         assertThat(result.objectKey()).isEqualTo("members/1/new.webp");
-        verify(member).updateProfileImage("members/1/new.webp");
-        verify(memberRepository).saveAndFlush(member);
+        verify(memberRepository, never()).saveAndFlush(any());
         verify(profileImageStorage, never()).delete(any());
     }
 
     @Test
     void 기존_이미지가_있던_회원이_교체_업로드하면_이전_이미지를_삭제한다() {
-        Member member = mock(Member.class);
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
+        Member member = memberWithImage("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                eq(MEMBER_ID), eq(MemberStatus.ACTIVE), eq("members/1/old.webp"), eq("members/1/new.webp"), any()))
+                .thenReturn(1);
         when(profileImageStorage.getPublicUrl("members/1/new.webp"))
                 .thenReturn(URI.create("https://project.supabase.co/storage/v1/object/public/profile-images/members/1/new.webp"));
 
         memberCommandService.uploadProfileImage(MEMBER_ID, webpFile());
 
-        InOrder replacementOrder = inOrder(profileImageStorage, member, memberRepository);
+        InOrder replacementOrder = inOrder(profileImageStorage, memberRepository);
         replacementOrder.verify(profileImageStorage)
                 .upload(eq("members/1/new.webp"), any(), any());
-        replacementOrder.verify(member).updateProfileImage("members/1/new.webp");
-        replacementOrder.verify(memberRepository).saveAndFlush(member);
+        replacementOrder.verify(memberRepository).replaceProfileImageObjectKeyIfUnchanged(
+                eq(MEMBER_ID), eq(MemberStatus.ACTIVE), eq("members/1/old.webp"), eq("members/1/new.webp"), any());
         replacementOrder.verify(profileImageStorage).delete("members/1/old.webp");
     }
 
     @Test
-    void 프로필_이미지_DB_저장에_실패하면_업로드한_신규_이미지를_삭제한다() {
-        Member member = mock(Member.class);
-        RuntimeException persistenceFailure = new RuntimeException("DB 저장 실패");
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
+    void 업로드_중_관리자_벌점으로_회원이_바뀌면_저장하지_않고_신규_이미지를_삭제한다() {
+        Member member = memberWithImage("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
-        when(memberRepository.saveAndFlush(member)).thenThrow(persistenceFailure);
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> memberCommandService.uploadProfileImage(MEMBER_ID, webpFile()))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_IMAGE_CONFLICT));
+
+        verify(memberRepository, never()).saveAndFlush(any());
+        verify(profileImageStorage).delete("members/1/new.webp");
+        verify(profileImageStorage, never()).delete("members/1/old.webp");
+    }
+
+    @Test
+    void 프로필_이미지_DB_저장에_실패하면_업로드한_신규_이미지를_삭제한다() {
+        Member member = memberWithImage("members/1/old.webp");
+        RuntimeException persistenceFailure = new RuntimeException("DB 저장 실패");
+        when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any()))
+                .thenThrow(persistenceFailure);
 
         assertThatThrownBy(() -> memberCommandService.uploadProfileImage(MEMBER_ID, webpFile()))
                 .isSameAs(persistenceFailure);
 
-        InOrder replacementOrder = inOrder(profileImageStorage, member, memberRepository);
+        InOrder replacementOrder = inOrder(profileImageStorage, memberRepository);
         replacementOrder.verify(profileImageStorage)
                 .upload(eq("members/1/new.webp"), any(), any());
-        replacementOrder.verify(member).updateProfileImage("members/1/new.webp");
-        replacementOrder.verify(memberRepository).saveAndFlush(member);
+        replacementOrder.verify(memberRepository).replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any());
         replacementOrder.verify(profileImageStorage).delete("members/1/new.webp");
         verify(profileImageStorage, never()).delete("members/1/old.webp");
     }
 
     @Test
     void DB_저장과_신규_이미지_삭제가_모두_실패하면_원래_DB_예외를_유지한다() {
-        Member member = mock(Member.class);
+        Member member = memberWithImage("members/1/old.webp");
         RuntimeException persistenceFailure = new RuntimeException("DB 저장 실패");
         ProfileImageStorageException cleanupFailure = new ProfileImageStorageException(
                 "신규 이미지 삭제 실패",
                 new RuntimeException()
         );
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
-        when(memberRepository.saveAndFlush(member)).thenThrow(persistenceFailure);
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any()))
+                .thenThrow(persistenceFailure);
         doThrow(cleanupFailure).when(profileImageStorage).delete("members/1/new.webp");
 
         assertThatThrownBy(() -> memberCommandService.uploadProfileImage(MEMBER_ID, webpFile()))
@@ -489,10 +528,10 @@ class MemberCommandServiceImplTest {
 
     @Test
     void 이전_이미지_삭제가_실패해도_업로드_자체는_성공한다() {
-        Member member = mock(Member.class);
-        when(member.getProfileImageObjectKey()).thenReturn("members/1/old.webp");
+        Member member = memberWithImage("members/1/old.webp");
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
         when(profileImageObjectKeyGenerator.generate(MEMBER_ID)).thenReturn("members/1/new.webp");
+        when(memberRepository.replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any())).thenReturn(1);
         when(profileImageStorage.getPublicUrl("members/1/new.webp"))
                 .thenReturn(URI.create("https://project.supabase.co/storage/v1/object/public/profile-images/members/1/new.webp"));
         doThrow(new ProfileImageStorageException("실패", new RuntimeException()))
@@ -515,7 +554,7 @@ class MemberCommandServiceImplTest {
                 .isInstanceOfSatisfying(MemberException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.PROFILE_IMAGE_UPLOAD_FAILED));
 
-        verify(member, never()).updateProfileImage(any());
+        verify(memberRepository, never()).replaceProfileImageObjectKeyIfUnchanged(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -631,88 +670,6 @@ class MemberCommandServiceImplTest {
     }
 
     @Test
-    void 회원_탈퇴에_성공하면_닉네임을_마스킹하고_연관_데이터를_정리한다() {
-        Member member = Member.builder()
-                .nickname("예림")
-                .introduction("소개")
-                .profileImageObjectKey("old-key")
-                .build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-
-        memberCommandService.withdraw(MEMBER_ID, null);
-
-        assertThat(member.getNickname()).isEqualTo("플리맵사용자" + MEMBER_ID);
-        assertThat(member.getWithdrawnNickname()).isEqualTo("예림");
-        assertThat(member.getIntroduction()).isNull();
-        assertThat(member.getProfileImageObjectKey()).isNull();
-        assertThat(member.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(member.getWithdrawalReason()).isEqualTo(WithdrawalReason.VOLUNTARY);
-        assertThat(member.isDeleted()).isTrue();
-
-        verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
-        verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
-        verify(socialAccountCommandService).unlink(MEMBER_ID, null);
-        verify(socialAccountCommandService).deleteByMemberId(MEMBER_ID);
-        verify(profileImageStorage, never()).delete(any());
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
-    }
-
-    @Test
-    void 소셜_연결을_끊지_못하면_탈퇴하지_않고_재로그인_예외를_던진다() {
-        Member member = Member.builder().nickname("예림").build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-        doThrow(new AuthException(AuthErrorCode.APPLE_REAUTH_REQUIRED))
-                .when(socialAccountCommandService).unlink(MEMBER_ID, null);
-
-        assertThatThrownBy(() -> memberCommandService.withdraw(MEMBER_ID, null))
-                .isInstanceOfSatisfying(AuthException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.APPLE_REAUTH_REQUIRED));
-
-        verify(socialAccountCommandService, never()).deleteByMemberId(any());
-        verify(eventPublisher, never()).publishEvent(any());
-    }
-
-    @Test
-    void 탈퇴_시_프로필_이미지가_없으면_objectKey가_null인_이벤트를_발행한다() {
-        Member member = Member.builder().nickname("예림").build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-
-        memberCommandService.withdraw(MEMBER_ID, null);
-
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, null));
-    }
-
-    @Test
-    void 존재하지_않는_회원을_탈퇴시키면_예외가_발생한다() {
-        when(memberQueryService.getActiveMember(MEMBER_ID))
-                .thenThrow(new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-
-        assertThatThrownBy(() -> memberCommandService.withdraw(MEMBER_ID, null))
-                .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
-    }
-
-    @Test
-    void 마스킹_닉네임이_다른_활성_회원의_닉네임과_겹치면_닉네임_중복_예외로_변환한다() {
-        Member member = Member.builder().nickname("예림").build();
-        ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
-        doThrow(new DataIntegrityViolationException("duplicate"))
-                .when(memberRepository).saveAndFlush(any(Member.class));
-
-        assertThatThrownBy(() -> memberCommandService.withdraw(MEMBER_ID, null))
-                .isInstanceOfSatisfying(MemberException.class, exception ->
-                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.NICKNAME_DUPLICATE));
-
-        // 닉네임 충돌은 소셜 연결을 끊기 전에 걸러져, provider 쪽 연결만 끊긴 채 남지 않는다.
-        verify(socialAccountCommandService, never()).unlink(any(), any());
-        verify(eventPublisher, never()).publishEvent(any());
-    }
-
-    @Test
     void 관리자가_1일_제재를_선택하면_1일_정지되고_사유가_스냅샷된다() {
         Member member = Member.builder().nickname("예림").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
@@ -732,7 +689,7 @@ class MemberCommandServiceImplTest {
         assertThat(member.getLastPenaltyPeriod()).isEqualTo(SuspensionPeriod.ONE_DAY);
         verify(memberRepository).save(member);
         verify(memberFollowRepository, never()).deleteByIdFollowerId(any());
-        verify(eventPublisher, never()).publishEvent(any());
+        verify(eventPublisher).publishEvent(new com.example.plimap.domain.member.event.MemberSuspendedEvent(MEMBER_ID));
     }
 
     @Test
@@ -772,52 +729,40 @@ class MemberCommandServiceImplTest {
     }
 
     @Test
-    void 누적_4점째_제재를_받으면_기간을_불문하고_자동_탈퇴로_전환되고_캐스케이드가_실행된다() {
+    void 누적_4점째_제재를_받으면_기간을_불문하고_자동_탈퇴_대상이_된다() {
         Member member = Member.builder().nickname("예림").profileImageObjectKey("old-key").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         ReflectionTestUtils.setField(member, "penaltyPoint", 3);
         ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
         when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        boolean withdrawn = memberCommandService.applySanction(
+        boolean withdrawalRequired = memberCommandService.applySanction(
                 MEMBER_ID, SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "반복 위반");
 
-        assertThat(withdrawn).isTrue();
+        // 탈퇴(하드 삭제)는 MemberWithdrawalCommandService가 하므로 여기서는 벌점만 기록한다.
+        assertThat(withdrawalRequired).isTrue();
         assertThat(member.getPenaltyPoint()).isEqualTo(4);
-        assertThat(member.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(member.getWithdrawalReason()).isEqualTo(WithdrawalReason.PENALTY);
-        assertThat(member.getSuspendedUntil()).isNull();
-        assertThat(member.getNickname()).isEqualTo("플리맵사용자" + MEMBER_ID);
-        assertThat(member.getWithdrawnNickname()).isEqualTo("예림");
-        assertThat(member.isDeleted()).isTrue();
         assertThat(member.getLastPenaltyCategory()).isEqualTo(ReportCategory.OTHER);
         assertThat(member.getLastPenaltyDetail()).isEqualTo("반복 위반");
         assertThat(member.getLastPenaltyPeriod()).isEqualTo(SuspensionPeriod.ONE_DAY);
-
-        verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
-        verify(memberFollowRepository).deleteByIdFollowingId(MEMBER_ID);
-        verify(memberRepository).saveAndFlush(member);
-        verify(socialAccountCommandService).unlinkQuietly(MEMBER_ID);
-        verify(socialAccountCommandService, never()).deleteByMemberId(any());
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
+        verify(memberRepository).save(member);
+        verify(memberFollowRepository, never()).deleteByIdFollowerId(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
-    void 관리자가_영구_제재를_선택하면_누적_점수가_4점_미만이어도_즉시_자동_탈퇴로_전환된다() {
+    void 관리자가_영구_제재를_선택하면_누적_점수가_4점_미만이어도_자동_탈퇴_대상이_된다() {
         Member member = Member.builder().nickname("예림").profileImageObjectKey("old-key").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
         when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        boolean withdrawn = memberCommandService.applySanction(
+        boolean withdrawalRequired = memberCommandService.applySanction(
                 MEMBER_ID, SuspensionPeriod.PERMANENT, ReportCategory.PERSONAL_INFORMATION_EXPOSURE, null);
 
-        assertThat(withdrawn).isTrue();
+        assertThat(withdrawalRequired).isTrue();
         assertThat(member.getPenaltyPoint()).isEqualTo(1);
-        assertThat(member.getStatus()).isEqualTo(MemberStatus.WITHDRAWN);
-        assertThat(member.getWithdrawalReason()).isEqualTo(WithdrawalReason.PENALTY);
         assertThat(member.getLastPenaltyPeriod()).isEqualTo(SuspensionPeriod.PERMANENT);
-        verify(memberFollowRepository).deleteByIdFollowerId(MEMBER_ID);
-        verify(eventPublisher).publishEvent(new MemberWithdrawnEvent(MEMBER_ID, "old-key"));
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -834,15 +779,15 @@ class MemberCommandServiceImplTest {
     void 정지_해제시_ACTIVE로_복귀하고_정지일이_초기화된다() {
         Member member = Member.builder().nickname("예림").build();
         ReflectionTestUtils.setField(member, "id", MEMBER_ID);
-        ReflectionTestUtils.setField(member, "status", MemberStatus.SUSPENDED);
-        ReflectionTestUtils.setField(member, "suspendedUntil", Instant.now().minusSeconds(60));
+        when(memberRepository.liftExpiredSuspension(org.mockito.ArgumentMatchers.eq(MEMBER_ID),
+                org.mockito.ArgumentMatchers.any(Instant.class))).thenReturn(1);
         when(memberRepository.findByIdAndDeletedAtIsNull(MEMBER_ID)).thenReturn(Optional.of(member));
 
-        memberCommandService.liftSuspension(MEMBER_ID);
+        assertThat(memberCommandService.liftSuspension(MEMBER_ID)).isSameAs(member);
 
         assertThat(member.getStatus()).isEqualTo(MemberStatus.ACTIVE);
         assertThat(member.getSuspendedUntil()).isNull();
-        verify(memberRepository).save(member);
+        verify(eventPublisher).publishEvent(new com.example.plimap.domain.member.event.MemberSuspensionLiftedEvent(member));
     }
 
     @Test
@@ -919,6 +864,65 @@ class MemberCommandServiceImplTest {
 
     private MockMultipartFile webpFile() {
         return new MockMultipartFile("image", "profile.webp", "image/webp", WEBP_CONTENT);
+    }
+
+    @Test
+    void 프로필_벌점은_잠금_조회하고_기존_사진이_있으면_flush_후_삭제_이벤트를_발행한다() {
+        Member member = Member.builder().nickname("원래닉네임").profileImageObjectKey("profile/old.webp").build();
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+
+        memberCommandService.penalizeProfile(MEMBER_ID, "착한뱁새");
+
+        InOrder order = inOrder(memberRepository, eventPublisher);
+        order.verify(memberRepository).saveAndFlush(member);
+        order.verify(eventPublisher).publishEvent(new ProfileImageDiscardedEvent("profile/old.webp"));
+        verify(memberRepository, never()).findByIdAndDeletedAtIsNull(any());
+        assertThat(member.getNickname()).isEqualTo("착한뱁새");
+        assertThat(member.getProfileImageObjectKey()).isNull();
+    }
+
+    @Test
+    void 프로필_벌점에서_기존_사진이_없으면_삭제_이벤트를_발행하지_않는다() {
+        Member member = Member.builder().nickname("원래닉네임").build();
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+
+        memberCommandService.penalizeProfile(MEMBER_ID, "착한뱁새");
+
+        verify(memberRepository).saveAndFlush(member);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void 프로필_벌점_닉네임이_중복되어_flush가_실패하면_삭제_이벤트를_발행하지_않는다() {
+        Member member = Member.builder().nickname("원래닉네임").profileImageObjectKey("profile/old.webp").build();
+        when(memberRepository.findByIdAndDeletedAtIsNullForUpdate(MEMBER_ID)).thenReturn(Optional.of(member));
+        doThrow(new DataIntegrityViolationException("duplicate")).when(memberRepository).saveAndFlush(member);
+
+        assertThatThrownBy(() -> memberCommandService.penalizeProfile(MEMBER_ID, "착한뱁새"))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.NICKNAME_DUPLICATE));
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void 내부_계정_변경_대상이_없거나_탈퇴했으면_예외가_발생한다() {
+        when(memberRepository.updateInternal(MEMBER_ID, true)).thenReturn(0);
+
+        assertThatThrownBy(() -> memberCommandService.changeInternal(MEMBER_ID, true))
+                .isInstanceOfSatisfying(MemberException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @Test
+    void 최근_접속_기록은_회원_엔티티를_읽지_않고_해당_컬럼만_갱신한다() {
+        memberCommandService.recordActivity(MEMBER_ID);
+
+        verify(memberRepository).updateLastActiveAt(eq(MEMBER_ID), any(Instant.class));
+        verify(memberRepository, never()).findById(any());
+    }
+
+    private Member memberWithImage(String objectKey) {
+        return Member.builder().nickname("회원").status(MemberStatus.ACTIVE).profileImageObjectKey(objectKey).build();
     }
 
     private MemberReqDTO.Onboarding onboarding(String nickname) {

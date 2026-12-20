@@ -7,16 +7,18 @@ import com.example.plimap.domain.auth.entity.OAuthMember;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
+import com.example.plimap.domain.auth.service.query.AuthQueryService;
 import com.example.plimap.domain.member.AdminEmailPolicy;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -39,6 +41,8 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     private final MemberRepository memberRepository;
     private final SocialAccountRepository socialAccountRepository;
     private final PlatformTransactionManager transactionManager;
+    private final AuthQueryService authQueryService;
+    private final MemberCommandService memberCommandService;
 
     @Override
     @Transactional
@@ -94,23 +98,29 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
     // 토큰 검증 없이 호출 가능한 이 메서드를 다른 패키지에서도 호출 가능하게 넓힐 이유가 없다.
     @Transactional
     Member resolveMember(AuthProvider provider, OAuthDTO dto) {
+        // 탈퇴 후 14일이 지나지 않은 소셜 계정은 가입(재가입)을 거부한다. 기존 회원 조회·신규 가입보다 먼저 확인한다(정책 2-4).
+        rejectIfRejoinBanned(provider, dto);
         Member member = socialAccountRepository
                 .findByProviderAndProviderSubject(provider, dto.getProviderSubject())
                 .map(SocialAccount::getMember)
-                .orElseGet(() -> createMemberWithSocialAccount(provider, dto));
-        // 벌점 4점 누적으로 자동 탈퇴된 회원은 SocialAccount가 유지되어 여기서 발견되므로 재가입을 차단한다.
-        // 자발적 탈퇴는 SocialAccount를 하드 삭제하므로 이 분기에 도달하지 않고 새 회원으로 처리된다.
-        if (member.getWithdrawalReason() == WithdrawalReason.PENALTY) {
+                .orElseGet(() -> {
+                    // 첫 확인과 계정 조회 사이에 탈퇴가 커밋되면(기록 저장 + 소셜 계정 삭제가 한 트랜잭션) 계정이 없어 보인다.
+                    // 신규 가입 직전에 한 번 더 확인하면 그 커밋의 기록을 본다.
+                    rejectIfRejoinBanned(provider, dto);
+                    return createMemberWithSocialAccount(provider, dto);
+                });
+        // 이전 정책으로 자동 탈퇴된 회원은 SocialAccount가 남아 여기서 발견된다. 기동 시 정리(LegacyWithdrawnMemberCleanup)
+        // 전이거나 정리에 실패한 경우에도 로그인되지 않게 막는다. 현재 탈퇴는 회원을 하드 삭제해 이 분기에 오지 않는다.
+        if (member.getStatus() == MemberStatus.WITHDRAWN) {
             throw new SanctionedMemberAuthenticationException(member);
         }
         // 정지 중인 회원은 로그인 자체를 차단해 리다이렉트로 제재 정보를 바로 전달한다.
         // 정지가 이미 만료된 경우엔 lazy로 해제하고 로그인을 계속 진행한다(MemberStatusInterceptor와 동일한 패턴).
-        if (member.getStatus() == MemberStatus.SUSPENDED) {
-            if (member.isSuspensionExpired()) {
-                member.liftSuspension();
-            } else {
-                throw new SanctionedMemberAuthenticationException(member);
-            }
+        if (member.isSuspensionExpired()) {
+            member = memberCommandService.liftSuspension(member.getId());
+        }
+        if (member.getStatus() == MemberStatus.SUSPENDED || member.getStatus() == MemberStatus.WITHDRAWN) {
+            throw new SanctionedMemberAuthenticationException(member);
         }
         // 관리자 이메일 정책이 나중에 추가되거나 가입 이후 반영된 경우를 대비해,
         // 신규 가입 시점뿐 아니라 기존 회원 로그인 시에도 매번 승격 여부를 확인한다.
@@ -121,7 +131,15 @@ public class CustomOAuthService extends DefaultOAuth2UserService {
         // OAuthSuccessHandler는 세션이 닫힌 뒤(트랜잭션 밖)에 member.isOnboarded()를 읽으므로
         // 세션이 살아있는 지금 초기화해둔다.
         Hibernate.initialize(member);
+        memberCommandService.recordActivity(member.getId());
         return member;
+    }
+
+    private void rejectIfRejoinBanned(AuthProvider provider, OAuthDTO dto) {
+        authQueryService.findRejoinAvailableAt(provider, dto.getProviderSubject())
+                .ifPresent(rejoinAvailableAt -> {
+                    throw new WithdrawnMemberAuthenticationException(rejoinAvailableAt);
+                });
     }
 
     private Member createMemberWithSocialAccount(AuthProvider provider, OAuthDTO dto) {

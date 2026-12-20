@@ -60,6 +60,20 @@ class RedisSelectedTrackCacheRepositoryTest {
     }
 
     @Test
+    void 장르_필드가_없는_이전_selection도_장르_null로_읽는다() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(KEY)).thenReturn("""
+                {"itunesTrackId":123,"youtubeVideoId":"abcdefghijk","title":"t","artistName":"a",
+                 "albumTitle":null,"albumImageUrl":null,"previewUrl":null,"durationMs":1000}
+                """);
+
+        SelectedTrackCache result = repository.findByItunesTrackId(123L).orElseThrow();
+
+        assertThat(result.youtubeVideoId()).isEqualTo("abcdefghijk");
+        assertThat(result.primaryGenreName()).isNull();
+    }
+
+    @Test
     void selection이_없으면_empty를_반환한다() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(KEY)).thenReturn(null);

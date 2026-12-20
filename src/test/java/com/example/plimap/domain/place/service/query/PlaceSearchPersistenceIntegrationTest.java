@@ -62,7 +62,7 @@ class PlaceSearchPersistenceIntegrationTest {
                         )
                 )));
 
-        placeQueryService.searchPlaces(new PlaceRequest.Search(
+        placeQueryService.searchPlaces(1L, new PlaceRequest.Search(
                 "한강",
                 37.5283,
                 126.9326
@@ -91,7 +91,7 @@ class PlaceSearchPersistenceIntegrationTest {
                         )
                 )));
 
-        placeQueryService.searchPlaces(new PlaceRequest.Search(
+        placeQueryService.searchPlaces(1L, new PlaceRequest.Search(
                 "여의도동 84",
                 37.5283,
                 126.9326

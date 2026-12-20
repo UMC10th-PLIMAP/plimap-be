@@ -6,8 +6,10 @@ import com.example.plimap.domain.pin.dto.Pagination;
 import com.example.plimap.domain.pin.dto.PlaceAccessToken;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
+import com.example.plimap.domain.pin.dto.RepresentativePinInfo;
 import com.example.plimap.domain.pin.repository.PlaceAccessTokenRepository;
 import com.example.plimap.domain.pin.repository.query.ClusterAndPinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.track.dto.AlbumImage;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -20,6 +22,7 @@ import com.example.plimap.domain.pin.exception.PinException;
 import com.example.plimap.domain.pin.repository.PinLikeRepository;
 import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinRegistrationDay;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
 import com.example.plimap.domain.place.entity.Place;
@@ -37,10 +40,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -55,8 +61,16 @@ public class PinQueryServiceImpl implements PinQueryService {
     private final PlaceTrackFinder placeTrackFinder;
     private final PlaceAccessTokenRepository placeAccessTokenRepository;
     private final PlaceTrackLikeQueryService placeTrackLikeQueryService;
+    private final Clock clock;
     private final ClusterAndPinQueryRepository clusterAndPinRepository;
+    private final PinSkinProvider pinSkinProvider;
     GeometryFactory geometryFactory = new GeometryFactory(new PrecisionModel(), 4326);
+
+    @Override
+    public Pin getVisiblePin(Long pinId, Long viewerId) {
+        return pinQueryRepository.getPinPreview(pinId, viewerId)
+                .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
+    }
 
     @Override
     public Pin getActivePin(Long pinId) {
@@ -65,10 +79,10 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
-    public PinResponse.PinAvailability validatePinAvailability(PinRequest.PinAvailability request) {
+    public PinResponse.PinAvailability validatePinAvailability(Member member, PinRequest.PinAvailability request) {
         // 현위치와 장소 사이 거리가 500m 이하인지 검증
         double distanceFromUserMeters = pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(), request.latitude(), request.longitude());
-        if (distanceFromUserMeters > 500) {
+        if (!member.isTester() && distanceFromUserMeters > 500) {
             return PinConverter.toPinAvailability(AvailabilityStatus.OUT_OF_RANGE, false, distanceFromUserMeters, null);
         }
 
@@ -82,11 +96,11 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
-    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds) {
+    public Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId) {
         if (placeIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        return pinQueryRepository.findPinInfosByPlaceIds(placeIds);
+        return pinQueryRepository.findPinInfosByPlaceIds(placeIds, viewerId);
     }
 
     @Override
@@ -111,7 +125,7 @@ public class PinQueryServiceImpl implements PinQueryService {
         double distance = pinLocationValidator.calculateDistance(request.userLatitude(), request.userLongitude(),
                 place.getLocation().getY(), place.getLocation().getX());
 
-        boolean hasDistanceAccess = distance <= 500;
+        boolean hasDistanceAccess = member.isTester() || distance <= 500;
         boolean hasMyPinAccess = validatePlacePinAccessByMember(member, place);
         boolean hasLikeAccess = placeTrackLikeQueryService.existsActivePlaceTrackLikedByMemberAtPlace(member.getId(), place.getId());
 
@@ -129,7 +143,7 @@ public class PinQueryServiceImpl implements PinQueryService {
         Pin pin = pinQueryRepository.getPinPreview(pinId, viewerId)
                 .orElseThrow(() -> new PinException(PinErrorCode.PIN_NOT_FOUND));
 
-        return PinConverter.toPinPreview(pin, profileImageStorage.getPublicUrlOrNull(pin.getMember().getProfileImageObjectKey()), null);
+        return PinConverter.toPinPreview(pin, profileImageStorage.getPublicUrlOrNull(pin.getMember().getProfileImageObjectKey()), null, pinSkinProvider.getPinSkin(pin.getId()));
     }
 
     @Override
@@ -178,6 +192,16 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
+    public Map<Long, RepresentativePinInfo> findRepresentativePinsByPlaceIds(
+            List<Long> placeIds, Long viewerId
+    ) {
+        if (placeIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return pinQueryRepository.findRepresentativePinsByPlaceIds(placeIds, viewerId);
+    }
+
+    @Override
     public List<Long> findAllPinIdsByMemberId(Long memberId) {
         return pinRepository.findIdsByMemberId(memberId);
     }
@@ -188,8 +212,18 @@ public class PinQueryServiceImpl implements PinQueryService {
     }
 
     @Override
+    public long countActivePinsByTrackId(Long trackId) {
+        return pinRepository.countActiveByTrackId(trackId);
+    }
+
+    @Override
     public long countPinsByMemberId(Long memberId) {
         return pinQueryRepository.countPinsByMemberId(memberId);
+    }
+
+    @Override
+    public boolean hasRegisteredPinToday(Long memberId) {
+        return pinRepository.existsByMember_IdAndRegisteredOn(memberId, PinRegistrationDay.today(clock));
     }
 
     @Override
@@ -221,5 +255,16 @@ public class PinQueryServiceImpl implements PinQueryService {
     @Override
     public Pagination<PinResponse.Feed> getHomeRecentPinList(Long memberId, String cursor, Integer pageSize, PinRequest.UserLocation request, Boolean within500m) {
         return pinQueryRepository.getHomeRecentPinList(memberId, cursor, pageSize, request, within500m);
+    }
+
+    @Override
+    public Map<LocalDate, Long> countRegisteredPinsByDay(LocalDate from, LocalDate to) {
+        return pinRepository.countRegisteredByDay(from, to).stream()
+                .collect(Collectors.toMap(row -> toLocalDate(row[0]), row -> ((Number) row[1]).longValue()));
+    }
+
+    // 네이티브 조회의 DATE는 드라이버 설정에 따라 java.sql.Date로 올 수 있다.
+    private static LocalDate toLocalDate(Object value) {
+        return value instanceof java.sql.Date date ? date.toLocalDate() : (LocalDate) value;
     }
 }

@@ -1,6 +1,8 @@
 package com.example.plimap.domain.place.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -119,7 +121,7 @@ class PlaceSearchHistoryIntegrationTest {
                 .extracting(PlaceResponse.SearchHistoryItem::historyId)
                 .containsExactly(active.historyId())
                 .doesNotContain(providerOnlyHistoryId);
-        verify(pinQueryService).findPinInfosByPlaceIds(List.of(active.placeId()));
+        verify(pinQueryService).findPinInfosByPlaceIds(eq(List.of(active.placeId())), any());
         verifyNoMoreInteractions(pinQueryService);
         assertThat(placeCountByProviderPlaceId(providerPlaceId)).isZero();
         assertThat(historyExists(providerOnlyHistoryId)).isTrue();

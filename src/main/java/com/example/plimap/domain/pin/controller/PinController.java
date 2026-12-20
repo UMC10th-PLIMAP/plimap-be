@@ -42,9 +42,10 @@ public class PinController implements PinControllerDocs {
 
     @GetMapping("/pins/availability")
     public ResponseEntity<ApiResponse<PinResponse.PinAvailability>> validatePinAvailability(
+            @AuthenticationPrincipal AuthMember currentMember,
             @ModelAttribute @Valid PinRequest.PinAvailability request
     ) {
-        PinResponse.PinAvailability response = pinQueryService.validatePinAvailability(request);
+        PinResponse.PinAvailability response = pinQueryService.validatePinAvailability(currentMember.getMember(), request);
         return ResponseEntity
                 .status(HttpStatus.OK)
                 .body(ApiResponse.success(PinSuccessCode.PIN_AVAILABILITY_CHECK_SUCCESS, response));

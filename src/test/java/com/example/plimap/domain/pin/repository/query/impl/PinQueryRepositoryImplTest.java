@@ -1,10 +1,14 @@
 package com.example.plimap.domain.pin.repository.query.impl;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.entity.MemberBlock;
+import com.example.plimap.domain.member.enums.BlockSource;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.pin.dto.Pagination;
+import com.example.plimap.domain.pin.dto.PinSkinProperties;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
@@ -14,6 +18,7 @@ import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.pin.enums.PinSortType;
 import com.example.plimap.domain.pin.repository.PinRepository;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
+import com.example.plimap.domain.pin.util.PinSkinProvider;
 import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.entity.PlaceSource;
 import com.example.plimap.domain.place.repository.PlaceRepository;
@@ -43,7 +48,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +64,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(PostgisContainerConfiguration.class)
 @Transactional
 class PinQueryRepositoryImplTest {
+
+    @Autowired
+    private MemberBlockRepository memberBlockRepository;
 
     @Autowired
     private PinQueryRepository pinQueryRepository;
@@ -226,7 +237,7 @@ class PinQueryRepositoryImplTest {
                 place2.getId(),
                 place3.getId()
         );
-        Map<Long, PlacePinInfo> result = pinQueryRepository.findPinInfosByPlaceIds(placeIdList);
+        Map<Long, PlacePinInfo> result = pinQueryRepository.findPinInfosByPlaceIds(placeIdList, null);
 
         assertThat(result.get(place1.getId()).hasPin()).isTrue();
         assertThat(result.get(place1.getId()).firstPinCreatorNickname()).isEqualTo("이서");
@@ -251,7 +262,7 @@ class PinQueryRepositoryImplTest {
         entityManager.flush();
         entityManager.clear();
 
-        Map<Long, PlacePinInfo> result = pinQueryRepository.findPinInfosByPlaceIds(placeIdList);
+        Map<Long, PlacePinInfo> result = pinQueryRepository.findPinInfosByPlaceIds(placeIdList, null);
 
         assertThat(result.get(place1.getId()).hasPin()).isTrue();
         assertThat(result.get(place1.getId()).firstPinCreatorNickname()).isEqualTo("동길");
@@ -431,8 +442,9 @@ class PinQueryRepositoryImplTest {
     }
 
     @Test
-    void 내가_신고한_핀은_제외하고_조회한다() {
+    void 차단한_작성자의_핀은_제외하고_조회한다() {
         // given
+        memberBlockRepository.save(MemberBlock.create(member2, member1, BlockSource.REPORT));
         Long reportedId = member2.getId();
 
         // when
@@ -466,14 +478,27 @@ class PinQueryRepositoryImplTest {
     }
 
     @Test
-    void 피드_조회시_내가_신고한_핀은_제외된다() {
+    void 피드_조회시_차단한_작성자의_핀은_모두_제외된다() {
+        memberBlockRepository.save(MemberBlock.create(member2, member1, BlockSource.REPORT));
+
         Pagination<PinResponse.Feed> response =
                 pinQueryRepository.findFeedListByMemberId(member1.getId(), member2.getId(), null, 10, request);
 
+        // 핀 하나(pin5)만 신고했어도 작성자 전체가 차단되므로 member1의 핀이 하나도 보이지 않는다.
+        assertThat(response.data()).isEmpty();
+    }
+
+    @Test
+    void 신고만_있고_차단이_없으면_핀이_보이고_신고한_핀은_reportedByMe가_true다() {
+        // 차단 해제 후 상태: 신고 기록(member2 → pin5)은 남아 있지만 차단 기록은 없다.
+        Pagination<PinResponse.PinDetail> response = pinQueryRepository.findPinListByPlaceTrackIdAndSortType(
+                member2.getId(), null, 5, null, placeTrack3.getId());
+
         assertThat(response.data())
-                .extracting(PinResponse.Feed::pinId)
-                .doesNotContain(pin5.getId())
-                .contains(pin1.getId());
+                .extracting(PinResponse.PinDetail::pinId, PinResponse.PinDetail::reportedByMe)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(pin4.getId(), false),
+                        org.assertj.core.groups.Tuple.tuple(pin5.getId(), true));
     }
 
     @Test
@@ -515,7 +540,8 @@ class PinQueryRepositoryImplTest {
     }
 
     @Test
-    void 미리보기_조회시_내가_신고한_핀은_숨겨진다() {
+    void 미리보기_조회시_차단한_작성자의_핀은_숨겨진다() {
+        memberBlockRepository.save(MemberBlock.create(member2, member1, BlockSource.REPORT));
         Optional<Pin> result = pinQueryRepository.getPinPreview(pin5.getId(), member2.getId());
 
         assertThat(result).isEmpty();
@@ -881,7 +907,11 @@ class PinQueryRepositoryImplTest {
         assertThat(topInfo.reportCount()).isEqualTo(12);
         assertThat(topInfo.authorMemberId()).isEqualTo(member2.getId());
         assertThat(topInfo.authorNickname()).isEqualTo(member2.getNickname());
-        assertThat(topInfo.pinTitle()).isEqualTo(placeTrack5.getTrack().getTitle());
+        assertThat(topInfo.trackTitle()).isEqualTo(placeTrack5.getTrack().getTitle());
+        assertThat(topInfo.artist()).isEqualTo(placeTrack5.getTrack().getArtistName());
+        assertThat(topInfo.comment()).isEqualTo(highReportPin.getIntroduction());
+        assertThat(topInfo.clipStartMs()).isEqualTo(highReportPin.getClipStartMs());
+        assertThat(topInfo.authorPenaltyPoint()).isEqualTo(member2.getPenaltyPoint());
         assertThat(topInfo.pinLocation()).isEqualTo(place3.getName());
 
         assertThat(autoHiddenPage.getContent()).extracting(ReportedPinInfo::pinId)

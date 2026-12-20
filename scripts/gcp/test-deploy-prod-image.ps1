@@ -124,10 +124,21 @@ function Start-Sleep { param($Seconds) }
 function Invoke-WebRequest { throw "HTTP must not be called by this offline deployment test." }
 
 $deployPath = Join-Path $PSScriptRoot "deploy-prod.ps1"
+$notificationFlags = [ordered]@{
+    FcmEnabled = "FCM_ENABLED"
+    FcmSessionEnabled = "FCM_SESSION_ENABLED"
+    FcmOutboxEnabled = "FCM_OUTBOX_ENABLED"
+    FcmWorkerEnabled = "FCM_WORKER_ENABLED"
+    PinSaveNotificationsEnabled = "PIN_SAVE_NOTIFICATIONS_ENABLED"
+    ServiceNotificationsEnabled = "SERVICE_NOTIFICATIONS_ENABLED"
+    SuspensionPushEnabled = "SUSPENSION_PUSH_ENABLED"
+    SuspensionLiftNotificationEnabled = "SUSPENSION_LIFT_NOTIFICATION_ENABLED"
+}
 $testDirectory = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 [IO.Directory]::CreateDirectory($testDirectory) | Out-Null
 try {
-    foreach ($scenario in @("success-index", "success-runtime", "success-single", "success-appcds-off", "success-instrumented", "success-uppercase", "success-aot", "success-startup", "success-aot-quick", "success-combined", "wrong-input", "wrong-repository", "registry-failure", "image-mismatch", "not-ready", "traffic-not-converged", "promotion-command-failure", "post-promotion-failure")) {
+    $flagScenarios = foreach ($name in $notificationFlags.Keys) { "success-flag-$name" }
+    foreach ($scenario in $flagScenarios + @("success-notifications", "success-index", "success-runtime", "success-single", "success-appcds-off", "success-instrumented", "success-uppercase", "success-aot", "success-startup", "success-aot-quick", "success-combined", "wrong-input", "wrong-repository", "registry-failure", "image-mismatch", "not-ready", "traffic-not-converged", "promotion-command-failure", "post-promotion-failure")) {
         $global:PlimapDeploymentFixture = @{
             scenario = $scenario
             indexDigest = $indexDigest
@@ -160,18 +171,33 @@ try {
         $startupMonitoringEnabled = if ($scenario -in @("success-instrumented", "success-uppercase")) { "true" } else { "false" }
         $appCdsInput = if ($scenario -eq "success-uppercase") { "TRUE" } else { $appCdsEnabled }
         $startupMonitoringInput = if ($scenario -eq "success-uppercase") { "TRUE" } else { $startupMonitoringEnabled }
+        $flagInputs = @{}
+        if ($scenario -like 'success-flag-*') {
+            $flagInputs[$scenario.Substring('success-flag-'.Length)] = 'true'
+        } elseif ($scenario -eq 'success-notifications') {
+            foreach ($name in $notificationFlags.Keys) {
+                $flagInputs[$name] = if ($name -in 'FcmOutboxEnabled', 'FcmWorkerEnabled') { 'false' } else { 'true' }
+            }
+        }
         $failure = $null
         try {
             & $deployPath -Image $inputImage -DeployCommit ("e" * 40) `
                 -ProfileImageBucket "test-profile-images" -VpcNetwork "test-vpc" -VpcSubnet "test-subnet" `
                 -AppCdsEnabled $appCdsInput -StartupMonitoringEnabled $startupMonitoringInput `
                 -SpringAotEnabled $springAotEnabled.ToUpperInvariant() -StartupProbePolicy $probePolicy.ToUpperInvariant() `
-                -ResultPath $resultPath
+                -ResultPath $resultPath @flagInputs
         } catch { $failure = $_.Exception.Message }
+        if ($failure -and $scenario -like 'success-*') { throw $failure }
         $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
         if ($scenario -like 'success-*') {
-            if ($failure) { throw $failure }
             Assert-Equal $result.status "succeeded" "Successful deployment"
+            foreach ($name in $notificationFlags.Keys) {
+                $key = $notificationFlags[$name]
+                $expected = if ($flagInputs.ContainsKey($name)) { $flagInputs[$name] } else { 'false' }
+                if (-not $fixture.environmentText.Contains("${key}: '$expected'")) {
+                    throw "$scenario expected $key=$expected in the Cloud Run environment."
+                }
+            }
             Assert-Equal $fixture.deployedImage $runtimeImage "Deploy must use the child digest"
             Assert-Equal $result.approvedSourceImage $fixture.indexImage "Source manifest audit record"
             Assert-Equal $fixture.active $fixture.candidate "Traffic promotion"

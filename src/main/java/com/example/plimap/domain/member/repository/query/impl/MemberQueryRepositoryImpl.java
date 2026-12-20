@@ -1,29 +1,28 @@
 package com.example.plimap.domain.member.repository.query.impl;
 
+import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.CursorInfo;
 import com.example.plimap.domain.member.dto.MemberSearchCursorInfo;
 import com.example.plimap.domain.member.dto.Pagination;
+import com.example.plimap.domain.member.dto.RecommendCursorInfo;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.QMember;
 import com.example.plimap.domain.member.entity.QMemberFollow;
+import com.example.plimap.domain.member.entity.QMemberGenre;
 import com.example.plimap.domain.member.enums.MemberStatus;
-import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
 import com.example.plimap.domain.member.repository.query.MemberQueryRepository;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
+import com.example.plimap.domain.pin.enums.PinReportFilter;
 import com.example.plimap.domain.auth.entity.QSocialAccount;
-import com.example.plimap.domain.report.entity.QReport;
+import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
+import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.core.types.Projections;
-import com.querydsl.core.types.dsl.BooleanExpression;
-import com.querydsl.core.types.dsl.CaseBuilder;
-import com.querydsl.core.types.dsl.DateTimePath;
-import com.querydsl.core.types.dsl.Expressions;
-import com.querydsl.core.types.dsl.NumberExpression;
-import com.querydsl.core.types.dsl.NumberPath;
-import com.querydsl.core.types.dsl.StringPath;
+import com.querydsl.core.types.dsl.*;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
@@ -34,14 +33,11 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 @Repository
 @RequiredArgsConstructor
 public class MemberQueryRepositoryImpl implements MemberQueryRepository {
-
-    private static final int REPORT_HIDE_THRESHOLD = 10;
 
     private final JPAQueryFactory queryFactory;
 
@@ -70,8 +66,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.following.id.eq(memberId),
                         follower.status.eq(MemberStatus.ACTIVE),
                         follower.deletedAt.isNull(),
-                        follower.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, follower.id),
+                        Visibility.memberVisibleTo(follower, viewerId),
                         cursorCondition(memberFollow, follower.id, cursorInfo.createdAt(), cursorInfo.memberId())
                 )
                 .orderBy(memberFollow.createdAt.desc(), follower.id.desc())
@@ -120,8 +115,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.follower.id.eq(memberId),
                         following.status.eq(MemberStatus.ACTIVE),
                         following.deletedAt.isNull(),
-                        following.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, following.id),
+                        Visibility.memberVisibleTo(following, viewerId),
                         cursorCondition(memberFollow, following.id, cursorInfo.createdAt(), cursorInfo.memberId())
                 )
                 .orderBy(memberFollow.createdAt.desc(), following.id.desc())
@@ -155,8 +149,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         target.id.eq(targetMemberId),
                         target.status.eq(MemberStatus.ACTIVE),
                         target.deletedAt.isNull(),
-                        target.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, target.id)
+                        Visibility.memberVisibleTo(target, viewerId)
                 )
                 .fetchOne()
         );
@@ -181,6 +174,66 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         .select(target.count())
                         .from(target)
                         .where(statusCondition, queryCondition)
+                        .fetchOne()
+        ).orElse(0L);
+
+        return new PageImpl<>(content, pageable, total);
+    }
+
+    @Override
+    public Page<Member> searchMembersForAdmin(String query, MemberStatus status, AuthProvider provider,
+                                              boolean includeInternal, Pageable pageable) {
+        QMember target = QMember.member;
+        // 탈퇴는 하드 삭제라 조회 대상이 아니다. 이전 정책으로 남은 WITHDRAWN·소프트 삭제 회원도 뺀다(ADM-05 정책 1).
+        BooleanExpression condition = target.deletedAt.isNull()
+                .and(target.status.ne(MemberStatus.WITHDRAWN))
+                .and(status != null ? target.status.eq(status) : null)
+                .and(includeInternal ? null : target.internal.isFalse())
+                .and(providerCondition(target, provider))
+                .and(searchQueryCondition(target, query));
+
+        List<Member> content = queryFactory
+                .selectFrom(target)
+                .where(condition)
+                .orderBy(target.createdAt.desc(), target.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        long total = Optional.ofNullable(
+                queryFactory
+                        .select(target.count())
+                        .from(target)
+                        .where(condition)
+                        .fetchOne()
+        ).orElse(0L);
+
+        return new PageImpl<>(content, pageable, total);
+    }
+
+    @Override
+    public Page<Member> findReportedMembers(PinReportFilter filter, Pageable pageable) {
+        QMember target = QMember.member;
+        // 관리자가 검토해야 하므로 신고 누적으로 숨겨진 프로필도 그대로 보여 준다(노출 규칙 미적용).
+        BooleanExpression condition = target.deletedAt.isNull().and(switch (filter) {
+            case ALL -> target.reportCount.gt(0);
+            case AUTO_HIDDEN -> target.reportCount.goe(Visibility.REPORT_HIDE_THRESHOLD);
+            case BELOW_THRESHOLD -> target.reportCount.gt(0).and(target.reportCount.lt(Visibility.REPORT_HIDE_THRESHOLD));
+        });
+
+        List<Member> content = queryFactory
+                .selectFrom(target)
+                .where(condition)
+                .orderBy(target.reportCount.desc(), target.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        long total = Optional.ofNullable(
+                queryFactory
+                        .select(target.count())
+                        .from(target)
+                        .where(condition)
                         .fetchOne()
         ).orElse(0L);
 
@@ -216,8 +269,7 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                 .where(
                         target.status.eq(MemberStatus.ACTIVE),
                         target.deletedAt.isNull(),
-                        target.reportCount.lt(REPORT_HIDE_THRESHOLD),
-                        notReportedByViewer(viewerId, target.id),
+                        Visibility.memberVisibleTo(target, viewerId),
                         target.id.ne(viewerId),
                         hasKeyword ? nicknameScore.gt(0).or(nameScore.gt(0)) : null,
                         searchCursorCondition(followingGroupScore, nicknameScore, nameScore, target.createdAt, target.id, cursorInfo)
@@ -247,6 +299,81 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
         return MemberConverter.toPagination(data, nextCursor, hasNext, pageSize);
     }
 
+    @Override
+    public List<MemberRecommendRow> getRecommendMembers(Long memberId) {
+
+        QMember target = QMember.member;
+        QTrack track = QTrack.track;
+        QMemberGenre targetGenre = new QMemberGenre("targetGenre");
+        QMemberGenre viewerGenre = new QMemberGenre("viewerGenre");
+
+        NumberExpression<Long> matchedGenreCount =
+                Expressions.numberTemplate(
+                        Long.class,
+                        "({0})",
+                        JPAExpressions
+                                .select(targetGenre.genre.id.countDistinct())
+                                .from(targetGenre)
+                                .where(
+                                        targetGenre.member.id.eq(target.id),
+                                        targetGenre.genre.id.in(
+                                                JPAExpressions
+                                                        .select(viewerGenre.genre.id)
+                                                        .from(viewerGenre)
+                                                        .where(viewerGenre.member.id.eq(memberId))
+                                        )
+                                )
+                );
+
+        return queryFactory
+                .select(
+                        Projections.constructor(
+                                MemberRecommendRow.class,
+                                target.id,
+                                target.nickname,
+                                target.profileImageObjectKey,
+                                target.createdAt,
+                                matchedGenreCount,
+                                track.title,
+                                track.artistName,
+                                isFollowedByViewer(memberId, target.id)
+                        )
+                )
+                .from(target)
+                .leftJoin(target.track, track)
+                .where(
+                        target.id.ne(memberId),
+                        target.status.eq(MemberStatus.ACTIVE),
+                        target.deletedAt.isNull(),
+                        Visibility.memberVisibleTo(target, memberId),
+                        notFollowingMember(memberId, target.id)
+                )
+                .orderBy(
+                        matchedGenreCount.desc(),
+                        Expressions.numberTemplate(
+                                Double.class,
+                                "case when {0} = 0 then RANDOM() else 0 end",
+                                matchedGenreCount
+                        ).asc(),
+                        target.createdAt.desc(),
+                        target.id.desc()
+                )
+                .limit(8)
+                .fetch();
+    }
+
+    private BooleanExpression providerCondition(QMember target, AuthProvider provider) {
+        if (provider == null) {
+            return null;
+        }
+        QSocialAccount socialAccount = QSocialAccount.socialAccount;
+        return JPAExpressions
+                .selectOne()
+                .from(socialAccount)
+                .where(socialAccount.member.id.eq(target.id), socialAccount.provider.eq(provider))
+                .exists();
+    }
+
     private BooleanExpression searchQueryCondition(QMember target, String query) {
         if (query == null || query.isBlank()) {
             return null;
@@ -260,18 +387,6 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
         return target.nickname.containsIgnoreCase(query)
                 .or(target.name.containsIgnoreCase(query))
                 .or(emailMatches);
-    }
-
-    private BooleanExpression notReportedByViewer(Long viewerId, NumberPath<Long> targetId) {
-        if (viewerId == null) {
-            return null;
-        }
-        QReport report = QReport.report;
-        return JPAExpressions
-                .selectOne()
-                .from(report)
-                .where(report.reportedMember.id.eq(targetId), report.reporter.id.eq(viewerId))
-                .notExists();
     }
 
     private CursorInfo parseCursor(String cursor) {
@@ -415,5 +530,18 @@ public class MemberQueryRepositoryImpl implements MemberQueryRepository {
                         memberFollow.createdAt.eq(createdAt)
                                 .and(counterpartId.lt(memberId))
                 );
+    }
+
+    private BooleanExpression notFollowingMember(Long memberId, NumberPath<Long> targetId) {
+        QMemberFollow memberFollow = new QMemberFollow("memberFollow");
+
+        return JPAExpressions
+                .selectOne()
+                .from(memberFollow)
+                .where(
+                        memberFollow.follower.id.eq(memberId),
+                        memberFollow.following.id.eq(targetId)
+                )
+                .notExists();
     }
 }

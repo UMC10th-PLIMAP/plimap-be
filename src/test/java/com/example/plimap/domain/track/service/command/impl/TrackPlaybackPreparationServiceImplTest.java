@@ -15,12 +15,14 @@ import com.example.plimap.domain.track.dto.PlaybackFailureCache;
 import com.example.plimap.domain.track.dto.TrackMetadataCache;
 import com.example.plimap.domain.track.dto.request.TrackRequest;
 import com.example.plimap.domain.track.dto.response.TrackResponse;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.exception.TrackErrorCode;
 import com.example.plimap.domain.track.exception.TrackException;
 import com.example.plimap.domain.track.enums.YoutubePlaybackFailureType;
 import com.example.plimap.domain.track.repository.PlaybackFailureCacheRepository;
 import com.example.plimap.domain.track.repository.SelectedTrackCacheRepository;
 import com.example.plimap.domain.track.repository.TrackMetadataCacheRepository;
+import com.example.plimap.domain.track.repository.TrackRepository;
 import com.example.plimap.global.external.youtube.YoutubeClientException;
 import com.example.plimap.global.external.youtube.YoutubeSearchClient;
 import com.example.plimap.global.external.youtube.dto.YoutubeSearchResponse;
@@ -31,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.RedisConnectionFailureException;
 
 class TrackPlaybackPreparationServiceImplTest {
@@ -46,12 +49,14 @@ class TrackPlaybackPreparationServiceImplTest {
     private final TrackMetadataCacheRepository trackMetadataCacheRepository =
             mock(TrackMetadataCacheRepository.class);
     private final YoutubeSearchClient youtubeSearchClient = mock(YoutubeSearchClient.class);
+    private final TrackRepository trackRepository = mock(TrackRepository.class);
     private final TrackPlaybackPreparationServiceImpl service =
             new TrackPlaybackPreparationServiceImpl(
                     playbackFailureCacheRepository,
                     selectedTrackCacheRepository,
                     trackMetadataCacheRepository,
-                    youtubeSearchClient
+                    youtubeSearchClient,
+                    trackRepository
             );
 
     @Test
@@ -89,6 +94,70 @@ class TrackPlaybackPreparationServiceImplTest {
                 trackMetadataCacheRepository,
                 youtubeSearchClient
         );
+    }
+
+    @Test
+    void 이미_등록된_iTunes_곡이면_저장된_영상을_쓰고_YouTube를_검색하지_않는다() {
+        // given: 관리자가 영상을 교체한 곡
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackMetadataCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(metadata()));
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+
+        // then
+        ArgumentCaptor<SelectedTrackCache> saved = ArgumentCaptor.forClass(SelectedTrackCache.class);
+        verify(selectedTrackCacheRepository).save(saved.capture());
+        assertThat(saved.getValue().youtubeVideoId()).isEqualTo("replacedVid");
+        verifyNoInteractions(youtubeSearchClient);
+    }
+
+    @Test
+    void 선택_캐시가_교체_전_영상이면_저장된_영상으로_바꿔_돌려준다() {
+        // given: 영상 교체 전에 시작한 재생 준비가 옛 영상을 선택 캐시에 남겼다
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(selectedTrackCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(selectedTrack()));
+
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+
+        // then
+        assertThat(result).isEqualTo(TrackResponse.PlaybackPreparationResult.from(
+                selectedTrack().withYoutubeVideoId("replacedVid")));
+        verify(selectedTrackCacheRepository).save(selectedTrack().withYoutubeVideoId("replacedVid"));
+        verifyNoInteractions(trackMetadataCacheRepository, youtubeSearchClient);
+    }
+
+    @Test
+    void 교체_전_영상의_재생_실패는_새_영상을_막지_않는다() {
+        // given
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(playbackFailureCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(
+                PlaybackFailureCache.create(ITUNES_TRACK_ID, "abcdefghijk", 101, YoutubePlaybackFailureType.EMBED_BLOCKED)));
+        when(trackMetadataCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(metadata()));
+
+        // when
+        TrackResponse.PlaybackPreparationResult result = service.prepare(request());
+
+        // then
+        assertThat(result.youtubeVideoId()).isEqualTo("replacedVid");
+    }
+
+    @Test
+    void 지금_영상의_재생_실패는_재생_불가로_처리한다() {
+        // given
+        Track stored = Track.create("YOUTUBE", "replacedVid", "밤편지", "아이유", null, null, null, null);
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(stored));
+        when(playbackFailureCacheRepository.findByItunesTrackId(ITUNES_TRACK_ID)).thenReturn(Optional.of(
+                PlaybackFailureCache.create(ITUNES_TRACK_ID, "replacedVid", 101, YoutubePlaybackFailureType.EMBED_BLOCKED)));
+
+        // when & then
+        assertTrackError(() -> service.prepare(request()), TrackErrorCode.PLAYBACK_UNAVAILABLE);
     }
 
     @Test
@@ -242,6 +311,12 @@ class TrackPlaybackPreparationServiceImplTest {
         );
     }
 
+    private SelectedTrackCache selectedTrack(String genre) {
+        SelectedTrackCache base = selectedTrack();
+        return new SelectedTrackCache(base.itunesTrackId(), base.youtubeVideoId(), base.title(), base.artistName(),
+                base.albumTitle(), base.albumImageUrl(), base.previewUrl(), base.durationMs(), genre);
+    }
+
     private SelectedTrackCache selectedTrack() {
         return new SelectedTrackCache(
                 ITUNES_TRACK_ID,
@@ -331,7 +406,7 @@ class TrackPlaybackPreparationServiceImplTest {
         assertThat(result.youtubeVideoId()).isEqualTo("abcdefghijk");
         verify(youtubeSearchClient).search(QUERY, 5);
         verifyNoMoreInteractions(youtubeSearchClient);
-        verify(selectedTrackCacheRepository).save(selectedTrack());
+        verify(selectedTrackCacheRepository).save(selectedTrack("Pop"));
     }
 
     @ParameterizedTest
@@ -354,7 +429,7 @@ class TrackPlaybackPreparationServiceImplTest {
         verify(youtubeSearchClient).search(QUERY, 5);
         verify(youtubeSearchClient).search(QUERY + " Pop", 5);
         verifyNoMoreInteractions(youtubeSearchClient);
-        verify(selectedTrackCacheRepository).save(selectedTrack());
+        verify(selectedTrackCacheRepository).save(selectedTrack("Pop"));
     }
 
     @ParameterizedTest
@@ -427,7 +502,7 @@ class TrackPlaybackPreparationServiceImplTest {
         assertThat(result.youtubeVideoId()).isEqualTo("abcdefghijk");
         verify(youtubeSearchClient).search(QUERY, 5);
         verifyNoMoreInteractions(youtubeSearchClient);
-        verify(selectedTrackCacheRepository).save(selectedTrack());
+        verify(selectedTrackCacheRepository).save(selectedTrack("Pop"));
     }
 
     @Test
@@ -449,7 +524,7 @@ class TrackPlaybackPreparationServiceImplTest {
         verify(youtubeSearchClient).search(QUERY, 5);
         verify(youtubeSearchClient).search(QUERY + " Pop", 5);
         verifyNoMoreInteractions(youtubeSearchClient);
-        verify(selectedTrackCacheRepository).save(selectedTrack());
+        verify(selectedTrackCacheRepository).save(selectedTrack("Pop"));
     }
 
     @ParameterizedTest
@@ -467,7 +542,7 @@ class TrackPlaybackPreparationServiceImplTest {
         assertThat(result.youtubeVideoId()).isEqualTo("abcdefghijk");
         verify(youtubeSearchClient).search(QUERY, 5);
         verifyNoMoreInteractions(youtubeSearchClient);
-        verify(selectedTrackCacheRepository).save(selectedTrack());
+        verify(selectedTrackCacheRepository).save(selectedTrack("Pop"));
     }
 
     @ParameterizedTest
@@ -486,7 +561,7 @@ class TrackPlaybackPreparationServiceImplTest {
         // when, then
         if (fallbackSuccess) {
             assertThat(service.prepare(request()).youtubeVideoId()).isEqualTo("abcdefghijk");
-            verify(selectedTrackCacheRepository).save(selectedTrack());
+            verify(selectedTrackCacheRepository).save(selectedTrack("Pop"));
         } else {
             assertTrackError(() -> service.prepare(request()), TrackErrorCode.YOUTUBE_MATCH_NOT_FOUND);
             verifyUnchangedCaches();

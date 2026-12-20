@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
 import com.example.plimap.domain.pin.validator.PinLocationValidator;
@@ -147,6 +148,19 @@ class PlaceTrackQueryServiceImplTest {
                 .isEqualTo("https://example.com/love-attack.png");
         assertThat(result.likeCount()).isEqualTo(33);
         assertThat(result.userLike()).isTrue();
+    }
+
+    @Test
+    void 테스터는_다른_접근_조건_없이_반경_밖의_장소_노래_상세를_조회한다() {
+        // given
+        givenDetailPlaceTrack(700.0, Member.create(MemberRole.TESTER));
+
+        // when
+        PlaceTrackResponse.PlaceTrackDetail result =
+                placeTrackQueryService.getPlaceTrackDetail(MEMBER_ID, 10L, userLocation(), null);
+
+        // then
+        assertThat(result.placeTrackId()).isEqualTo(10L);
     }
 
     @Test
@@ -420,6 +434,24 @@ class PlaceTrackQueryServiceImplTest {
     }
 
     @Test
+    void 테스터의_장소별_곡_목록은_실제_거리를_보존하면서_상세_접근을_허용한다() {
+        // given
+        givenPlaceAndDistance(700.0);
+        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(Member.create(MemberRole.TESTER));
+        givenTracks(List.of(track(10L, 5, false)), false);
+
+        // when
+        PlaceTrackResponse.PlaceTrackListResult result =
+                placeTrackQueryService.getPlaceTracks(MEMBER_ID, PLACE_ID, request());
+
+        // then
+        assertThat(result.distance()).isEqualTo(700.0);
+        assertThat(result.isWithinRadius()).isFalse();
+        assertThat(result.isTrackDetailAccessible()).isTrue();
+        assertThat(result.tracks().getFirst().likeCount()).isEqualTo(5);
+    }
+
+    @Test
     void 반경_밖이지만_PIN_접근이_허용되면_조회한다() {
         Place place = givenPlaceAndDistance(500.1);
         Member member = mock(Member.class);
@@ -606,6 +638,11 @@ class PlaceTrackQueryServiceImplTest {
     }
 
     private Place givenDetailPlaceTrack(double distance) {
+        return givenDetailPlaceTrack(distance, Member.create(MemberRole.USER));
+    }
+
+    private Place givenDetailPlaceTrack(double distance, Member member) {
+        when(memberQueryService.getActiveMember(MEMBER_ID)).thenReturn(member);
         PlaceTrack placeTrack = detailPlaceTrack();
         Place place = placeTrack.getPlace();
         when(placeTrackRepository.findDetailByIdAndDeletedAtIsNull(10L))

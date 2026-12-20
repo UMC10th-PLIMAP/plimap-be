@@ -24,6 +24,7 @@
 - [ ] `notification`
 - [ ] `admin`
 - [ ] `inquiry`
+- [ ] `todaysong`
 - [ ] `infra`
 - [ ] `db`
 - [ ] `common`

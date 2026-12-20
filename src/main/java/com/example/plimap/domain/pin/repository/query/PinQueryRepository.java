@@ -3,6 +3,7 @@ package com.example.plimap.domain.pin.repository.query;
 import com.example.plimap.domain.pin.dto.Pagination;
 import com.example.plimap.domain.pin.dto.PlacePinInfo;
 import com.example.plimap.domain.pin.dto.ReportedPinInfo;
+import com.example.plimap.domain.pin.dto.RepresentativePinInfo;
 import com.example.plimap.domain.track.dto.AlbumImage;
 import com.example.plimap.domain.pin.dto.request.PinRequest;
 import com.example.plimap.domain.pin.dto.response.PinResponse;
@@ -20,7 +21,7 @@ import java.util.Optional;
 public interface PinQueryRepository{
     Optional<Double> findNearestActivePinWithin10m(double latitude, double longitude);
 
-    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds);
+    Map<Long, PlacePinInfo> findPinInfosByPlaceIds(List<Long> placeIds, Long viewerId);
 
     Pagination<PinResponse.Feed> findFeedListByMemberId(Long memberId, Long viewerId, String cursor, Integer pageSize, PinRequest.UserLocation request);
 
@@ -39,6 +40,10 @@ public interface PinQueryRepository{
     Pagination<PinResponse.FriendPin> getFriendRecentPinList(Long memberId, String cursor, Integer pageSize);
 
     Map<Long, AlbumImage> findRepresentativePlaceTracksByPlaceIds(
+            List<Long> placeIds, Long viewerId
+    );
+
+    Map<Long, RepresentativePinInfo> findRepresentativePinsByPlaceIds(
             List<Long> placeIds, Long viewerId
     );
 

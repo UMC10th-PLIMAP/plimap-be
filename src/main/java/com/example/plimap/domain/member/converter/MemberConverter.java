@@ -8,16 +8,23 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.repository.query.MemberFollowRow;
+import com.example.plimap.domain.member.repository.query.MemberRecommendRow;
 import com.example.plimap.domain.member.repository.query.MemberSearchRow;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.util.List;
 
+@Component
+@RequiredArgsConstructor
 public class MemberConverter {
+    private final ProfileImageStorage profileImageStorage;
 
     public static Member toMember(OAuthDTO dto) {
         MemberRole role = AdminEmailPolicy.isAdminEmail(dto.getEmail()) ? MemberRole.ADMIN : null;
-        return Member.create(dto.getProvider(), role);
+        return Member.create(role);
     }
 
     public static MemberResponse.Login toLogin(String accessToken) {
@@ -53,7 +60,8 @@ public class MemberConverter {
         );
     }
 
-    public static MemberResponse.MyProfile toMyProfile(Member member, String profileImageUrl, long followerCount, long followingCount, long pinCount) {
+    public static MemberResponse.MyProfile toMyProfile(Member member, String profileImageUrl, long followerCount, long followingCount, long pinCount, boolean pinRegisteredToday) {
+        boolean pinDistanceLimitExempt = member.isTester();
         return new MemberResponse.MyProfile(
                 member.getId(),
                 member.getNickname(),
@@ -64,9 +72,11 @@ public class MemberConverter {
                 followingCount,
                 member.getOnboardingCompletedAt(),
                 pinCount,
+                pinRegisteredToday,
+                pinDistanceLimitExempt || !pinRegisteredToday,
+                pinDistanceLimitExempt,
                 member.getStatus(),
                 member.getSuspendedUntil(),
-                member.getWithdrawalReason(),
                 member.getLastPenaltyCategory(),
                 member.getLastPenaltyDetail(),
                 member.getPenaltyPoint(),
@@ -74,7 +84,7 @@ public class MemberConverter {
         );
     }
 
-    public static MemberResponse.OtherProfile toOtherProfile(Member member, String profileImageUrl, long followerCount, long followingCount, boolean isFollowing, boolean isFollowingViewer, long pinCount) {
+    public static MemberResponse.OtherProfile toOtherProfile(Member member, String profileImageUrl, long followerCount, long followingCount, boolean isFollowing, boolean isFollowingViewer, long pinCount, boolean reportedByMe) {
         return new MemberResponse.OtherProfile(
                 member.getId(),
                 member.getNickname(),
@@ -85,7 +95,8 @@ public class MemberConverter {
                 followingCount,
                 isFollowing,
                 isFollowingViewer,
-                pinCount
+                pinCount,
+                reportedByMe
         );
     }
 
@@ -135,6 +146,21 @@ public class MemberConverter {
                 .nextCursor(nextCursor)
                 .hasNext(hasNext)
                 .pageSize(pageSize)
+                .build();
+    }
+
+    public MemberResponse.MemberRecommend toMemberRecommend(
+            MemberRecommendRow row,
+            List<String> genres
+    ) {
+        return MemberResponse.MemberRecommend.builder()
+                .id(row.id())
+                .nickname(row.nickname())
+                .profileImageUrl(profileImageStorage.getPublicUrlOrNull(row.profileImageObjectKey()))
+                .genres(genres)
+                .representativeSongTitle(row.representativeSongTitle())
+                .representativeSongSinger(row.representativeSongSinger())
+                .isFollowing(row.isFollowing())
                 .build();
     }
 }

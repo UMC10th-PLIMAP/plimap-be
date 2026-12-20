@@ -12,6 +12,7 @@ import com.example.plimap.domain.place.entity.PlaceSource;
 import com.example.plimap.domain.place.exception.PlaceErrorCode;
 import com.example.plimap.domain.place.exception.PlaceException;
 import com.example.plimap.domain.place.repository.PlaceBookmarkRepository;
+import com.example.plimap.domain.place.service.command.PlaceBookmarkCommandService;
 import com.example.plimap.domain.place.repository.PlaceRepository;
 import com.example.plimap.domain.place.repository.PlaceSearchHistoryRepository;
 import com.example.plimap.domain.place.repository.query.PlaceQueryRepository;
@@ -46,6 +47,7 @@ public class PlaceCommandServiceImpl implements PlaceCommandService {
     private final PlaceQueryService placeQueryService;
     private final PlaceLocationMetadataService placeLocationMetadataService;
     private final PinQueryService pinQueryService;
+    private final PlaceBookmarkCommandService bookmarkCommands;
 
     @Override
     public PlaceResponse.MapSelectionResult confirmMapSelection(PlaceRequest.MapSelection request) {
@@ -132,7 +134,7 @@ public class PlaceCommandServiceImpl implements PlaceCommandService {
                 () -> new PlaceException(PlaceErrorCode.PLACE_NOT_FOUND)
         );
 
-        PlacePinInfo pinInfo = findPinInfo(place.getId());
+        PlacePinInfo pinInfo = findPinInfo(place.getId(), memberId);
         long pinCount = pinInfo.pinCount() == null ? 0L : pinInfo.pinCount();
         double distance = GeoDistanceCalculator.calculateMeters(
                 request.userLatitude(),
@@ -160,19 +162,13 @@ public class PlaceCommandServiceImpl implements PlaceCommandService {
     }
 
     @Override
-    @Transactional
     public PlaceResponse.BookmarkResult bookmarkPlace(Long memberId, Long placeId) {
-        validateActivePlace(placeId);
-        placeBookmarkRepository.insertIfAbsent(placeId, memberId);
-        return new PlaceResponse.BookmarkResult(placeId, true);
+        return bookmarkCommands.changeBookmark(memberId, placeId, true);
     }
 
     @Override
-    @Transactional
     public PlaceResponse.BookmarkResult deletePlaceBookmark(Long memberId, Long placeId) {
-        validateActivePlace(placeId);
-        placeBookmarkRepository.deleteByPlaceIdAndMemberId(placeId, memberId);
-        return new PlaceResponse.BookmarkResult(placeId, false);
+        return bookmarkCommands.changeBookmark(memberId, placeId, false);
     }
 
     @Override
@@ -187,14 +183,10 @@ public class PlaceCommandServiceImpl implements PlaceCommandService {
         }
     }
 
-    private void validateActivePlace(Long placeId) {
-        placeRepository.findByIdAndDeletedAtIsNull(placeId)
-                .orElseThrow(() -> new PlaceException(PlaceErrorCode.PLACE_NOT_FOUND));
-    }
-
-    private PlacePinInfo findPinInfo(Long placeId) {
+    private PlacePinInfo findPinInfo(Long placeId, Long viewerId) {
         Map<Long, PlacePinInfo> pinInfos = pinQueryService.findPinInfosByPlaceIds(
-                List.of(placeId)
+                List.of(placeId),
+                viewerId
         );
         return pinInfos.getOrDefault(placeId, NO_PIN_INFO);
     }

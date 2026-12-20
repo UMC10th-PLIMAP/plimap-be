@@ -29,7 +29,7 @@ public interface PlaceQueryService {
             double longitude
     );
 
-    PlaceResponse.SearchResult searchPlaces(@Valid PlaceRequest.Search request);
+    PlaceResponse.SearchResult searchPlaces(Long memberId, @Valid PlaceRequest.Search request);
 
     PlaceResponse.SearchHistoryResult getSearchHistories(
             Long memberId,

@@ -1,6 +1,8 @@
 package com.example.plimap.domain.place.service.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
@@ -71,7 +73,7 @@ class PlaceDetailIntegrationTest {
                 .place(place)
                 .memberId(member.getId())
                 .build());
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(place.getId())))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(place.getId())), any()))
                 .thenReturn(Map.of(
                         place.getId(),
                         new PlacePinInfo(true, "핀작성자", 2L)

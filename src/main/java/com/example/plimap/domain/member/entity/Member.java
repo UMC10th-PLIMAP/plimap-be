@@ -1,11 +1,10 @@
 package com.example.plimap.domain.member.entity;
 
-import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.report.enums.ReportCategory;
+import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.entity.SoftDeleteEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -21,7 +20,6 @@ import java.time.Instant;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Member extends SoftDeleteEntity {
 
-    private static final String WITHDRAWN_NICKNAME_PREFIX = "플리맵사용자";
     private static final int AUTO_WITHDRAWAL_THRESHOLD = 4;
 
     @Id
@@ -47,10 +45,6 @@ public class Member extends SoftDeleteEntity {
     @Column(name = "onboarding_completed_at")
     private Instant onboardingCompletedAt;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "join_provider", length = 20)
-    private AuthProvider joinProvider;
-
     @Column(name = "penalty_point", nullable = false)
     private Integer penaltyPoint = 0;
 
@@ -58,18 +52,11 @@ public class Member extends SoftDeleteEntity {
     private Instant suspendedUntil;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "withdrawal_reason", length = 20)
-    private WithdrawalReason withdrawalReason;
-
-    @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
     private MemberRole role;
 
     @Column(name = "report_count", nullable = false)
     private Integer reportCount = 0;
-
-    @Column(name = "withdrawn_nickname", length = 10)
-    private String withdrawnNickname;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "last_penalty_category")
@@ -82,28 +69,45 @@ public class Member extends SoftDeleteEntity {
     @Column(name = "last_penalty_period")
     private SuspensionPeriod lastPenaltyPeriod;
 
+    // 두 컬럼은 전용 UPDATE(MemberRepository.updateInternal·updateLastActiveAt)로만 바꾼다.
+    // updatable = false로 엔티티 저장(프로필 수정·벌점 등)이 오래된 값으로 되돌리지 않게 한다.
+    @Column(name = "is_internal", nullable = false, updatable = false)
+    private boolean internal = false;
+
+    @Column(name = "last_active_at", updatable = false)
+    private Instant lastActiveAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "representative_track_id",
+            nullable = true,
+            foreignKey = @ForeignKey(name = "fk_member_representative_track_id"))
+    private Track track;
+
     @Builder
     private Member(String nickname, String name, String introduction,
                     String profileImageObjectKey, MemberStatus status,
-                    AuthProvider joinProvider, MemberRole role) {
+                    MemberRole role) {
         this.nickname = nickname;
         this.name = name;
         this.introduction = introduction;
         this.profileImageObjectKey = profileImageObjectKey;
         this.status = status != null ? status : MemberStatus.ACTIVE;
-        this.joinProvider = joinProvider;
         this.role = role != null ? role : MemberRole.USER;
     }
 
-    public static Member create(AuthProvider joinProvider, MemberRole role) {
+    public static Member create(MemberRole role) {
         return Member.builder()
-                .joinProvider(joinProvider)
                 .role(role)
                 .build();
     }
 
     public void grantAdmin() {
         this.role = MemberRole.ADMIN;
+    }
+
+    public boolean isTester() {
+        return this.role == MemberRole.TESTER;
     }
 
     public boolean isOnboarded() {
@@ -127,54 +131,45 @@ public class Member extends SoftDeleteEntity {
         }
     }
 
-    public void updateProfileImage(String profileImageObjectKey) {
-        if (profileImageObjectKey == null) {
-            throw new IllegalArgumentException("profileImageObjectKey must not be null");
-        }
-        this.profileImageObjectKey = profileImageObjectKey;
-    }
-
     public void removeProfileImage() {
         this.profileImageObjectKey = null;
     }
 
-    public void withdrawVoluntarily() {
-        this.withdrawnNickname = this.nickname;
-        this.nickname = WITHDRAWN_NICKNAME_PREFIX + this.id;
-        this.introduction = null;
-        this.profileImageObjectKey = null;
-        this.status = MemberStatus.WITHDRAWN;
-        this.withdrawalReason = WithdrawalReason.VOLUNTARY;
-        delete();
-    }
-
-    public String getDisplayNickname() {
-        return status == MemberStatus.WITHDRAWN ? WITHDRAWN_NICKNAME_PREFIX : nickname;
-    }
-
-    public void applySanction(SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
+    // 자동 탈퇴 대상이면 true를 반환한다. 탈퇴는 하드 삭제라 호출 측(MemberWithdrawalCommandService)이 처리한다.
+    public boolean applySanction(SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
         this.penaltyPoint += 1;
         this.lastPenaltyCategory = reasonCategory;
         this.lastPenaltyDetail = reasonDetail;
         this.lastPenaltyPeriod = period;
 
         if (period.isPermanent() || penaltyPoint >= AUTO_WITHDRAWAL_THRESHOLD) {
-            withdrawByPenalty();
-        } else {
-            this.status = MemberStatus.SUSPENDED;
-            this.suspendedUntil = Instant.now().plus(period.getDuration());
+            return true;
         }
+        this.status = MemberStatus.SUSPENDED;
+        // 정지 중 받은 제재가 기존 정지 종료 시각을 앞당기지 않게 더 늦은 쪽을 유지한다.
+        Instant until = Instant.now().plus(period.getDuration());
+        if (this.suspendedUntil == null || until.isAfter(this.suspendedUntil)) {
+            this.suspendedUntil = until;
+        }
+        return false;
     }
 
-    public void withdrawByPenalty() {
-        this.withdrawnNickname = this.nickname;
-        this.nickname = WITHDRAWN_NICKNAME_PREFIX + this.id;
-        this.introduction = null;
+    // 벌점 단계에 따라 정지 기간을 정한다(정책 1-6): 1점 1일, 2점 3일, 3점 5일, 4점 자동 탈퇴.
+    public boolean applyPenalty(ReportCategory reasonCategory, String reasonDetail) {
+        SuspensionPeriod period = switch (penaltyPoint + 1) {
+            case 1 -> SuspensionPeriod.ONE_DAY;
+            case 2 -> SuspensionPeriod.THREE_DAYS;
+            case 3 -> SuspensionPeriod.FIVE_DAYS;
+            default -> SuspensionPeriod.PERMANENT;
+        };
+        return applySanction(period, reasonCategory, reasonDetail);
+    }
+
+    // 프로필 벌점(정책 1-6): 사진·자기소개를 지우고 닉네임을 바꾼다. 정지가 풀려도 복구하지 않는다.
+    public void penalizeProfile(String newNickname) {
         this.profileImageObjectKey = null;
-        this.status = MemberStatus.WITHDRAWN;
-        this.withdrawalReason = WithdrawalReason.PENALTY;
-        this.suspendedUntil = null;
-        delete();
+        this.introduction = null;
+        replaceNicknameForPenalty(newNickname);
     }
 
     public void liftSuspension() {
@@ -196,8 +191,12 @@ public class Member extends SoftDeleteEntity {
     }
 
     public boolean isSuspensionExpired() {
+        return isSuspensionExpiredAt(Instant.now());
+    }
+
+    public boolean isSuspensionExpiredAt(Instant now) {
         return status == MemberStatus.SUSPENDED
                 && suspendedUntil != null
-                && !suspendedUntil.isAfter(Instant.now());
+                && !suspendedUntil.isAfter(now);
     }
 }

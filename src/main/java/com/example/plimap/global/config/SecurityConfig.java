@@ -111,7 +111,7 @@ public class SecurityConfig {
                         ).permitAll()
                         // 문의 등록은 비로그인 사용자도 이용할 수 있어야 하므로 인증 없이 허용한다.
                         .requestMatchers(HttpMethod.POST, "/api/v1/inquiries").permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasAuthority("ADMIN")
+                        .requestMatchers("/api/v1/admin/**", "/api/v2/admin/**").hasAuthority("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception

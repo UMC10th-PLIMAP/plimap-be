@@ -64,7 +64,7 @@ public class PlaceQueryServiceImpl implements PlaceQueryService {
             double longitude
     ) {
         Place place = getActivePlace(placeId);
-        PlacePinInfo pinInfo = pinQueryService.findPinInfosByPlaceIds(List.of(placeId))
+        PlacePinInfo pinInfo = pinQueryService.findPinInfosByPlaceIds(List.of(placeId), memberId)
                 .getOrDefault(placeId, NO_PIN_INFO);
         boolean bookmarkedByMe = placeBookmarkRepository.existsById(
                 new PlaceBookmarkId(placeId, memberId)
@@ -118,7 +118,7 @@ public class PlaceQueryServiceImpl implements PlaceQueryService {
                 .map(NearbyBookmarkedPlace::placeId)
                 .toList();
         Map<Long, PlacePinInfo> pinInfosByPlaceId =
-                pinQueryService.findPinInfosByPlaceIds(placeIds);
+                pinQueryService.findPinInfosByPlaceIds(placeIds, memberId);
 
         List<PlaceResponse.BookmarkListItem> items = bookmarks.stream()
                 .map(bookmark -> new PlaceResponse.BookmarkListItem(
@@ -135,8 +135,8 @@ public class PlaceQueryServiceImpl implements PlaceQueryService {
     }
 
     @Override
-    public PlaceResponse.SearchResult searchPlaces(PlaceRequest.Search request) {
-        return placeSearchQueryService.searchPlaces(request);
+    public PlaceResponse.SearchResult searchPlaces(Long memberId, PlaceRequest.Search request) {
+        return placeSearchQueryService.searchPlaces(memberId, request);
     }
 
     @Override
@@ -161,7 +161,7 @@ public class PlaceQueryServiceImpl implements PlaceQueryService {
                 .distinct()
                 .toList();
         Map<Long, PlacePinInfo> pinInfosByPlaceId =
-                pinQueryService.findPinInfosByPlaceIds(placeIds);
+                pinQueryService.findPinInfosByPlaceIds(placeIds, memberId);
 
         List<PlaceResponse.SearchHistoryItem> items = activeHistories.stream()
                 .map(history -> toSearchHistoryItem(

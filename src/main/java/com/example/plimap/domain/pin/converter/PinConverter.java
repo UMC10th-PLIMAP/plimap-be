@@ -24,7 +24,7 @@ public class PinConverter {
         return PinResponse.Summary.builder()
                 .pinId(pin.getId())
                 .placeId(placeId)
-                .writerNickname(member.getDisplayNickname())
+                .writerNickname(member.getNickname())
                 .writerProfileImage(writerProfileImage)
                 .introduction(pin.getIntroduction())
                 .clipStartMs(pin.getClipStartMs())
@@ -102,12 +102,13 @@ public class PinConverter {
             Pin pin,
             Boolean userLike,
             Boolean pinByMe,
-            String writerProfileImage
+            String writerProfileImage,
+            boolean reportedByMe
     ) {
         return PinResponse.PinDetail.builder()
                 .memberId(pin.getMember().getId())
                 .pinId(pin.getId())
-                .writerNickname(pin.getMember().getDisplayNickname())
+                .writerNickname(pin.getMember().getNickname())
                 .writerProfileImage(writerProfileImage)
                 .introduction(pin.getIntroduction())
                 .tags(pin.getPinTagList().stream().map(pinTag -> pinTag.getTag().getName()).toList())
@@ -117,6 +118,7 @@ public class PinConverter {
                 .staticCreatedAt(parseCreatedAt(pin.getCreatedAt(), Instant.now()))
                 .createdAt(pin.getCreatedAt())
                 .pinByMe(pinByMe)
+                .reportedByMe(reportedByMe)
                 .build();
     }
 
@@ -147,14 +149,15 @@ public class PinConverter {
     public static PinResponse.PinPreview toPinPreview(
             Pin pin,
             String writerProfileImage,
-            Boolean hasBookmarkedPlace
+            Boolean hasBookmarkedPlace,
+            String pinSkin
     ) {
         return PinResponse.PinPreview.builder()
                 .placeId(pin.getPlace().getId())
                 .latitude(pin.getPlace().getLocation().getY())
                 .longitude(pin.getPlace().getLocation().getX())
                 .writerId(pin.getMember().getId())
-                .writerNickname(pin.getMember().getDisplayNickname())
+                .writerNickname(pin.getMember().getNickname())
                 .writerProfileImage(writerProfileImage)
                 .introduction(pin.getIntroduction())
                 .albumImageUrl(pin.getPlaceTrack().getTrack().getAlbumImageUrl())
@@ -162,6 +165,7 @@ public class PinConverter {
                 .clipStartMs(pin.getClipStartMs())
                 .hasBookmarkedPlace(hasBookmarkedPlace)
                 .feedOpen(pin.isFeedPublic())
+                .pinSkin(pinSkin)
                 .build();
     }
 

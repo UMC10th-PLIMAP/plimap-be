@@ -9,6 +9,7 @@ import com.example.plimap.domain.track.exception.TrackException;
 import com.example.plimap.domain.track.repository.PlaceTrackLikeRepository;
 import com.example.plimap.domain.track.repository.PlaceTrackRepository;
 import com.example.plimap.domain.track.service.command.PlaceTrackCommandService;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +60,12 @@ public class PlaceTrackCommandServiceImpl implements PlaceTrackCommandService {
 
     @Override
     public void hardDeleteLikesByMember(Long memberId) {
+        List<PlaceTrackLike> likes = placeTrackLikeRepository.findAllByIdMemberId(memberId);
+        // 일반 좋아요와 같은 곡 행 잠금을 먼저 잡아, 그 사이 커밋된 다른 회원의 좋아요 수를 덮어쓰지 않는다(ID 순 잠금으로 교착 방지).
+        // 엔티티로 줄여야 같은 트랜잭션에 이미 로드된 곡과 값이 어긋나지 않는다(벌크 UPDATE는 영속 컨텍스트를 우회).
+        placeTrackRepository.findAllByIdInAndDeletedAtIsNullOrderByIdAsc(
+                likes.stream().map(like -> like.getId().getPlaceTrackId()).toList());
+        likes.forEach(like -> like.getPlaceTrack().decreaseLikeCount());
         placeTrackLikeRepository.deleteByIdMemberId(memberId);
     }
 

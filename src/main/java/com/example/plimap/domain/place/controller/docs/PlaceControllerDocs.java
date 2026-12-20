@@ -397,6 +397,7 @@ public interface PlaceControllerDocs {
                     ))
     })
     ResponseEntity<ApiResponse<PlaceResponse.SearchResult>> searchPlaces(
+            @AuthenticationPrincipal AuthMember currentMember,
             @Parameter(description = "검색어", required = true, example = "한강")
             String keyword,
             @Parameter(description = "사용자 현재 위도", required = true, example = "37.5283")

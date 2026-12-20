@@ -94,8 +94,8 @@ public class PlaceTrackQueryServiceImpl implements PlaceTrackQueryService {
                 place.getLocation().getY(),
                 place.getLocation().getX()
         );
-        boolean hasDistanceAccess = distance <= ACCESSIBLE_RADIUS_METERS;
         Member member = memberQueryService.getActiveMember(memberId);
+        boolean hasDistanceAccess = member.isTester() || distance <= ACCESSIBLE_RADIUS_METERS;
         boolean hasMyPinAccess = pinQueryService
                 .validatePlacePinAccessByMember(member, place);
         boolean hasLikeAccess = placeTrackLikeQueryService
@@ -174,7 +174,7 @@ public class PlaceTrackQueryServiceImpl implements PlaceTrackQueryService {
         }
 
         Member member = memberQueryService.getActiveMember(memberId);
-        return Boolean.TRUE.equals(
+        return member.isTester() || Boolean.TRUE.equals(
                 pinQueryService.validatePlacePinAccessByMember(member, place)
         );
     }

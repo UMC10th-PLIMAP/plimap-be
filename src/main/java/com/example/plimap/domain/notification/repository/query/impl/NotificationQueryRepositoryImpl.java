@@ -5,9 +5,13 @@ import com.example.plimap.domain.member.entity.QMemberFollow;
 import com.example.plimap.domain.notification.converter.NotificationConverter;
 import com.example.plimap.domain.notification.dto.Pagination;
 import com.example.plimap.domain.notification.entity.QNotification;
+import com.example.plimap.domain.notification.enums.NotificationCategory;
 import com.example.plimap.domain.notification.exception.NotificationException;
+import com.example.plimap.domain.notification.repository.NotificationTimeRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationQueryRepository;
 import com.example.plimap.domain.notification.repository.query.NotificationRow;
+import com.example.plimap.domain.notification.repository.query.NotificationVisibility;
+import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.pin.entity.QPin;
 import com.example.plimap.domain.place.entity.QPlace;
 import com.example.plimap.domain.track.entity.QPlaceTrack;
@@ -31,6 +35,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     private static final String INVALID_CURSOR_MESSAGE = "잘못된 커서 값입니다.";
 
     private final JPAQueryFactory queryFactory;
+    private final NotificationTimeRepository timeRepository;
 
     private final QNotification notification = QNotification.notification;
     private final QMember member = QMember.member;
@@ -40,7 +45,7 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     private final QTrack track = QTrack.track;
 
     @Override
-    public Pagination<NotificationRow> findNotifications(Long memberId, String cursor, Integer pageSize) {
+    public Pagination<NotificationRow> findNotifications(Long memberId, String cursor, Integer pageSize, NotificationCategory category) {
         Cursor parsedCursor = parseCursor(cursor);
 
         List<NotificationRow> notifications = queryFactory
@@ -51,13 +56,14 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                         isRecipientFollowedByActor(memberId, notification.actor.id)
                 ))
                 .from(notification)
-                .join(notification.actor, member).fetchJoin()
+                .leftJoin(notification.actor, member).fetchJoin()
                 .leftJoin(notification.pin, pin).fetchJoin()
                 .leftJoin(pin.place, place).fetchJoin()
                 .leftJoin(pin.placeTrack, placeTrack).fetchJoin()
                 .leftJoin(placeTrack.track, track).fetchJoin()
                 .where(
-                        notification.recipient.id.eq(memberId),
+                        NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(timeRepository.currentTime())),
+                        notification.type.in(category.types()),
                         cursorCondition(parsedCursor)
                 )
                 .orderBy(notification.createdAt.desc(), notification.id.desc())
@@ -79,6 +85,14 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 : null;
 
         return NotificationConverter.toPagination(notifications, nextCursor, hasNext, pageSize);
+    }
+
+    @Override
+    public long countUnread(Long memberId) {
+        return queryFactory.select(notification.count()).from(notification)
+                .where(NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(timeRepository.currentTime())),
+                        notification.readAt.isNull())
+                .fetchOne();
     }
 
     // 수신자 -> 알림 발신자 방향. FOLLOW 알림에서 "내가 이 사람을 맞팔로우하는지" 버튼 상태에 사용.

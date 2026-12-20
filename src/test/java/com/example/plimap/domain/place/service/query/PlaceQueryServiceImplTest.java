@@ -1,6 +1,7 @@
 package com.example.plimap.domain.place.service.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
@@ -395,7 +396,7 @@ class PlaceQueryServiceImplTest {
                 37.5283,
                 126.9326
         )).thenReturn(bookmarks);
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(1L, 2L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(1L, 2L)), any()))
                 .thenReturn(Map.of(1L, new PlacePinInfo(true, "최초작성자", 2L)));
 
         PlaceResponse.BookmarkListResult result = placeQueryService.getPlaceBookmarks(
@@ -408,7 +409,7 @@ class PlaceQueryServiceImplTest {
                 new PlaceResponse.BookmarkListItem(1L, "가까운 장소", "최초작성자", 120),
                 new PlaceResponse.BookmarkListItem(2L, "PIN 없는 장소", null, 250)
         );
-        verify(pinQueryService).findPinInfosByPlaceIds(List.of(1L, 2L));
+        verify(pinQueryService).findPinInfosByPlaceIds(eq(List.of(1L, 2L)), any());
     }
 
     @Test
@@ -433,7 +434,7 @@ class PlaceQueryServiceImplTest {
     void 장소_상세_조회에_기본_정보와_PIN_북마크_상태를_병합한다() {
         Place place = place(1L, 37.5283, 126.9326);
         when(placeRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(place));
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(1L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(1L)), any()))
                 .thenReturn(Map.of(1L, new PlacePinInfo(true, "홍길동", 3L)));
         when(placeBookmarkRepository.existsById(new PlaceBookmarkId(1L, 7L)))
                 .thenReturn(true);
@@ -463,7 +464,7 @@ class PlaceQueryServiceImplTest {
                 true,
                 true
         ));
-        verify(pinQueryService).findPinInfosByPlaceIds(List.of(1L));
+        verify(pinQueryService).findPinInfosByPlaceIds(eq(List.of(1L)), any());
         verify(pinQueryService).existsActivePinByPlaceIdAndMemberId(1L, 7L);
         verify(placeBookmarkRepository).existsById(new PlaceBookmarkId(1L, 7L));
         verify(placeRepository, never()).save(any());
@@ -473,7 +474,7 @@ class PlaceQueryServiceImplTest {
     void PIN_집계가_없으면_hasPin_false와_pinCount_0을_반환한다() {
         Place place = place(1L, 37.5283, 126.9326);
         when(placeRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(place));
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(1L))).thenReturn(Map.of());
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(1L)), any())).thenReturn(Map.of());
 
         PlaceResponse.Detail result = placeQueryService.getPlaceDetail(
                 7L,
@@ -493,7 +494,7 @@ class PlaceQueryServiceImplTest {
     void 거리는_미터_단위로_반올림한다() {
         Place place = place(1L, latitudeOffset(470.4), 0.0);
         when(placeRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(place));
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(1L))).thenReturn(Map.of());
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(1L)), any())).thenReturn(Map.of());
 
         PlaceResponse.Detail result = placeQueryService.getPlaceDetail(7L, 1L, 0.0, 0.0);
 
@@ -505,7 +506,7 @@ class PlaceQueryServiceImplTest {
     void 정확히_500미터이면_접근_반경_이내이다() {
         Place place = place(1L, latitudeOffset(500.0), 0.0);
         when(placeRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(place));
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(1L))).thenReturn(Map.of());
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(1L)), any())).thenReturn(Map.of());
 
         PlaceResponse.Detail result = placeQueryService.getPlaceDetail(7L, 1L, 0.0, 0.0);
 
@@ -517,7 +518,7 @@ class PlaceQueryServiceImplTest {
     void 거리가_500미터를_초과해도_상세를_반환하고_접근_반경_밖으로_표시한다() {
         Place place = place(1L, latitudeOffset(500.1), 0.0);
         when(placeRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(place));
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(1L))).thenReturn(Map.of());
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(1L)), any())).thenReturn(Map.of());
 
         PlaceResponse.Detail result = placeQueryService.getPlaceDetail(7L, 1L, 0.0, 0.0);
 
@@ -550,10 +551,10 @@ class PlaceQueryServiceImplTest {
         )).thenReturn(List.of(place));
         when(place.getId()).thenReturn(12L);
         when(place.getProviderPlaceId()).thenReturn("26338954");
-        when(pinQueryService.findPinInfosByPlaceIds(List.of(12L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(List.of(12L)), any()))
                 .thenReturn(Map.of(12L, new PlacePinInfo(true, "홍길동",1L)));
 
-        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(request);
+        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(1L, request);
 
         assertThat(result.items()).containsExactly(new PlaceResponse.SearchItem(
                 "PLACE",
@@ -569,7 +570,7 @@ class PlaceQueryServiceImplTest {
                 true,
                 "홍길동"
         ));
-        verify(pinQueryService).findPinInfosByPlaceIds(List.of(12L));
+        verify(pinQueryService).findPinInfosByPlaceIds(eq(List.of(12L)), any());
         verify(placeRepository, never()).save(any());
     }
 
@@ -588,7 +589,7 @@ class PlaceQueryServiceImplTest {
                         "37.5283"
                 ));
 
-        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(request);
+        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(1L, request);
 
         PlaceResponse.SearchItem item = result.items().getFirst();
         assertThat(item.resultType()).isEqualTo("ADDRESS");
@@ -617,7 +618,7 @@ class PlaceQueryServiceImplTest {
                 ));
 
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
-                new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
         );
 
         assertThat(result.items().getFirst().placeName())
@@ -640,7 +641,7 @@ class PlaceQueryServiceImplTest {
                 .thenReturn(new KakaoAddressSearchResponse(List.of(document)));
 
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
-                new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
         );
 
         assertThat(result.items().getFirst().address())
@@ -663,7 +664,7 @@ class PlaceQueryServiceImplTest {
                 ));
 
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
-                new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
         );
 
         assertThat(result.items()).hasSize(15);
@@ -679,7 +680,7 @@ class PlaceQueryServiceImplTest {
         )).thenReturn(List.of());
 
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
-                new PlaceRequest.Search("한강", 37.5283, 126.9326)
+                1L, new PlaceRequest.Search("한강", 37.5283, 126.9326)
         );
 
         assertThat(result.items().getFirst().resultType()).isEqualTo("PLACE");
@@ -704,7 +705,7 @@ class PlaceQueryServiceImplTest {
         )).thenReturn(List.of());
 
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
-                new PlaceRequest.Search("강남역", 37.5283, 126.9326)
+                1L, new PlaceRequest.Search("강남역", 37.5283, 126.9326)
         );
 
         assertThat(result.items())
@@ -721,7 +722,7 @@ class PlaceQueryServiceImplTest {
                 .thenReturn(new KakaoPlaceSearchResponse(List.of()));
 
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
-                new PlaceRequest.Search("없는 장소", 37.5283, 126.9326)
+                1L, new PlaceRequest.Search("없는 장소", 37.5283, 126.9326)
         );
 
         assertThat(result.items()).isEmpty();
@@ -735,7 +736,7 @@ class PlaceQueryServiceImplTest {
 
         assertPlaceError(
                 () -> placeQueryService.searchPlaces(
-                        new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                        1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
                 ),
                 PlaceErrorCode.PLACE_EXTERNAL_API_ERROR
         );
@@ -749,7 +750,7 @@ class PlaceQueryServiceImplTest {
 
         assertPlaceError(
                 () -> placeQueryService.searchPlaces(
-                        new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                        1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
                 ),
                 PlaceErrorCode.PLACE_EXTERNAL_API_TIMEOUT
         );
@@ -763,7 +764,7 @@ class PlaceQueryServiceImplTest {
 
         assertPlaceError(
                 () -> placeQueryService.searchPlaces(
-                        new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                        1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
                 ),
                 PlaceErrorCode.PLACE_EXTERNAL_API_ERROR
         );
@@ -782,7 +783,7 @@ class PlaceQueryServiceImplTest {
 
         assertPlaceError(
                 () -> placeQueryService.searchPlaces(
-                        new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
+                        1L, new PlaceRequest.Search("여의도동 84", 37.5283, 126.9326)
                 ),
                 PlaceErrorCode.PLACE_EXTERNAL_API_ERROR
         );
@@ -816,7 +817,7 @@ class PlaceQueryServiceImplTest {
                 List.of("26338954")
         )).thenReturn(List.of());
 
-        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(request);
+        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(1L, request);
 
         assertThat(result.items().getFirst().hasPin()).isFalse();
         assertThat(result.items().getFirst().firstPinCreatorNickname()).isNull();
@@ -830,7 +831,7 @@ class PlaceQueryServiceImplTest {
         when(kakaoPlaceSearchClient.search("없는 장소", 37.5283, 126.9326))
                 .thenReturn(new KakaoPlaceSearchResponse(List.of()));
 
-        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(request);
+        PlaceResponse.SearchResult result = placeQueryService.searchPlaces(1L, request);
 
         assertThat(result.items()).isEmpty();
         verifyNoInteractions(placeRepository, pinQueryService);
@@ -841,7 +842,7 @@ class PlaceQueryServiceImplTest {
         PlaceRequest.Search request = new PlaceRequest.Search("   ", 37.5283, 126.9326);
 
         assertPlaceError(
-                () -> placeQueryService.searchPlaces(request),
+                () -> placeQueryService.searchPlaces(1L, request),
                 PlaceErrorCode.PLACE_SEARCH_KEYWORD_REQUIRED
         );
         verifyNoInteractions(kakaoPlaceSearchClient);
@@ -852,7 +853,7 @@ class PlaceQueryServiceImplTest {
         PlaceRequest.Search request = new PlaceRequest.Search("한강", null, 126.9326);
 
         assertPlaceError(
-                () -> placeQueryService.searchPlaces(request),
+                () -> placeQueryService.searchPlaces(1L, request),
                 PlaceErrorCode.PLACE_CURRENT_LOCATION_REQUIRED
         );
         verifyNoInteractions(kakaoPlaceSearchClient);
@@ -863,7 +864,7 @@ class PlaceQueryServiceImplTest {
         PlaceRequest.Search request = new PlaceRequest.Search("한강", 37.5283, null);
 
         assertPlaceError(
-                () -> placeQueryService.searchPlaces(request),
+                () -> placeQueryService.searchPlaces(1L, request),
                 PlaceErrorCode.PLACE_CURRENT_LOCATION_REQUIRED
         );
         verifyNoInteractions(kakaoPlaceSearchClient);
@@ -876,7 +877,7 @@ class PlaceQueryServiceImplTest {
                 .thenThrow(new KakaoClientException("failed"));
 
         assertPlaceError(
-                () -> placeQueryService.searchPlaces(request),
+                () -> placeQueryService.searchPlaces(1L, request),
                 PlaceErrorCode.PLACE_EXTERNAL_API_ERROR
         );
     }
@@ -888,7 +889,7 @@ class PlaceQueryServiceImplTest {
                 .thenThrow(new KakaoClientTimeoutException("timed out", new RuntimeException()));
 
         assertPlaceError(
-                () -> placeQueryService.searchPlaces(request),
+                () -> placeQueryService.searchPlaces(1L, request),
                 PlaceErrorCode.PLACE_EXTERNAL_API_TIMEOUT
         );
     }
@@ -900,7 +901,7 @@ class PlaceQueryServiceImplTest {
                 .thenReturn(response("26338954", "not-number"));
 
         assertPlaceError(
-                () -> placeQueryService.searchPlaces(request),
+                () -> placeQueryService.searchPlaces(1L, request),
                 PlaceErrorCode.PLACE_EXTERNAL_API_ERROR
         );
     }

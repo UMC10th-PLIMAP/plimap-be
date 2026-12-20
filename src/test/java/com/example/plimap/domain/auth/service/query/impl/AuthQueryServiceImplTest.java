@@ -3,6 +3,8 @@ package com.example.plimap.domain.auth.service.query.impl;
 import com.example.plimap.domain.auth.entity.SocialAccount;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.repository.SocialAccountRepository;
+import com.example.plimap.domain.auth.repository.WithdrawnBanRepository;
+import com.example.plimap.global.security.SocialSubjectHasher;
 import com.example.plimap.domain.member.entity.Member;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +19,7 @@ import static org.mockito.Mockito.when;
 class AuthQueryServiceImplTest {
 
     private final SocialAccountRepository socialAccountRepository = mock(SocialAccountRepository.class);
-    private final AuthQueryServiceImpl authQueryService = new AuthQueryServiceImpl(socialAccountRepository);
+    private final AuthQueryServiceImpl authQueryService = new AuthQueryServiceImpl(socialAccountRepository, mock(WithdrawnBanRepository.class), mock(SocialSubjectHasher.class));
 
     @Test
     void memberId로_이메일을_조회한다() {

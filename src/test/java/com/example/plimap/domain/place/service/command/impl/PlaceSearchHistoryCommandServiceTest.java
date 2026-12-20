@@ -44,7 +44,8 @@ class PlaceSearchHistoryCommandServiceTest {
                 placePersistenceService,
                 placeQueryService,
                 placeLocationMetadataService,
-                pinQueryService
+                pinQueryService,
+                mock(com.example.plimap.domain.place.service.command.PlaceBookmarkCommandService.class)
         );
     }
 

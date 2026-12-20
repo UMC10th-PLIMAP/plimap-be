@@ -6,6 +6,7 @@ import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -79,6 +80,41 @@ class RefreshTokenServiceIntegrationTest {
 
         assertThat(rotated).isFalse();
         assertThat(redisTemplate.opsForValue().get(KEY)).isEqualTo("legacy-raw-refresh-token");
+    }
+
+    @Test
+    void 이전_세션의_로그아웃을_재시도해도_새_로그인의_리프레시는_유지된다() {
+        UUID previous = UUID.randomUUID();
+        UUID current = UUID.randomUUID();
+        refreshTokenService.save(MEMBER_ID, "previous-jti", TTL, previous);
+        refreshTokenService.save(MEMBER_ID, "current-jti", TTL, current);
+
+        refreshTokenService.deleteSession(MEMBER_ID, previous);
+        refreshTokenService.delete(MEMBER_ID);
+
+        assertThat(refreshTokenService.rotateIfMatches(MEMBER_ID, "current-jti", "rotated-jti", TTL, current))
+                .isTrue();
+        refreshTokenService.deleteSession(MEMBER_ID, current);
+        assertThat(refreshTokenService.rotateIfMatches(MEMBER_ID, "rotated-jti", "late-jti", TTL, current))
+                .isFalse();
+    }
+
+    @Test
+    void 전환이_꺼져_있으면_기존_JTI는_유지하고_이미_전환한_세션도_계속_회전한다() {
+        UUID sessionId = UUID.randomUUID();
+        refreshTokenService.save(MEMBER_ID, "legacy-jti", TTL);
+
+        assertThat(refreshTokenService.rotateIfMatches(MEMBER_ID, "legacy-jti", "next", TTL, sessionId, false))
+                .isTrue();
+        assertThat(redisTemplate.opsForValue().get(KEY)).isEqualTo("next");
+        assertThat(refreshTokenService.rotateIfMatches(MEMBER_ID, "next", "scoped", TTL, sessionId, true))
+                .isTrue();
+        assertThat(refreshTokenService.rotateIfMatches(MEMBER_ID, "scoped", "rollback", TTL, sessionId, false))
+                .isTrue();
+        assertThat(redisTemplate.opsForValue().get(KEY)).isEqualTo(sessionId + ":rollback");
+
+        refreshTokenService.deleteSession(MEMBER_ID, sessionId);
+        assertThat(redisTemplate.hasKey(KEY)).isFalse();
     }
 
     @Test

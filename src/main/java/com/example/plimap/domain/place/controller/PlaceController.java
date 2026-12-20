@@ -126,11 +126,13 @@ public class PlaceController implements PlaceControllerDocs {
     @Override
     @GetMapping("/search")
     public ResponseEntity<ApiResponse<PlaceResponse.SearchResult>> searchPlaces(
+            @AuthenticationPrincipal AuthMember currentMember,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude
     ) {
         PlaceResponse.SearchResult result = placeQueryService.searchPlaces(
+                currentMember.getMember().getId(),
                 new PlaceRequest.Search(keyword, latitude, longitude)
         );
         return ResponseEntity

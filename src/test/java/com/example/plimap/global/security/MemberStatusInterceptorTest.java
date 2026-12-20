@@ -72,6 +72,8 @@ class MemberStatusInterceptorTest {
         Member member = member(MemberStatus.SUSPENDED, suspendedUntil);
         authenticateAs(member);
         MockHttpServletRequest request = request("GET", "/api/v1/pins/1");
+        org.mockito.Mockito.when(memberCommandService.liftSuspension(MEMBER_ID))
+                .thenReturn(member(MemberStatus.ACTIVE, null));
 
         boolean result = interceptor.preHandle(request, response, new Object());
 

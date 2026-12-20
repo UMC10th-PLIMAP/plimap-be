@@ -4,6 +4,12 @@ set -eu
 case "${PLIMAP_SPRING_AOT_ENABLED:-false}" in
     false) aot_enabled=false ;;
     true)
+        case "${FCM_ENABLED:-false}" in
+            [Tt][Rr][Uu][Ee])
+                echo 'FCM must use the non-AOT runtime.' >&2
+                exit 64
+                ;;
+        esac
         if [ ! -f /app/spring-aot-profile ] || [ "$(cat /app/spring-aot-profile)" != prod ]; then
             echo 'event=SPRING_AOT_CONFIGURATION status=missing_prod_artifact' >&2
             exit 1

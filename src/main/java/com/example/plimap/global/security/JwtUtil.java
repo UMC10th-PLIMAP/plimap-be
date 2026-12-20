@@ -2,6 +2,7 @@ package com.example.plimap.global.security;
 
 import com.example.plimap.domain.auth.entity.AuthMember;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +23,7 @@ public class JwtUtil {
     private static final Duration TEST_ACCESS_TOKEN_EXPIRY = Duration.ofHours(1);
 
     private static final String CLAIM_TOKEN_TYPE = "tokenType";
+    private static final String CLAIM_FCM_SESSION = "fcmSessionId";
     private static final String TOKEN_TYPE_ACCESS = "access";
     private static final String TOKEN_TYPE_REFRESH = "refresh";
 
@@ -32,16 +34,47 @@ public class JwtUtil {
     }
 
     public String createAccessToken(AuthMember authMember) {
-        return createToken(authMember, TOKEN_TYPE_ACCESS, ACCESS_TOKEN_EXPIRY);
+        return createAccessToken(authMember, null);
+    }
+
+    public String createAccessToken(AuthMember authMember, UUID fcmSessionId) {
+        return createToken(authMember, TOKEN_TYPE_ACCESS, ACCESS_TOKEN_EXPIRY, fcmSessionId);
     }
 
     public String createTestAccessToken(AuthMember authMember) {
-        return createToken(authMember, TOKEN_TYPE_ACCESS, TEST_ACCESS_TOKEN_EXPIRY);
+        return createToken(authMember, TOKEN_TYPE_ACCESS, TEST_ACCESS_TOKEN_EXPIRY, null);
     }
 
     public String createRefreshToken(AuthMember authMember) {
-        return createToken(authMember, TOKEN_TYPE_REFRESH, REFRESH_TOKEN_EXPIRY);
+        return createRefreshToken(authMember, null);
     }
+
+    public String createRefreshToken(AuthMember authMember, UUID fcmSessionId) {
+        return createToken(authMember, TOKEN_TYPE_REFRESH, REFRESH_TOKEN_EXPIRY, fcmSessionId);
+    }
+
+    public UUID getFcmSessionId(String token) {
+        return fcmSessionId(parseToken(token));
+    }
+
+    private UUID fcmSessionId(Claims claims) {
+        String value = claims.get(CLAIM_FCM_SESSION, String.class);
+        return value == null ? null : UUID.fromString(value);
+    }
+
+    // 인증 필터가 이미 서명과 유효성을 확인한 Access Token에서만 호출한다.
+    LogoutIdentity authenticatedLogoutIdentity(String token) {
+        Claims claims;
+        try {
+            claims = parseToken(token);
+        } catch (ExpiredJwtException expired) {
+            claims = expired.getClaims();
+        }
+        return new LogoutIdentity(Long.valueOf(claims.getSubject()), fcmSessionId(claims),
+                claims.getId(), claims.getExpiration().toInstant());
+    }
+
+    record LogoutIdentity(Long memberId, UUID sessionId, String jti, Instant expiresAt) {}
 
     public Duration getAccessTokenExpiry() {
         return ACCESS_TOKEN_EXPIRY;
@@ -97,12 +130,14 @@ public class JwtUtil {
     private String createToken(
             AuthMember authMember,
             String tokenType,
-            Duration expiry
+            Duration expiry,
+            UUID fcmSessionId
     ) {
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())
                 .subject(authMember.getUsername())
                 .claim(CLAIM_TOKEN_TYPE, tokenType)
+                .claim(CLAIM_FCM_SESSION, fcmSessionId == null ? null : fcmSessionId.toString())
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expiry.toMillis()))
                 .signWith(secretKey)

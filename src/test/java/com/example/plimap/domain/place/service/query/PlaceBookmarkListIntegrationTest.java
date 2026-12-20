@@ -1,6 +1,8 @@
 package com.example.plimap.domain.place.service.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -89,7 +91,7 @@ class PlaceBookmarkListIntegrationTest {
                 )
         );
         verify(pinQueryService, times(1))
-                .findPinInfosByPlaceIds(List.of(pinPlaceId, noPinPlaceId));
+                .findPinInfosByPlaceIds(eq(List.of(pinPlaceId, noPinPlaceId)), any());
         assertThat(placeRepository.count()).isEqualTo(placeCount);
         assertThat(placeBookmarkRepository.count()).isEqualTo(bookmarkCount);
         assertThat(pinRepository.count()).isEqualTo(pinCount);

@@ -392,6 +392,38 @@ class PlaceOpenApiIntegrationTest {
         assertThat(isNullableSchema(recommendedProperties.path("distanceMeters"))).isFalse();
     }
 
+    @Test
+    void HOT_장소_v2_OpenAPI는_정렬과_응답_계약을_노출한다() throws Exception {
+        JsonNode openApi = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        JsonNode path = openApi.path("paths").path("/api/v2/places/popular");
+        JsonNode operation = path.path("get");
+
+        assertThat(path.has("post")).isFalse();
+        assertThat(operation.path("requestBody").isMissingNode()).isTrue();
+        assertThat(operation.path("description").asText())
+                .contains("12개", "sort=popular", "sort=latest", "HM-04");
+        assertThat(operation.path("tags").get(0).asText()).isEqualTo("Place");
+        assertThat(operation.path("responses").has("200")).isTrue();
+        assertThat(operation.path("responses").has("400")).isTrue();
+        assertThat(operation.path("responses").has("401")).isTrue();
+        assertThat(operation.path("responses").has("502")).isTrue();
+        assertThat(operation.path("responses").has("504")).isTrue();
+        assertThat(enumValues(findParameter(operation, "sort").path("schema")))
+                .containsExactly("popular", "latest");
+        assertThat(findParameter(operation, "latitude").path("required").asBoolean()).isTrue();
+        assertThat(findParameter(operation, "longitude").path("required").asBoolean()).isTrue();
+        JsonNode itemProperties = openApi.path("components").path("schemas")
+                .path("HotPlaceItemV2").path("properties");
+        assertThat(itemProperties.has("albumImageUrl")).isTrue();
+        assertThat(itemProperties.has("distanceMeters")).isTrue();
+        assertThat(itemProperties.path("distanceMeters").path("type").asText()).isEqualTo("integer");
+        assertThat(itemProperties.has("distance")).isFalse();
+        assertThat(itemProperties.has("representativeComment")).isTrue();
+        assertThat(itemProperties.has("activePinCount")).isTrue();
+        assertThat(itemProperties.has("latestPinAt")).isTrue();
+    }
+
     private JsonNode findSearchItemSchema(JsonNode openApi) {
         for (Map.Entry<String, JsonNode> entry :
                 openApi.path("components").path("schemas").properties()) {

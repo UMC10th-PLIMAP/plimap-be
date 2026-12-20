@@ -141,7 +141,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_PIN_PENALTY_REVIEWED_SUCCESS"));
 
-        verify(adminCommandService).reviewPinReport(eq(10L), eq(false));
+        verify(adminCommandService).reviewPinReport(eq(MEMBER_ID), eq(10L), eq(false));
     }
 
     @Test
@@ -155,7 +155,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_PIN_SANCTION_GRANTED_SUCCESS"));
 
-        verify(adminCommandService).grantPinSanction(eq(10L), eq(100L), eq(SuspensionPeriod.THREE_DAYS));
+        verify(adminCommandService).grantPinSanction(eq(MEMBER_ID), eq(10L), eq(100L), eq(SuspensionPeriod.THREE_DAYS));
     }
 
     @Test
@@ -169,7 +169,7 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_MEMBER_SANCTION_GRANTED_SUCCESS"));
 
-        verify(adminCommandService).grantMemberSanction(eq(2L), eq(SuspensionPeriod.PERMANENT), eq(ReportCategory.OTHER), eq("반복 위반"));
+        verify(adminCommandService).grantMemberSanction(eq(MEMBER_ID), eq(2L), eq(SuspensionPeriod.PERMANENT), eq(ReportCategory.OTHER), eq("반복 위반"));
     }
 
     @Test
@@ -215,16 +215,17 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("ADMIN_PROFILE_PENALTY_REVIEWED_SUCCESS"));
 
-        verify(adminCommandService).reviewProfileReport(eq(2L), eq(false));
+        verify(adminCommandService).reviewProfileReport(eq(MEMBER_ID), eq(2L), eq(false));
     }
 
     @Test
     void 신고_누적_게시물_목록_조회에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.ReportedPinItem item = new AdminResponse.ReportedPinItem(
-                1L, "제목", "장소", 2L, "작성자", MemberStatus.ACTIVE, 12, true, Instant.now(), List.of());
-        when(adminQueryService.getReportedPins(PinReportFilter.ALL, 1, 10))
-                .thenReturn(new AdminResponse.ReportedPinPage(List.of(item), 1, 1, 10));
+                1L, "제목", "제목", "가수", "소개글", 30_000, "장소", 2L, "작성자", MemberStatus.ACTIVE, 1,
+                12, true, Instant.now(), List.of());
+        when(adminQueryService.getReportedPins(PinReportFilter.ALL, 1, 20))
+                .thenReturn(new AdminResponse.ReportedPinPage(List.of(item), 1, 1, 20));
 
         mockMvc.perform(get("/api/v1/admin/pins/reports")
                         .header("Authorization", "Bearer " + ACCESS_TOKEN))
@@ -232,14 +233,31 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.code").value("ADMIN_REPORTED_PINS_FETCHED_SUCCESS"))
                 .andExpect(jsonPath("$.result.total").value(1))
                 .andExpect(jsonPath("$.result.items[0].pinId").value(1))
+                .andExpect(jsonPath("$.result.items[0].artist").value("가수"))
+                .andExpect(jsonPath("$.result.items[0].comment").value("소개글"))
+                .andExpect(jsonPath("$.result.items[0].clipStartMs").value(30_000))
+                .andExpect(jsonPath("$.result.items[0].authorPenaltyPoint").value(1))
                 .andExpect(jsonPath("$.result.items[0].autoHidden").value(true));
+    }
+
+    @Test
+    void 신고_누적_게시물_목록의_page가_1보다_작으면_400을_반환한다() throws Exception {
+        // given
+        mockAdminAuth();
+
+        // when & then
+        mockMvc.perform(get("/api/v1/admin/pins/reports")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN)
+                        .param("page", "0"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(adminQueryService);
     }
 
     @Test
     void 회원_목록_조회에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.MemberSummary summary = new AdminResponse.MemberSummary(
-                2L, "닉네임", "이름", MemberStatus.ACTIVE, null, 0, null, Instant.now());
+                2L, "닉네임", "이름", MemberStatus.ACTIVE, 0, null, Instant.now());
         when(adminQueryService.getMembers("검색어", MemberStatus.ACTIVE, 1, 10))
                 .thenReturn(new AdminResponse.MemberPage(List.of(summary), 1, 1, 10));
 
@@ -256,7 +274,7 @@ class AdminControllerTest {
     void 회원_상세_조회에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.MemberDetail detail = new AdminResponse.MemberDetail(
-                2L, "닉네임", "이름", "a@example.com", MemberStatus.ACTIVE, MemberRole.USER, null, 0, null, null, Instant.now());
+                2L, "닉네임", "이름", "a@example.com", MemberStatus.ACTIVE, MemberRole.USER, 0, null, Instant.now());
         when(adminQueryService.getMemberDetail(2L)).thenReturn(detail);
 
         mockMvc.perform(get("/api/v1/admin/members/2")
@@ -270,8 +288,8 @@ class AdminControllerTest {
     void 회원_닉네임_강제_재생성에_성공하면_200을_반환한다() throws Exception {
         mockAdminAuth();
         AdminResponse.MemberDetail detail = new AdminResponse.MemberDetail(
-                2L, "참새", "이름", null, MemberStatus.ACTIVE, MemberRole.USER, null, 0, null, null, Instant.now());
-        when(adminCommandService.regenerateMemberNickname(2L)).thenReturn(detail);
+                2L, "참새", "이름", null, MemberStatus.ACTIVE, MemberRole.USER, 0, null, Instant.now());
+        when(adminCommandService.regenerateMemberNickname(MEMBER_ID, 2L)).thenReturn(detail);
 
         mockMvc.perform(post("/api/v1/admin/members/2/nickname/regenerate")
                         .header("Authorization", "Bearer " + ACCESS_TOKEN))

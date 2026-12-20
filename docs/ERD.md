@@ -2,25 +2,35 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.12.0 | 2026-11-02
+> v0.28.0 | 2026-12-19
 
 ---
 
-## 테이블 목록 (18개)
+## 테이블 목록 (25개)
 
 | 도메인 | 테이블 | 설명 |
 |---|---|---|
 | **member** | member | 회원 프로필, 닉네임, 이름, 소개, 온보딩 상태, 가입 provider·권한·벌점/정지/탈퇴 사유·신고 카운트 |
 |  | member_follow | 회원 간 팔로우 관계 |
+|  | member_block | 회원 간 차단 관계(직접 차단·신고 시 자동 차단), 차단 시 양방향 숨김 |
 |  | social_account | 카카오, 구글, 애플 소셜 계정, 탈퇴 시 연결 끊기용 애플/구글 refresh token(암호화) |
+|  | withdrawn_ban | 탈퇴 후 14일 재가입 제한 기록(HMAC 처리한 소셜 식별값만 저장, 회원과 연결 없음) |
 |  | terms | 이용약관 및 개인정보 처리방침 버전 |
 |  | member_terms_agreement | 회원별 약관 동의 이력 |
 | **place** | place | 장소 검색·주소 검색 또는 지도에서 선택한 장소와 PostGIS 위치 |
 |  | place_search_history | 회원별 최근 선택 장소와 위치 스냅샷 |
 |  | place_bookmark | 회원이 저장한 장소 북마크 |
 | **track** | track | 외부 음악 제공자의 곡 메타데이터 |
+|  | genre_mapping | iTunes 장르 → 플리맵 장르 매핑(ADM-07) |
 |  | place_track | 한 장소에 PIN으로 등록된 곡 묶음과 공개 PIN·하트 수 |
+|  | track_itunes_link | 곡에 연결된 iTunes 곡 ID(싱글·앨범판처럼 여러 개일 수 있음, ADM-07) |
 |  | place_track_like | 장소별 곡에 누른 하트 |
+| **home** | weekly_track_ranking_snapshot | 기준일별 주간 곡 랭킹 스냅샷 |
+|  | weekly_track_ranking_item | 스냅샷별 곡 순위·PIN 수·장소 수·대표 지역·재생 시작 구간 |
+|  | ranking_excluded_track | 관리자가 주간 랭킹 집계에서 뺀 곡(어뷰징 대응) |
+|  | magazine_post | 홈 매거진에 쓰는 인스타그램 게시물(동기화 결과)과 노출 여부 |
+|  | magazine_sync_state | 마지막 매거진 동기화 시각·결과(행 1개) |
+| **todaysong** | today_song | 회원이 기분 이모지와 함께 공유한 곡의 30초 구간, 만료·보관·삭제 정보 |
 | **pin** | pin | 회원이 장소의 곡에 등록한 재생 구간·소개·피드 공개 여부·따봉 수·신고 카운트 |
 |  | tag | PIN 소개에 사용하는 고정 태그 카탈로그 |
 |  | pin_tag | PIN과 태그의 다대다 연결 |
@@ -28,6 +38,10 @@
 | **report** | report | 회원 또는 공개 PIN에 대한 회원 신고 이력 |
 | **notification** | notification | 팔로우·PIN 등록·PIN 좋아요에 대해 수신자에게 전달되는 알림(내소식) |
 | **inquiry** | inquiry | 로그인 여부와 무관하게 접수하는 1:1 문의(카테고리·제목·내용·답변받을 이메일) |
+| **admin** | admin_action_log | 관리자 처리 기록(관리자·액션·대상·결과 요약·메모·IP). 추가만 하고, 회원과 FK로 연결하지 않음 |
+|  | penalty_history | 핀·프로필 벌점 처리 이력(대상·처리 후 누적 벌점·결과·처리 관리자·메모·핀 벌점으로 삭제된 신고 수). 회원 하드 삭제 시 함께 삭제 |
+|  | member_withdrawal_record | 대시보드 탈퇴 통계용 탈퇴 기록(사유·시각만 저장, 회원과 연결 없음) |
+| **pin** | pin_daily_count | 대시보드 일별 핀 등록 수 집계(핀 하드 삭제와 무관하게 유지) |
 
 ---
 
@@ -37,11 +51,14 @@
 member
    ├── 1:N ─ member_follow (팔로워, follower_id)
    ├── 1:N ─ member_follow (팔로잉 대상, following_id)
+   ├── 1:N ─ member_block (차단한 회원, blocker_id)
+   ├── 1:N ─ member_block (차단당한 회원, blocked_id)
    ├── 1:N ─ social_account (소셜 로그인: 카카오/구글/애플)
    ├── 1:N ─ member_terms_agreement ─── N:1 ─ terms (약관 버전별 동의)
    ├── 1:N ─ place_search_history (최근 선택 장소)
    ├── 1:N ─ place_bookmark (장소 북마크)
    ├── 1:N ─ pin (장소에 곡 PIN 등록)
+   ├── 1:N ─ today_song ─── N:1 ─ track (오늘의 곡)
    ├── 1:N ─ place_track_like (장소별 곡 하트)
    ├── 1:N ─ pin_like (개별 PIN 따봉)
    ├── 1:N ─ report (신고자)
@@ -60,7 +77,13 @@ place
                           │             └─ 1:N ─ notification (PIN 등록·좋아요 알림, nullable)
                           └─ 1:N ─ place_track_like ─── N:1 ─ member (하트)
 
+weekly_track_ranking_snapshot
+   └── 1:N ─ weekly_track_ranking_item ─── N:1 ─ track (주간 곡 랭킹)
+ranking_excluded_track ─── 1:1 ─ track (랭킹 제외 곡)
+magazine_post, magazine_sync_state (독립 테이블, 인스타그램 동기화)
+
 member ─── N:N ─ member (via member_follow, 자기참조 팔로우)
+member ─── N:N ─ member (via member_block, 자기참조 차단)
 member ─── N:N ─ terms (via member_terms_agreement)
 member ─── N:N ─ place (via place_bookmark)
 member ─── N:N ─ place_track (via place_track_like)
@@ -77,7 +100,7 @@ pin ─── 1:N ─ notification (PIN 등록·좋아요 알림, nullable)
 
 ~~~java
 MemberStatus: ACTIVE, SUSPENDED, WITHDRAWN
-MemberRole: USER, ADMIN
+MemberRole: USER, ADMIN, TESTER
 WithdrawalReason: VOLUNTARY, PENALTY
 AuthProvider: KAKAO, GOOGLE, APPLE
 TermsType: SERVICE, PRIVACY, LOCATION, MARKETING
@@ -91,27 +114,42 @@ NicknameCheckFailReason: TOO_SHORT, TOO_LONG, INVALID_FORMAT,
 ReportCategory: PERSONAL_INFORMATION_EXPOSURE, OBSCENE_OR_HARMFUL,
                 ABUSE_OR_HATE_SPEECH, COMMERCIAL_OR_PROMOTIONAL,
                 OTHER
-NotificationType: FOLLOW, PIN_CREATED, PIN_LIKED
+NotificationType: FOLLOW, PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED
+TodaySongStatus: ACTIVE, ARCHIVED, DELETED
 InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
                  PIN_REGISTRATION_OR_PLAYBACK_ERROR, REPORT_SANCTION_APPEAL,
                  APP_BUG_OR_ERROR, OTHER
+AdminAction: PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS,
+             PROFILE_PENALTY, NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE,
+             MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE,
+             GENRE_MAPPING_CHANGE, TRACK_GENRE_OVERRIDE,
+             TRACK_VIDEO_CHANGE, TRACK_PLAYBACK_FAILURE_CLEAR,
+             MAGAZINE_VISIBILITY, MAGAZINE_SYNC
+AdminActionTargetType: PIN, MEMBER, TRACK, GENRE_MAPPING, MAGAZINE_POST
+MagazineSyncStatus: SUCCESS, FAILED
 ~~~
 
 | Enum | 표현하는 상태 | 저장 방식 |
 |---|---|---|
-| `MemberStatus` | 회원의 정상 이용·정지·탈퇴 상태 | `member.status`에 저장 |
+| `MemberStatus` | 회원의 정상 이용·정지 상태. `WITHDRAWN`은 이전 정책(소프트 삭제) 탈퇴자와 재가입 제한 응답에만 쓰며, 현재 탈퇴는 회원을 하드 삭제한다 | `member.status`에 저장 |
 | `PlaceSource` | 장소가 외부 장소 검색·주소 검색·지도 직접 선택 중 어느 경로로 만들어졌는지 구분 | `place.source`에 저장 |
 | `PinSortType` | 장소별 곡에 등록된 PIN 목록을 인기순·최신순 중 어떤 기준으로 조회할지 표현 | API 요청용, DB에 저장하지 않음 |
 | `PlaceTrackSort` | 장소의 곡 목록을 인기순·최신순 중 어떤 기준으로 조회할지 표현 | API 요청용, DB에 저장하지 않음 |
 | `AvailabilityStatus` | 현재 위치와 장소·기존 PIN 상태를 바탕으로 PIN 등록 가능 여부와 불가 사유를 표현 | API 응답용 계산값, DB에 저장하지 않음 |
 | `NicknameCheckFailReason` | 닉네임 사용 불가 사유를 길이·형식·금칙어·중복 기준으로 표현 | API 응답용 계산값, DB에 저장하지 않음 |
-| `MemberRole` | 회원이 일반 사용자인지 관리자인지 구분 | `member.role`에 저장 |
-| `WithdrawalReason` | 탈퇴가 자발적 탈퇴인지 벌점 4점 누적에 의한 자동 탈퇴인지 구분(재가입 허용 여부를 가름) | `member.withdrawal_reason`에 저장 |
-| `AuthProvider` | 회원이 인증한 소셜 로그인 제공자 | `social_account.provider`에 저장, 최초 가입 provider는 `member.join_provider`에 별도 보존 |
+| `MemberRole` | 일반 회원, 관리자, 핀 등록·열람 예외를 가진 테스트 회원 | `member.role`에 저장 |
+| `WithdrawalReason` | (사용 중단) 이전 정책의 탈퇴 사유. 앱 코드에서 제거했고 컬럼은 후속 Migration에서 삭제 | `member.withdrawal_reason`(사용 중단) |
+| `AuthProvider` | 회원이 인증한 소셜 로그인 제공자 | `social_account.provider`에 저장 (`member.join_provider`는 사용 중단, 후속 Migration에서 삭제) |
 | `TermsType` | 약관이 서비스 이용약관인지 개인정보 처리방침인지 구분 | `terms.type`에 저장 |
 | `PinRegistrationStatus` | 현재 위치와 장소·기존 PIN 상태를 바탕으로 PIN 등록 가능 여부와 불가 사유를 표현 | API 응답용 계산값, DB에 저장하지 않음 |
 | `ReportCategory` | 개인정보 노출·음란/유해·욕설/혐오 표현·상업적/홍보성·기타 신고 사유 | `report.category`에 저장 |
-| `NotificationType` | 알림이 팔로우·PIN 등록·PIN 좋아요 중 어떤 이벤트로 생성됐는지 구분 | `notification.type`에 저장 |
+| `NotificationType` | 팔로우, PIN 등록, 좋아요, 저장 및 소식 등 인앱 알림 유형 구분 | `notification.type`에 저장 |
+| `TodaySongStatus` | 오늘의 곡 게시 상태 | `today_song.status`에 저장 |
+| `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
+| `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인, 주간 랭킹 제외·해제, 장르 매핑·곡 장르 지정) | `admin_action_log.action`에 저장 |
+| `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
+| `PenaltyTargetType` | 벌점 처리 대상이 핀인지 프로필인지 구분 | `penalty_history.target_type`에 저장 |
+| `PenaltySanction` | 벌점 처리 결과(1·3·5일 정지, 자동 탈퇴, v1 영구 제재) | `penalty_history.sanction`에 저장 |
 | `InquiryCategory` | 계정 정지/탈퇴·로그인/인증 오류·PIN 등록/재생 오류·신고/제재 이의제기·앱 버그/오류·기타 문의 사유 | `inquiry.category`에 저장 |
 
 음악 제공자는 화면에서 특정 서비스가 확정되지 않았으므로 track.provider에 문자열로 저장하고,
@@ -119,7 +157,7 @@ InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
 
 PIN의 피드 공개 여부는 두 가지 값만 필요하므로 Enum 대신 `pin.is_feed_public` Boolean 컬럼에 저장한다.
 
-알림은 `type`에 따라 대상 PIN 존재 여부가 갈린다. `FOLLOW`는 `pin_id`가 `NULL`이어야 하고, `PIN_CREATED`·`PIN_LIKED`는 `pin_id`가 필수다(`chk_notification_pin_required`).
+알림은 `type`에 따라 행위자와 대상 PIN 존재 여부가 갈린다. 첫 저장은 둘 다 필요하고, 누적 저장 마일스톤은 PIN과 `save_count`만 필요하다. 소식 알림에는 행위자와 PIN이 없다.
 
 ---
 
@@ -155,6 +193,8 @@ CREATE TABLE member
     last_penalty_category    TEXT,
     last_penalty_detail      TEXT,
     last_penalty_period      TEXT,
+    is_internal              BOOLEAN     NOT NULL DEFAULT FALSE,
+    last_active_at           TIMESTAMPTZ,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at               TIMESTAMPTZ,
@@ -184,7 +224,7 @@ CREATE TABLE member
     CONSTRAINT chk_member_suspended_until_status
         CHECK (suspended_until IS NULL OR status = 'SUSPENDED'),
     CONSTRAINT chk_member_role
-        CHECK (role IN ('USER', 'ADMIN')),
+        CHECK (role IN ('USER', 'ADMIN', 'TESTER')),
     CONSTRAINT chk_member_report_count
         CHECK (report_count >= 0),
     CONSTRAINT chk_member_last_penalty_category
@@ -233,6 +273,23 @@ CREATE TABLE member_follow
 
 CREATE INDEX idx_member_follow_following_id ON member_follow (following_id);
 
+CREATE TABLE member_block
+(
+    blocker_id BIGINT      NOT NULL,
+    blocked_id BIGINT      NOT NULL,
+    source     VARCHAR(10) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_member_block PRIMARY KEY (blocker_id, blocked_id),
+    CONSTRAINT fk_member_block_blocker
+        FOREIGN KEY (blocker_id) REFERENCES member (id) ON DELETE CASCADE,
+    CONSTRAINT fk_member_block_blocked
+        FOREIGN KEY (blocked_id) REFERENCES member (id) ON DELETE CASCADE,
+    CONSTRAINT chk_member_block_self CHECK (blocker_id <> blocked_id),
+    CONSTRAINT chk_member_block_source CHECK (source IN ('MANUAL', 'REPORT'))
+);
+
+CREATE INDEX idx_member_block_blocked_id ON member_block (blocked_id, blocker_id);
+
 CREATE TABLE social_account
 (
     id               BIGINT GENERATED BY DEFAULT AS IDENTITY,
@@ -256,6 +313,20 @@ CREATE TABLE social_account
 
 CREATE INDEX idx_social_account_member
     ON social_account (member_id);
+
+CREATE TABLE withdrawn_ban
+(
+    provider     VARCHAR(20) NOT NULL,
+    subject_hash VARCHAR(64) NOT NULL,  -- HMAC-SHA256(provider:providerSubject)
+    reason       VARCHAR(20) NOT NULL,  -- VOLUNTARY / PENALTY (운영 통계용)
+    banned_at    TIMESTAMPTZ NOT NULL,
+    expires_at   TIMESTAMPTZ NOT NULL,  -- banned_at + 14일
+    CONSTRAINT pk_withdrawn_ban PRIMARY KEY (provider, subject_hash),
+    CONSTRAINT chk_withdrawn_ban_provider CHECK (provider IN ('KAKAO', 'GOOGLE', 'APPLE')),
+    CONSTRAINT chk_withdrawn_ban_reason CHECK (reason IN ('VOLUNTARY', 'PENALTY'))
+);
+
+CREATE INDEX idx_withdrawn_ban_expires_at ON withdrawn_ban (expires_at);
 
 CREATE TABLE terms
 (
@@ -459,10 +530,13 @@ CREATE TABLE track
     album_image_url   VARCHAR(1000),
     preview_url       VARCHAR(1000),
     duration_ms       INTEGER,
+    itunes_genre      VARCHAR(100),  -- 곡 관리(ADM-07)용 iTunes primaryGenreName, 이전에 만든 곡은 null
+    genre_override_id BIGINT,        -- 곡 단위 지정 장르(genre.id), 매핑 표보다 우선
     created_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_track PRIMARY KEY (id),
     CONSTRAINT uk_track_provider_id UNIQUE (provider, provider_track_id),
+    CONSTRAINT fk_track_genre_override FOREIGN KEY (genre_override_id) REFERENCES genre (id),
     CONSTRAINT chk_track_duration
         CHECK (duration_ms IS NULL OR duration_ms >= 0)
 );
@@ -472,6 +546,36 @@ CREATE INDEX idx_track_title_ci
 
 CREATE INDEX idx_track_artist_ci
     ON track (lower(artist_name));
+
+-- 곡에 연결된 iTunes 곡 ID(ADM-07). 싱글판·앨범판처럼 ID가 달라도 같은 영상이면 한 곡이 되므로 모두 남긴다.
+-- iTunes 곡 ID 하나는 곡 하나에만 연결한다(먼저 연결된 곡 유지).
+CREATE TABLE track_itunes_link
+(
+    itunes_track_id BIGINT      NOT NULL,
+    track_id        BIGINT      NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_track_itunes_link PRIMARY KEY (itunes_track_id),
+    CONSTRAINT fk_track_itunes_link_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_track_itunes_link_track_id
+    ON track_itunes_link (track_id);
+
+CREATE INDEX idx_track_itunes_genre
+    ON track (itunes_genre);
+
+-- 곡 장르 결정 우선순위: track.genre_override_id → genre_mapping → 없음(장르 집계 제외)
+-- genre_id가 null이면 '매핑 안 함'으로 정한 장르, 행이 없으면 아직 정하지 않은 장르다.
+-- 처음 만들 때 iTunes 장르 25개의 기본 매핑(ADM-07 부록)을 updated_by = 0(배포 시 입력)으로 넣는다.
+CREATE TABLE genre_mapping
+(
+    itunes_genre VARCHAR(100) NOT NULL,
+    genre_id     BIGINT,
+    updated_by   BIGINT       NOT NULL,
+    updated_at   TIMESTAMPTZ  NOT NULL,
+    CONSTRAINT pk_genre_mapping PRIMARY KEY (itunes_genre),
+    CONSTRAINT fk_genre_mapping_genre FOREIGN KEY (genre_id) REFERENCES genre (id)
+);
 
 CREATE TABLE place_track
 (
@@ -542,6 +646,8 @@ CREATE TABLE pin
     is_feed_public BOOLEAN      NOT NULL DEFAULT TRUE,
     like_count     INTEGER      NOT NULL DEFAULT 0,
     report_count   INTEGER      NOT NULL DEFAULT 0,
+    registered_on  DATE,         -- 등록일(KST). 제한 도입 전 핀은 NULL
+    daily_limit_applies BOOLEAN NOT NULL DEFAULT TRUE, -- 등록 당시 하루 1회 한도 적용 여부
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at     TIMESTAMPTZ,
@@ -564,6 +670,15 @@ CREATE TABLE pin
 CREATE UNIQUE INDEX uk_pin_member_place_active
     ON pin (member_id, place_id)
     WHERE deleted_at IS NULL;
+
+-- 일반 등록에 하루 1회 한도를 적용한다. 삭제된 핀도 그날 등록으로 센다.
+CREATE UNIQUE INDEX uk_pin_member_registered_on
+    ON pin (member_id, registered_on)
+    WHERE daily_limit_applies;
+
+CREATE INDEX idx_pin_member_registered_on
+    ON pin (member_id, registered_on)
+    WHERE registered_on IS NOT NULL;
 
 CREATE INDEX idx_pin_place_created
     ON pin (place_id, created_at DESC)
@@ -717,9 +832,10 @@ CREATE TABLE notification
 (
     id           BIGINT GENERATED BY DEFAULT AS IDENTITY,
     recipient_id BIGINT      NOT NULL,
-    actor_id     BIGINT      NOT NULL,
+    actor_id     BIGINT,
     pin_id       BIGINT,
     type         TEXT        NOT NULL,
+    save_count   INTEGER,
     read_at      TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -731,16 +847,35 @@ CREATE TABLE notification
     CONSTRAINT fk_notification_pin
         FOREIGN KEY (pin_id) REFERENCES pin (id) ON DELETE RESTRICT,
     CONSTRAINT chk_notification_type
-        CHECK (type IN ('FOLLOW', 'PIN_CREATED', 'PIN_LIKED')),
+        CHECK (type IN ('FOLLOW', 'PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED', 'PIN_SAVE_MILESTONE',
+                        'WELCOME', 'FIRST_PIN_REMINDER', 'REPORT_RESOLVED', 'SUSPENSION_LIFTED')),
+    CONSTRAINT chk_notification_actor_required
+        CHECK ((actor_id IS NOT NULL) = (type IN ('FOLLOW', 'PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED'))),
     CONSTRAINT chk_notification_pin_required
+        CHECK ((pin_id IS NOT NULL) = (type IN ('PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED', 'PIN_SAVE_MILESTONE'))),
+    CONSTRAINT chk_notification_save_count
         CHECK (
-            (type = 'FOLLOW' AND pin_id IS NULL)
-            OR (type IN ('PIN_CREATED', 'PIN_LIKED') AND pin_id IS NOT NULL)
+            (type = 'PIN_SAVE_MILESTONE' AND save_count IS NOT NULL AND save_count IN (5, 10, 50, 100))
+            OR (type <> 'PIN_SAVE_MILESTONE' AND save_count IS NULL)
         )
 );
 
 CREATE INDEX idx_notification_recipient_latest
     ON notification (recipient_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_notification_retention ON notification (created_at, id);
+
+CREATE TABLE notification_settings (
+    member_id BIGINT NOT NULL,
+    like_and_save_enabled BOOLEAN NOT NULL DEFAULT true,
+    follow_enabled BOOLEAN NOT NULL DEFAULT true,
+    like_and_save_enabled_since TIMESTAMPTZ,
+    follow_enabled_since TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_notification_settings PRIMARY KEY (member_id),
+    CONSTRAINT fk_notification_settings_member FOREIGN KEY (member_id) REFERENCES member(id) ON DELETE CASCADE
+);
 
 -- ============================================
 -- 7. INQUIRY
@@ -781,6 +916,255 @@ CREATE TABLE inquiry
 CREATE INDEX idx_inquiry_member_id ON inquiry (member_id);
 ~~~
 
+### today_song
+
+작성자와 곡을 연결하고, 등록 시 선택한 `itunes_track_id`를 상세 재생 실패 보고에 제공한다.
+공개 상태는 `status = ACTIVE`이고 현재 시각이 `expires_at`보다 이른 경우다.
+만료 시각은 등록 시각으로부터 24시간 뒤이며, 보관·삭제 시각은 해당 상태로 바뀔 때 기록한다.
+
+~~~sql
+CREATE TABLE today_song
+(
+    id              BIGINT GENERATED BY DEFAULT AS IDENTITY,
+    member_id       BIGINT       NOT NULL,
+    track_id        BIGINT       NOT NULL,
+    itunes_track_id BIGINT       NOT NULL,
+    clip_start_ms   INTEGER      NOT NULL,
+    mood_emoji_id   VARCHAR(32)  NOT NULL,
+    status          VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE',
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at      TIMESTAMPTZ  NOT NULL,
+    archived_at     TIMESTAMPTZ,
+    deleted_at      TIMESTAMPTZ,
+    CONSTRAINT pk_today_song PRIMARY KEY (id),
+    CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE,
+    CONSTRAINT fk_today_song_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE RESTRICT,
+    CONSTRAINT chk_today_song_itunes_track_id CHECK (itunes_track_id > 0),
+    CONSTRAINT chk_today_song_clip_start CHECK (clip_start_ms >= 0),
+    CONSTRAINT chk_today_song_status CHECK (
+        (status = 'ACTIVE' AND archived_at IS NULL AND deleted_at IS NULL)
+        OR (status = 'ARCHIVED' AND archived_at IS NOT NULL AND deleted_at IS NULL)
+        OR (status = 'DELETED' AND archived_at IS NULL AND deleted_at IS NOT NULL)
+    )
+);
+
+CREATE INDEX idx_today_song_member_status_expiry ON today_song (member_id, status, expires_at);
+CREATE INDEX idx_today_song_member_archived_at ON today_song (member_id, archived_at)
+    WHERE archived_at IS NOT NULL;
+~~~
+
+---
+
+### weekly_track_ranking_snapshot / weekly_track_ranking_item
+
+`weekly_track_ranking_snapshot`은 기준일(`base_date`)별 주간 곡 랭킹을 저장한다.
+`weekly_track_ranking_item`은 스냅샷에 속한 곡의 순위, PIN 수, 장소 수, 대표 지역, 기타 장소 수와 재생 시작 시점(ms)을 저장한다.
+스냅샷과 순위 항목은 1:N, 기존 `track`과 순위 항목은 1:N 관계이며, 항목의 두 FK는 모두 필수다.
+`pin`·`place`에는 직접 FK를 두지 않고 집계값과 대표 지역을 저장한다. 두 FK는 `ON DELETE`·`ON UPDATE`를 지정하지 않아 기본 `NO ACTION`을 따른다.
+
+기준일은 `uk_weekly_track_ranking_snapshot_base_date`로 유일하며,
+동일 스냅샷 내 순위와 곡은 각각 `uk_weekly_track_ranking_item_snapshot_rank`, `uk_weekly_track_ranking_item_snapshot_track`으로 중복을 막는다.
+PK와 UNIQUE 제약에 따른 인덱스 외에 `idx_weekly_track_ranking_item_track_id`로 곡별 항목 조회를 지원한다.
+
+두 테이블의 `id`는 IDENTITY로 생성되며 PK이므로 NULL을 허용하지 않는다.
+대표 지역 코드·이름만 NULL을 허용하고, 나머지 컬럼은 모두 필수다.
+스냅샷의 `created_at`·`updated_at`은 `CURRENT_TIMESTAMP`를 기본값으로 가지며 Entity에서는 `BaseEntity`의 JPA Auditing으로 관리한다.
+그 외 일반 컬럼에는 DB 기본값이 없고, 순위 항목에는 생성·수정 시각 및 Soft Delete 컬럼이 없다.
+순위 범위(1~9), PIN 수(양수), 장소 수(1~PIN 수), 기타 장소 수(0~장소 수), 재생 시작 시점(0 이상)은 아래 CHECK 제약으로 보장한다.
+
+~~~sql
+CREATE TABLE weekly_track_ranking_snapshot
+(
+    id         BIGINT GENERATED BY DEFAULT AS IDENTITY,
+    base_date  DATE        NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_weekly_track_ranking_snapshot PRIMARY KEY (id),
+    CONSTRAINT uk_weekly_track_ranking_snapshot_base_date UNIQUE (base_date)
+);
+
+CREATE TABLE weekly_track_ranking_item
+(
+    id                         BIGINT GENERATED BY DEFAULT AS IDENTITY,
+    snapshot_id                BIGINT       NOT NULL,
+    track_id                   BIGINT       NOT NULL,
+    rank                       SMALLINT     NOT NULL,
+    pin_count                  BIGINT       NOT NULL,
+    place_count                BIGINT       NOT NULL,
+    representative_region_code VARCHAR(20),
+    representative_region      VARCHAR(100),
+    other_place_count          BIGINT       NOT NULL,
+    clip_start_ms              INTEGER      NOT NULL,
+    CONSTRAINT pk_weekly_track_ranking_item PRIMARY KEY (id),
+    CONSTRAINT fk_weekly_track_ranking_item_snapshot
+        FOREIGN KEY (snapshot_id) REFERENCES weekly_track_ranking_snapshot (id),
+    CONSTRAINT fk_weekly_track_ranking_item_track
+        FOREIGN KEY (track_id) REFERENCES track (id),
+    CONSTRAINT uk_weekly_track_ranking_item_snapshot_rank UNIQUE (snapshot_id, rank),
+    CONSTRAINT uk_weekly_track_ranking_item_snapshot_track UNIQUE (snapshot_id, track_id),
+    CONSTRAINT chk_weekly_track_ranking_item_rank CHECK (rank BETWEEN 1 AND 9),
+    CONSTRAINT chk_weekly_track_ranking_item_pin_count CHECK (pin_count > 0),
+    CONSTRAINT chk_weekly_track_ranking_item_place_count CHECK (place_count BETWEEN 1 AND pin_count),
+    CONSTRAINT chk_weekly_track_ranking_item_other_place_count CHECK (other_place_count BETWEEN 0 AND place_count),
+    CONSTRAINT chk_weekly_track_ranking_item_clip_start_ms CHECK (clip_start_ms >= 0)
+);
+
+CREATE INDEX idx_weekly_track_ranking_item_track_id ON weekly_track_ranking_item (track_id);
+~~~
+
+### ranking_excluded_track
+
+관리자가 어뷰징(특정 곡 반복 등록 등) 대응으로 주간 랭킹에서 뺀 곡이다(ADM-06).
+랭킹 배치는 집계 전에 이 곡들을 거르며, 이미 만든 스냅샷은 다시 만들지 않는다. 제외를 해제하면 행을 지운다.
+처리 관리자 계정이 지워져도 기록은 남아야 하므로 `admin_id`에는 FK를 두지 않는다.
+
+~~~sql
+CREATE TABLE ranking_excluded_track
+(
+    track_id   BIGINT      NOT NULL,
+    admin_id   BIGINT      NOT NULL,
+    reason     VARCHAR(200),
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_ranking_excluded_track PRIMARY KEY (track_id),
+    CONSTRAINT fk_ranking_excluded_track_track FOREIGN KEY (track_id) REFERENCES track (id)
+);
+~~~
+
+### magazine_post / magazine_sync_state
+
+홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물이다(ADM-06).
+게시물은 동기화로만 만들고 고치며, 관리자는 `visible`만 바꾼다. 새 게시물은 노출 ON으로 들어오고, 인스타그램에서 지운 게시물은 다음 동기화에서 지운다.
+인스타그램 CDN 이미지 주소는 만료되므로 `thumbnail_url`·`image_urls`는 동기화할 때마다 덮어쓴다.
+`title`은 캡션 첫 줄이 `-`이고 그다음 줄에 문구가 있을 때(같은 줄 `- 문구`도 허용) 그 문구로 채운다. 슬롯은 저장하지 않고, 노출 게시물을 게시일 최신순으로 4개까지 배정해 조회 시 계산한다.
+`magazine_sync_state`는 마지막 동기화 결과를 담는 행 하나(`id = 1`)이며, 여러 인스턴스의 동기화를 이 행 잠금으로 순서대로 반영한다.
+
+~~~sql
+CREATE TABLE magazine_post
+(
+    id            BIGSERIAL,
+    instagram_id  VARCHAR(64) NOT NULL,
+    caption       TEXT,
+    title         VARCHAR(200),
+    media_type    VARCHAR(20) NOT NULL,
+    thumbnail_url TEXT,
+    image_urls    TEXT[]      NOT NULL DEFAULT '{}',
+    permalink     TEXT        NOT NULL,
+    posted_at     TIMESTAMPTZ NOT NULL,
+    visible       BOOLEAN     NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ NOT NULL,
+    updated_at    TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_magazine_post PRIMARY KEY (id),
+    CONSTRAINT uk_magazine_post_instagram_id UNIQUE (instagram_id)
+);
+
+CREATE INDEX idx_magazine_post_posted_at ON magazine_post (posted_at DESC);
+
+-- 마지막 동기화 결과. 행은 id = 1 하나만 둔다.
+CREATE TABLE magazine_sync_state
+(
+    id             SMALLINT    NOT NULL,
+    last_synced_at TIMESTAMPTZ,
+    last_status    VARCHAR(20),
+    last_error     VARCHAR(500),
+    applied_generation BIGINT  NOT NULL DEFAULT 0,
+    CONSTRAINT pk_magazine_sync_state PRIMARY KEY (id),
+    CONSTRAINT ck_magazine_sync_state_single_row CHECK (id = 1)
+);
+
+INSERT INTO magazine_sync_state (id) VALUES (1);
+
+-- 동기화 실행 순번. 조회 전에 발급하고, applied_generation보다 작은 실행의 목록은 반영하지 않는다.
+CREATE SEQUENCE magazine_sync_generation_seq;
+~~~
+
+### admin_action_log
+
+관리자 활동 로그(ADM-08)다. 처리와 같은 트랜잭션에서 저장하므로 저장이 실패하면 처리도 롤백된다.
+대상 회원이 탈퇴(하드 삭제)하거나 관리자 계정이 지워져도 남아야 하므로 `admin_id`·`target_member_id`에 FK를 두지 않는다.
+`target_member_id`는 대상 회원으로 로그를 찾기 위한 값으로, 핀 제재는 작성자 ID를 담고 핀 신고 반려는 비운다.
+이메일 원문·사진 URL 같은 개인정보는 저장하지 않는다.
+
+~~~sql
+CREATE TABLE admin_action_log
+(
+    id               BIGSERIAL PRIMARY KEY,
+    admin_id         BIGINT       NOT NULL,
+    action           VARCHAR(40)  NOT NULL,
+    target_type      VARCHAR(20)  NOT NULL,
+    target_id        VARCHAR(100) NOT NULL,
+    target_member_id BIGINT,
+    summary          VARCHAR(200),
+    memo             VARCHAR(200),
+    ip               VARCHAR(45),
+    created_at       TIMESTAMPTZ  NOT NULL
+);
+
+CREATE INDEX idx_admin_action_log_created_at ON admin_action_log (created_at);
+CREATE INDEX idx_admin_action_log_target ON admin_action_log (target_type, target_id);
+CREATE INDEX idx_admin_action_log_target_member_id ON admin_action_log (target_member_id);
+~~~
+
+### penalty_history
+
+벌점 이력(ADM-05)이다. 핀·프로필 벌점 처리(v1 제재·v2 처리)와 같은 트랜잭션에서 한 줄씩 추가한다.
+벌점은 초기화되지 않으므로 전체 이력을 보여 준다. 회원 탈퇴는 하드 삭제라 `ON DELETE CASCADE`로 함께 지운다.
+처리 관리자 계정이 지워져도 이력은 남아야 하므로 `admin_id`에는 FK를 두지 않는다.
+
+~~~sql
+CREATE TABLE penalty_history
+(
+    id          BIGSERIAL PRIMARY KEY,
+    member_id   BIGINT      NOT NULL,
+    target_type VARCHAR(10) NOT NULL,
+    target_id   BIGINT      NOT NULL,
+    point_after INT         NOT NULL,
+    sanction    VARCHAR(20) NOT NULL,
+    admin_id    BIGINT      NOT NULL,
+    memo        VARCHAR(200),
+    resolved_report_count INT NOT NULL DEFAULT 0, -- 핀 벌점으로 핀과 함께 삭제된 신고 수
+    created_at  TIMESTAMPTZ NOT NULL,
+    CONSTRAINT fk_penalty_history_member
+        FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_penalty_history_member_id_created_at ON penalty_history (member_id, created_at);
+~~~
+
+### member_withdrawal_record
+
+대시보드의 이번 달 탈퇴 수(ADM-01)를 위한 기록이다. `withdrawn_ban`은 14일 뒤 지워지므로 따로 남긴다.
+자발적 탈퇴·벌점 자동 탈퇴 때 회원 하드 삭제와 같은 트랜잭션에서 한 줄씩 추가한다.
+회원을 특정할 수 있는 값은 저장하지 않고 사유(`WithdrawnBanReason`)와 시각만 둔다. 내부 계정·관리자의 탈퇴는 남기지 않는다.
+
+~~~sql
+CREATE TABLE member_withdrawal_record
+(
+    id           BIGSERIAL PRIMARY KEY,
+    reason       VARCHAR(20) NOT NULL,
+    withdrawn_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT chk_member_withdrawal_record_reason CHECK (reason IN ('VOLUNTARY', 'PENALTY'))
+);
+
+CREATE INDEX idx_member_withdrawal_record_withdrawn_at ON member_withdrawal_record (withdrawn_at);
+~~~
+
+### pin_daily_count
+
+대시보드 일별 핀 등록 수(ADM-01)를 위한 집계다. 회원 탈퇴는 핀을 하드 삭제하므로 핀 행을 세면 지난 날짜의 수가 줄어든다.
+핀을 등록할 때 같은 트랜잭션에서 등록일(KST) 행에 1을 더한다. 내부 계정·관리자의 핀은 더하지 않는다.
+처음 만들 때 남아 있는 핀(삭제된 핀 포함)으로 지난 날짜를 채웠다.
+
+~~~sql
+CREATE TABLE pin_daily_count
+(
+    registered_on DATE NOT NULL,
+    pin_count     INT  NOT NULL,
+    CONSTRAINT pk_pin_daily_count PRIMARY KEY (registered_on),
+    CONSTRAINT chk_pin_daily_count_pin_count CHECK (pin_count >= 0)
+);
+~~~
+
 ---
 
 ## 변경 이력
@@ -808,3 +1192,91 @@ CREATE INDEX idx_inquiry_member_id ON inquiry (member_id);
 | 0.11.0 | 2026-08-12 | 관리자가 기간·사유를 직접 선택/작성하는 최종 제재 API를 위해 member에 `last_penalty_category`·`last_penalty_detail` 컬럼과 `report`와 동일한 카테고리·detail 정합성 제약 추가 |
 | 0.11.1 | 2026-08-13 | 프론트가 "누적 N회차 (N일 정지)" 형태로 제재 상태를 표시할 수 있도록 member에 `last_penalty_period` 컬럼과 `SuspensionPeriod` 값 제약 추가 |
 | 0.12.0 | 2026-11-02 | 회원 탈퇴 시 애플/구글 연결을 끊기(revoke) 위해 social_account에 provider refresh token을 AES-GCM으로 암호화해 담는 `encrypted_refresh_token` 컬럼 추가. 카카오는 어드민 키로 연결을 끊으므로 저장하지 않음 |
+| 0.13.0 | 2026-11-29 | 오늘의 곡 등록·상세·보관·삭제를 위한 `today_song` 테이블 추가 |
+| 0.14.0 | 2026-12-01 | 주간 곡 랭킹 스냅샷·순위 항목 테이블과 관계도, 기준일·스냅샷 내 순위 및 곡 유일성, CHECK 제약과 인덱스 반영 |
+| 0.14.1 | 2026-12-02 | 탈퇴 하드 삭제로 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼을 앱에서 더 이상 읽고 쓰지 않음. 무중단 배포 중 기존 revision이 이 컬럼을 쓰므로, 기존 revision이 트래픽·롤백 대상에서 빠진 뒤 후속 Migration으로 삭제 (정책 8) |
+| 0.15.0 | 2026-12-03 | 관리자 활동 로그 `admin_action_log` 테이블과 `AdminAction`·`AdminActionTargetType` Enum 추가 (ADM-08) |
+| 0.16.0 | 2026-12-07 | member에 내부 계정 `is_internal`·최근 접속 `last_active_at` 컬럼 추가, 벌점 이력 `penalty_history` 테이블과 `PenaltyTargetType`·`PenaltySanction` Enum 추가 (ADM-05) |
+| 0.17.0 | 2026-12-07 | 대시보드 탈퇴 통계용 `member_withdrawal_record` 테이블, 일별 핀 등록 수 `pin_daily_count` 테이블 추가 (ADM-01) |
+| 0.18.0 | 2026-12-08 | 주간 랭킹 제외 곡 `ranking_excluded_track` 테이블과 `AdminAction`(랭킹 제외·해제)·`AdminActionTargetType.TRACK` 추가 (ADM-06) |
+| 0.19.0 | 2026-12-08 | track에 iTunes 장르 `itunes_genre` 컬럼, 곡별 iTunes 곡 ID 연결 `track_itunes_link` 테이블 추가 (ADM-07 선행) |
+| 0.20.0 | 2026-12-08 | 장르 매핑 `genre_mapping` 테이블, track 곡 단위 장르 `genre_override_id`·`idx_track_itunes_genre` 추가 (ADM-07) |
+| 0.21.0 | 2026-12-08 | 관리자 활동 로그 `action`에 곡 영상 교체·재생 실패 캐시 초기화 값 추가, track `provider_track_id`는 관리자 영상 교체로만 변경 (ADM-07) |
+| 0.22.0 | 2026-12-08 | `MemberRole.TESTER`와 역할 CHECK 제약 추가. TESTER의 500m 밖 PIN 등록·열람과 하루 여러 건 등록을 허용하고, `pin.daily_limit_applies`와 부분 유니크 인덱스로 일반 등록의 일일 한도 유지 (#424) |
+| 0.23.0 | 2026-12-18 | 홈 매거진 `magazine_post`·`magazine_sync_state` 테이블, 동기화 순번 `magazine_sync_generation_seq`와 관리자 활동 로그 `action`(`MAGAZINE_VISIBILITY`, `MAGAZINE_SYNC`)·`target_type`(`MAGAZINE_POST`) 값 추가 (HM-05, ADM-06) |
+| 0.24.0 | 2026-12-19 | FCM 발송 제한 이력을 위한 `notification_push_admission`·`notification_push_pin_gate` 추가. `notification_push_outbox`에 발송 제한 사유와 야간 묶음 자기 참조 FK를 추가하고, 기존 한도 초과 Outbox와 미발송 Delivery를 종료 (#453) |
+| 0.25.0 | 2026-12-19 | `notification`에 저장·소식 유형 6개와 nullable `save_count` 추가. 유형별 행위자 및 PIN 필수 여부와 저장 마일스톤 값 제약 반영 (#458) |
+| 0.26.0 | 2026-12-19 | `place`의 최초 PIN 상태 및 참조, `pin_save_milestone` 단계 이력, 첫 저장 회수 사유와 저장 푸시의 야간 묶음 제약 추가 (#458) |
+| 0.27.0 | 2026-12-19 | 가입 안내 이력 `notification_onboarding`, 삭제와 독립적인 최초 PIN 등록 이력 `notification_first_pin`, 신고별 처리 알림 이력 `notification_report_resolution` 추가 (#458) |
+| 0.28.0 | 2026-12-19 | `notification_suspension_episode` 추가. 제재 회차 UUID와 해제 이력을 저장하고 회원별 열린 회차를 하나로 제한하며, 회원 물리 삭제 시 정리 (#458) |
+
+## 저장 알림 데이터
+
+- `place.first_pin_state`는 `LEGACY_PENDING`, `UNREGISTERED`, `ACTIVE`, `DISABLED` 상태를 가진다. `ACTIVE`만 nullable FK `first_pin_id`를 보유하며 최초 PIN 삭제 시 연결을 해제하고 영구 중단한다.
+- `pin_save_milestone`의 PK는 `(pin_id, step)`이다. 단계는 1, 5, 10, 50, 100만 허용하고, `event_id`는 유일하다. 인앱 보관 만료로 이력이 삭제되지 않으며 PIN 물리 삭제 시에는 함께 정리한다.
+- 저장 관계는 기존 `place_bookmark`를 사용한다. 배포 초기화와 최초 PIN 확인 절차는 [알림 생명주기 정책](policy/NOTIFICATION_LIFECYCLE.md#저장-알림-초기화-및-활성화)을 따른다.
+
+## FCM Outbox 및 Delivery
+
+`V202612141900__add_notification_push_delivery.sql` 기준이다.
+
+| 테이블 | 주요 컬럼 및 제약 |
+|---|---|
+| notification_push_outbox | 기존 후보 정보 외 deliveries_initialized BOOLEAN NOT NULL DEFAULT false, lease_id UUID nullable, lease_until TIMESTAMPTZ nullable |
+| notification_push_delivery | id BIGINT PK, outbox_id BIGINT NOT NULL, session_id UUID NOT NULL, registration_version UUID NOT NULL |
+| Delivery 처리 정보 | status VARCHAR(20), attempts INTEGER >= 0, next_attempt_at TIMESTAMPTZ, failure_reason VARCHAR(40) nullable, created_at 및 updated_at |
+| 관계 | Outbox 1 : N Delivery. fk_push_delivery_outbox는 ON DELETE CASCADE |
+| 중복 방지 | uk_push_delivery_session UNIQUE(outbox_id, session_id) |
+| 조회 인덱스 | Outbox의 PENDING 조건부 available_at/id 인덱스, Delivery의 outbox_id/status/next_attempt_at 인덱스 |
+
+Delivery는 FCM 토큰을 복제하지 않는다. session_id와 registration_version은 발송 당시 등록의 스냅샷이며
+fcm_session에 대한 FK는 없다. 세션 삭제와 별개로 시도 결과를 보존하고, 발송 직전 현재 등록을 확인한다.
+
+```mermaid
+erDiagram
+    notification_push_outbox ||--o{ notification_push_delivery : "ON DELETE CASCADE"
+    notification_push_outbox {
+        bigint id PK
+        boolean deliveries_initialized
+        uuid lease_id
+        timestamptz lease_until
+    }
+    notification_push_delivery {
+        bigint id PK
+        bigint outbox_id FK
+        uuid session_id
+        uuid registration_version
+        varchar status
+        integer attempts
+        timestamptz next_attempt_at
+        varchar failure_reason
+    }
+```
+
+## FCM 발송 제한 및 야간 묶음
+
+```mermaid
+erDiagram
+    member ||--o{ notification_push_admission : "ON DELETE CASCADE"
+    member ||--o{ notification_push_pin_gate : "ON DELETE CASCADE"
+    notification_push_outbox o|--o{ notification_push_outbox : "digest_parent_id ON DELETE CASCADE"
+    notification_push_admission {
+        bigint member_id PK,FK
+        date quota_date PK
+        bigint outbox_id PK
+        timestamptz admitted_at
+    }
+    notification_push_pin_gate {
+        bigint member_id PK,FK
+        bigint pin_id PK
+        timestamptz next_allowed_at
+        bigint last_outbox_id
+    }
+    notification_push_outbox {
+        bigint id PK
+        varchar admission_block_reason
+        timestamptz admission_blocked_at
+        bigint digest_parent_id FK
+    }
+```
+

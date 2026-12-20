@@ -76,7 +76,7 @@ public interface PlaceTrackControllerDocs {
 
     @Operation(
             summary = "장소별 곡 목록 조회",
-            description = "장소 정보와 해당 장소의 활성 PIN에 등록된 곡 목록을 조회합니다."
+            description = "장소 정보와 해당 장소의 활성 PIN에 등록된 곡 목록을 조회합니다. isWithinRadius는 실제 거리 기준이며, TESTER는 반경 밖이어도 isTrackDetailAccessible이 true입니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -152,7 +152,7 @@ public interface PlaceTrackControllerDocs {
 
     @Operation(
             summary = "장소 노래 상세 조회",
-            description = "장소 노래의 Track 정보와 현재 사용자의 좋아요 여부를 조회합니다."
+            description = "장소 노래의 Track 정보와 현재 사용자의 좋아요 여부를 조회합니다. TESTER에게 500m 상세 열람 제한을 적용하지 않습니다."
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(

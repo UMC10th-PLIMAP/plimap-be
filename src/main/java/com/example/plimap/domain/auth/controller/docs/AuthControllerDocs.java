@@ -88,7 +88,7 @@ public interface AuthControllerDocs {
     })
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",
-            description = "요청 성공(제재 회원은 토큰 없이 제재 정보만 포함)")
+            description = "요청 성공(제재 회원은 토큰 없이 제재 정보만 포함. 탈퇴 후 14일 재가입 제한 중이면 status=WITHDRAWN과 rejoinAvailableAt)")
     ApiResponse<AuthResponse.AppLogin> appLogin(@Valid AuthReqDTO.AppLogin request);
 
     @Operation(
@@ -324,7 +324,10 @@ public interface AuthControllerDocs {
 
     @Operation(
             summary = "로그아웃",
-            description = "현재 액세스 토큰을 서버 측에서 무효화(블랙리스트 등록)하고, 저장된 리프레시 토큰과 accessToken/refreshToken 쿠키를 삭제합니다."
+            description = """
+                    현재 앱 Access Token에 FCM 세션이 있으면 해당 세션과 토큰을 먼저 폐기합니다.
+                    이후 Access Token을 블랙리스트에 등록하고 저장된 Refresh Token과 인증 쿠키를 삭제합니다.
+                    """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",

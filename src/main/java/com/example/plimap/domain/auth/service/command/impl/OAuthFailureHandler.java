@@ -1,6 +1,7 @@
 package com.example.plimap.domain.auth.service.command.impl;
 
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.global.security.OAuthFrontendRedirectCookieRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,12 +51,19 @@ public class OAuthFailureHandler implements AuthenticationFailureHandler {
             }
             builder.queryParam("penaltyPoint", sanctioned.getPenaltyPoint());
         }
+        if (exception instanceof WithdrawnMemberAuthenticationException withdrawn) {
+            // FE가 "○월 ○일부터 다시 가입할 수 있어요." 안내를 띄울 수 있도록 재가입 가능 시각을 함께 전달한다.
+            builder.queryParam("rejoinAvailableAt", withdrawn.getRejoinAvailableAt());
+        }
         // reasonDetail은 한글/공백 등 URL에 그대로 쓸 수 없는 문자를 포함할 수 있어 인코딩이 필요하다.
         String redirectLocation = builder.build().encode(StandardCharsets.UTF_8).toUriString();
         response.sendRedirect(redirectLocation);
     }
 
     private String errorCodeFor(AuthenticationException exception) {
+        if (exception instanceof WithdrawnMemberAuthenticationException) {
+            return "account_temporarily_banned";
+        }
         if (!(exception instanceof SanctionedMemberAuthenticationException sanctioned)) {
             return "oauth_login_failed";
         }

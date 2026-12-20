@@ -95,7 +95,7 @@ class PopularPlaceListIntegrationTest {
     }
 
     @Test
-    void 신고한_PIN이나_회원의_PIN은_장소와_대표_이미지에서_제외한다() {
+    void 신고로_차단한_회원의_PIN은_장소와_대표_이미지에서_제외한다() {
         Long viewerId = insertMember();
         Long reportedMemberId = insertMember();
         Long visibleMemberId = insertMember();
@@ -116,6 +116,7 @@ class PopularPlaceListIntegrationTest {
                 INSERT INTO report (reporter_member_id, reported_member_id, category)
                 VALUES (?, ?, 'ABUSE_OR_HATE_SPEECH')
                 """, viewerId, reportedMemberId);
+        insertBlock(viewerId, reportedMemberId);
 
         Long hiddenPlaceId = insertPlace("신고한 PIN만 있는 장소", 50.0);
         Long hiddenTrackId = insertPlaceTrack(hiddenPlaceId, "https://image/hidden");
@@ -126,6 +127,7 @@ class PopularPlaceListIntegrationTest {
                 INSERT INTO report (reporter_member_id, reported_pin_id, category)
                 VALUES (?, ?, 'ABUSE_OR_HATE_SPEECH')
                 """, viewerId, hiddenPinId);
+        insertBlock(viewerId, pinOnlyMemberId);
 
         PlaceResponse.PopularListResult result = placeQueryService.getPopularPlaces(
                 viewerId, PopularPlaceScope.NEARBY, LATITUDE, LONGITUDE
@@ -209,5 +211,12 @@ class PopularPlaceListIntegrationTest {
                 VALUES (?, ?, ?, 0, '', ?)
                 RETURNING id
                 """, Long.class, memberId, placeId, placeTrackId, feedPublic);
+    }
+
+    // 신고 시 자동 차단(member_block)을 재현한다. 노출 판단은 차단 기록으로 한다.
+    private void insertBlock(Long blockerId, Long blockedId) {
+        jdbcTemplate.update(
+                "INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'REPORT')",
+                blockerId, blockedId);
     }
 }

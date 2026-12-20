@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.auditing.AuditingHandler;
 
 import java.util.Optional;
 
@@ -39,6 +40,7 @@ class TrackCommandServiceImplTest {
     private final SelectedTrackCacheReader selectedTrackCacheReader = mock(SelectedTrackCacheReader.class);
     private final ObjectProvider<SelectedTrackCacheReader> selectedTrackCacheReaderProvider = mock(ObjectProvider.class);
     private final AlbumImageUrlResolver albumImageUrlResolver = mock(AlbumImageUrlResolver.class);
+    private final AuditingHandler auditingHandler = mock(AuditingHandler.class);
 
     private TrackCommandServiceImpl trackCommandService;
 
@@ -49,7 +51,8 @@ class TrackCommandServiceImplTest {
                 trackRepository,
                 placeTrackRepository,
                 selectedTrackCacheReaderProvider,
-                albumImageUrlResolver
+                albumImageUrlResolver,
+                auditingHandler
         );
     }
 
@@ -101,11 +104,30 @@ class TrackCommandServiceImplTest {
         InOrder flow = inOrder(selectedTrackCacheReader, trackRepository);
         flow.verify(selectedTrackCacheReader).findByItunesTrackId(ITUNES_TRACK_ID);
         flow.verify(trackRepository).findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID);
-        verify(trackRepository, never()).save(any(Track.class));
-        verifyNoInteractions(albumImageUrlResolver);
+        verify(trackRepository, never()).insertIfAbsent(any(Track.class));
+        verifyNoInteractions(albumImageUrlResolver, auditingHandler);
         verify(placeTrackRepository, never())
                 .findFirstByPlace_IdAndTrack_IdAndDeletedAtIsNotNullOrderByIdDesc(any(), any());
         verify(placeTrackRepository, never()).save(any(PlaceTrack.class));
+    }
+
+    @Test
+    void 같은_iTunes_곡이_동시에_다른_영상으로_먼저_연결되면_연결된_Track을_쓴다() {
+        Track created = track(2L);
+        Track linked = track(3L);
+
+        when(selectedTrackCacheReader.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.of(selectedTrackCache(YOUTUBE_VIDEO_ID)));
+        // 처음 조회할 때는 연결이 없고, 연결 시도(ON CONFLICT DO NOTHING) 뒤에는 다른 요청의 곡이 연결돼 있다
+        when(trackRepository.findByItunesTrackId(ITUNES_TRACK_ID))
+                .thenReturn(Optional.empty(), Optional.of(linked));
+        when(trackRepository.findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID))
+                .thenReturn(Optional.of(created));
+
+        Track result = trackCommandService.getOrCreateTrack(command());
+
+        assertThat(result).isSameAs(linked);
+        verify(trackRepository).linkItunesTrack(ITUNES_TRACK_ID, 2L);
     }
 
     @Test
@@ -118,10 +140,9 @@ class TrackCommandServiceImplTest {
         when(selectedTrackCacheReader.findByItunesTrackId(ITUNES_TRACK_ID))
                 .thenReturn(Optional.of(selectedTrackCache(YOUTUBE_VIDEO_ID)));
         when(trackRepository.findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID))
-                .thenReturn(Optional.empty());
+                .thenReturn(Optional.empty(), Optional.of(savedTrack));
         when(albumImageUrlResolver.resolve("https://example.com/album.jpg"))
                 .thenReturn("https://example.com/album-600.jpg");
-        when(trackRepository.save(any(Track.class))).thenReturn(savedTrack);
         when(placeTrackRepository.findByPlace_IdAndTrack_IdAndDeletedAtIsNull(1L, 2L))
                 .thenReturn(Optional.empty());
         when(placeTrackRepository.findFirstByPlace_IdAndTrack_IdAndDeletedAtIsNotNullOrderByIdDesc(1L, 2L))
@@ -131,8 +152,11 @@ class TrackCommandServiceImplTest {
         PlaceTrack result = trackCommandService.getOrCreatePlaceTrack(place, command());
 
         assertThat(result).isSameAs(savedPlaceTrack);
-        verify(trackRepository).save(trackCaptor.capture());
+        InOrder creation = inOrder(auditingHandler, trackRepository);
+        creation.verify(auditingHandler).markCreated(trackCaptor.capture());
         Track createdTrack = trackCaptor.getValue();
+        creation.verify(trackRepository).insertIfAbsent(createdTrack);
+        creation.verify(trackRepository).findByProviderAndProviderTrackId("YOUTUBE", YOUTUBE_VIDEO_ID);
         assertThat(createdTrack.getProvider()).isEqualTo("YOUTUBE");
         assertThat(createdTrack.getProviderTrackId()).isEqualTo(YOUTUBE_VIDEO_ID);
         assertThat(createdTrack.getTitle()).isEqualTo("title");

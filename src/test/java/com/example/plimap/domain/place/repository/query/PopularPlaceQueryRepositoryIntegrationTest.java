@@ -233,7 +233,7 @@ class PopularPlaceQueryRepositoryIntegrationTest {
     }
 
     @Test
-    void 신고한_PIN이나_회원의_PIN은_모든_인기_장소_범위에서_제외한다() {
+    void 차단_관계인_회원의_PIN은_모든_인기_장소_범위에서_제외한다() {
         Long viewerId = insertMember();
         Long otherViewerId = insertMember();
         Long pinReportedOwnerId = insertMember();
@@ -249,8 +249,9 @@ class PopularPlaceQueryRepositoryIntegrationTest {
         insertPinForMember(mixedPlaceId, memberReportedOwnerId);
         insertPinForMember(mixedPlaceId, visibleOwnerId);
         insertPinForMember(sameOwnerPlaceId, pinReportedOwnerId);
-        insertPinReport(viewerId, reportedPinId);
-        insertMemberReport(viewerId, memberReportedOwnerId);
+        // 핀 신고·프로필 신고 모두 신고 시 작성자를 자동 차단한다(member_block). 노출 판단은 차단 기록으로 한다.
+        insertBlock(viewerId, pinReportedOwnerId);
+        insertBlock(memberReportedOwnerId, viewerId); // 상대가 나를 차단한 경우도 양방향으로 숨겨진다.
 
         List<List<PopularPlaceCandidate>> viewerResults = List.of(
                 popularPlaceQueryRepository.findNearbyPopularPlaces(
@@ -271,9 +272,10 @@ class PopularPlaceQueryRepositoryIntegrationTest {
         );
 
         for (List<PopularPlaceCandidate> result : viewerResults) {
+            // 핀 하나만 신고했어도 같은 작성자의 다른 PIN(sameOwnerPlaceId)까지 숨겨진다.
             assertThat(result).extracting(PopularPlaceCandidate::placeId)
-                    .containsExactlyInAnyOrder(mixedPlaceId, sameOwnerPlaceId)
-                    .doesNotContain(pinReportedPlaceId, memberReportedPlaceId);
+                    .containsExactly(mixedPlaceId)
+                    .doesNotContain(pinReportedPlaceId, memberReportedPlaceId, sameOwnerPlaceId);
             assertThat(result).extracting(PopularPlaceCandidate::pinCount)
                     .containsOnly(1L);
         }
@@ -290,12 +292,13 @@ class PopularPlaceQueryRepositoryIntegrationTest {
     }
 
     @Test
-    void 신고_제외_후에_정렬과_최대_6개_제한을_적용한다() {
+    void 차단_제외_후에_정렬과_최대_6개_제한을_적용한다() {
         Long viewerId = insertMember();
         Long ownerId = insertMember();
+        Long blockedOwnerId = insertMember();
         Long hiddenPlaceId = insertPlace("숨길 가장 가까운 장소", 10.0, 0.0, false);
-        Long hiddenPinId = insertPinForMember(hiddenPlaceId, ownerId);
-        insertPinReport(viewerId, hiddenPinId);
+        insertPinForMember(hiddenPlaceId, blockedOwnerId);
+        insertBlock(viewerId, blockedOwnerId);
 
         List<Long> visiblePlaceIds = new ArrayList<>();
         for (int index = 1; index <= 7; index++) {
@@ -354,18 +357,10 @@ class PopularPlaceQueryRepositoryIntegrationTest {
                 """, Long.class, memberId, placeId, placeTrackId);
     }
 
-    private void insertPinReport(Long reporterId, Long pinId) {
-        jdbcTemplate.update("""
-                INSERT INTO report (reporter_member_id, reported_pin_id, category)
-                VALUES (?, ?, 'ABUSE_OR_HATE_SPEECH')
-                """, reporterId, pinId);
-    }
-
-    private void insertMemberReport(Long reporterId, Long memberId) {
-        jdbcTemplate.update("""
-                INSERT INTO report (reporter_member_id, reported_member_id, category)
-                VALUES (?, ?, 'ABUSE_OR_HATE_SPEECH')
-                """, reporterId, memberId);
+    private void insertBlock(Long blockerId, Long blockedId) {
+        jdbcTemplate.update(
+                "INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'REPORT')",
+                blockerId, blockedId);
     }
 
     private Long insertPlace(

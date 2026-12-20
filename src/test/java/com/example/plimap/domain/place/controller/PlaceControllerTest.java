@@ -711,7 +711,7 @@ class PlaceControllerTest {
 
     @Test
     void 장소_검색에_성공하면_명세_응답을_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any())).thenReturn(new PlaceResponse.SearchResult(
+        when(placeQueryService.searchPlaces(any(), any())).thenReturn(new PlaceResponse.SearchResult(
                 java.util.List.of(new PlaceResponse.SearchItem(
                         "PLACE",
                         "KAKAO",
@@ -757,7 +757,7 @@ class PlaceControllerTest {
 
     @Test
     void 주소_검색에_성공하면_ADDRESS_JSON_계약을_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any())).thenReturn(new PlaceResponse.SearchResult(
+        when(placeQueryService.searchPlaces(any(), any())).thenReturn(new PlaceResponse.SearchResult(
                 java.util.List.of(new PlaceResponse.SearchItem(
                         "ADDRESS",
                         "KAKAO",
@@ -828,7 +828,7 @@ class PlaceControllerTest {
 
     @Test
     void 장소_검색어가_비어_있으면_명세_400을_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any()))
+        when(placeQueryService.searchPlaces(any(), any()))
                 .thenThrow(new PlaceException(PlaceErrorCode.PLACE_SEARCH_KEYWORD_REQUIRED));
 
         mockMvc.perform(get(SEARCH_ENDPOINT)
@@ -843,7 +843,7 @@ class PlaceControllerTest {
 
     @Test
     void 장소_검색_현재_위치가_없으면_명세_400을_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any()))
+        when(placeQueryService.searchPlaces(any(), any()))
                 .thenThrow(new PlaceException(PlaceErrorCode.PLACE_CURRENT_LOCATION_REQUIRED));
 
         mockMvc.perform(get(SEARCH_ENDPOINT)
@@ -857,7 +857,7 @@ class PlaceControllerTest {
 
     @Test
     void 장소_검색_경도가_없으면_명세_400을_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any()))
+        when(placeQueryService.searchPlaces(any(), any()))
                 .thenThrow(new PlaceException(PlaceErrorCode.PLACE_CURRENT_LOCATION_REQUIRED));
 
         mockMvc.perform(get(SEARCH_ENDPOINT)
@@ -871,7 +871,7 @@ class PlaceControllerTest {
 
     @Test
     void 카카오_연동_오류는_명세_502를_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any()))
+        when(placeQueryService.searchPlaces(any(), any()))
                 .thenThrow(new PlaceException(PlaceErrorCode.PLACE_EXTERNAL_API_ERROR));
 
         mockMvc.perform(validSearchRequest())
@@ -883,7 +883,7 @@ class PlaceControllerTest {
 
     @Test
     void 카카오_timeout은_명세_504를_반환한다() throws Exception {
-        when(placeQueryService.searchPlaces(any()))
+        when(placeQueryService.searchPlaces(any(), any()))
                 .thenThrow(new PlaceException(PlaceErrorCode.PLACE_EXTERNAL_API_TIMEOUT));
 
         mockMvc.perform(validSearchRequest())

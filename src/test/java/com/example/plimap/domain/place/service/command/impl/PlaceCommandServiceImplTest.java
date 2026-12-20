@@ -1,6 +1,7 @@
 package com.example.plimap.domain.place.service.command.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -76,7 +77,13 @@ class PlaceCommandServiceImplTest {
                 placePersistenceService,
                 placeQueryService,
                 placeLocationMetadataService,
-                pinQueryService
+                pinQueryService,
+                new com.example.plimap.domain.place.service.command.PlaceBookmarkCommandService(
+                        placeRepository, placeBookmarkRepository,
+                        mock(com.example.plimap.domain.place.repository.PlaceFirstPinRepository.class),
+                        mock(com.example.plimap.domain.member.service.command.MemberInteractionLock.class),
+                        mock(com.example.plimap.domain.notification.service.command.NotificationCommandService.class),
+                        org.springframework.transaction.support.TransactionOperations.withoutTransaction())
         );
         when(placeLocationMetadataService.getAdministrativeRegion(
                 org.mockito.ArgumentMatchers.anyDouble(),
@@ -338,7 +345,7 @@ class PlaceCommandServiceImplTest {
                 "KAKAO",
                 "26338954"
         )).thenReturn(Optional.of(existingPlace));
-        when(pinQueryService.findPinInfosByPlaceIds(java.util.List.of(7L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(java.util.List.of(7L)), any()))
                 .thenReturn(Map.of(7L, new PlacePinInfo(true, "홍길동", 3L)));
         when(placeBookmarkRepository.existsById(new PlaceBookmarkId(7L, 10L)))
                 .thenReturn(true);
@@ -405,7 +412,7 @@ class PlaceCommandServiceImplTest {
         when(placeLocationMetadataService.getAdministrativeRegion(37.5283, 126.9326))
                 .thenReturn(administrativeRegion());
         when(placeRepository.saveAndFlush(any(Place.class))).thenReturn(persistedPlace);
-        when(pinQueryService.findPinInfosByPlaceIds(java.util.List.of(9L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(java.util.List.of(9L)), any()))
                 .thenReturn(Map.of());
 
         PlaceResponse.Selection result =
@@ -505,7 +512,7 @@ class PlaceCommandServiceImplTest {
         when(placeLocationMetadataService.getAdministrativeRegion(37.5283, 126.9326))
                 .thenReturn(administrativeRegion());
         when(placeRepository.saveAndFlush(any(Place.class))).thenReturn(persistedPlace);
-        when(pinQueryService.findPinInfosByPlaceIds(java.util.List.of(9L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(java.util.List.of(9L)), any()))
                 .thenReturn(Map.of());
         ArgumentCaptor<Place> captor = ArgumentCaptor.forClass(Place.class);
 
@@ -568,7 +575,7 @@ class PlaceCommandServiceImplTest {
                 "KAKAO",
                 "far-place"
         )).thenReturn(Optional.of(existingPlace));
-        when(pinQueryService.findPinInfosByPlaceIds(java.util.List.of(11L)))
+        when(pinQueryService.findPinInfosByPlaceIds(eq(java.util.List.of(11L)), any()))
                 .thenReturn(Map.of());
 
         PlaceResponse.Selection result =

@@ -3,13 +3,13 @@ package com.example.plimap.domain.member.dto.response;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.NicknameCheckFailReason;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
-import com.example.plimap.domain.member.enums.WithdrawalReason;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
 
 import java.time.Instant;
+import java.util.List;
 
 public class MemberResponse {
 
@@ -55,9 +55,11 @@ public class MemberResponse {
             long followingCount,
             Instant onboardingCompletedAt,
             long pinCount,
+            boolean pinRegisteredToday,
+            boolean canRegisterPinToday,
+            boolean pinDistanceLimitExempt,
             MemberStatus status,
             Instant suspendedUntil,
-            WithdrawalReason withdrawalReason,
             ReportCategory reasonCategory,
             String reasonDetail,
             int penaltyPoint,
@@ -75,7 +77,9 @@ public class MemberResponse {
             long followingCount,
             boolean isFollowing,
             boolean isFollowingViewer,
-            long pinCount
+            long pinCount,
+            // 내가 이미 신고한 프로필이면 true(차단 해제 후 "신고 완료" 버튼 상태)
+            boolean reportedByMe
     ) {
     }
 
@@ -101,6 +105,14 @@ public class MemberResponse {
     ) {
     }
 
+    @Schema(name = "MemberBlockedItem")
+    public record BlockedItem(
+            Long id,
+            String nickname,
+            String profileImageUrl
+    ) {
+    }
+
     @Schema(name = "MemberSearchItem")
     public record SearchItem(
             Long id,
@@ -117,5 +129,17 @@ public class MemberResponse {
             String objectKey,
             String imageUrl
     ) {
+    }
+
+    @Getter
+    @Builder
+    public static class MemberRecommend {
+        Long id;
+        String nickname;
+        String profileImageUrl;
+        List<String> genres;
+        String representativeSongTitle;
+        String representativeSongSinger;
+        boolean isFollowing;
     }
 }

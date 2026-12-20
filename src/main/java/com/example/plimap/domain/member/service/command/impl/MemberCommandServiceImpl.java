@@ -1,28 +1,39 @@
 package com.example.plimap.domain.member.service.command.impl;
 
-import com.example.plimap.domain.auth.service.command.SocialAccountCommandService;
 import com.example.plimap.domain.member.converter.MemberConverter;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
 import com.example.plimap.domain.member.dto.response.MemberResponse;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.entity.MemberFollow;
 import com.example.plimap.domain.member.entity.MemberFollowId;
+import com.example.plimap.domain.member.enums.BlockSource;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
 import com.example.plimap.domain.member.event.MemberFollowedEvent;
-import com.example.plimap.domain.member.event.MemberWithdrawnEvent;
+import com.example.plimap.domain.member.event.MembersBlockedEvent;
+import com.example.plimap.domain.member.event.MemberSuspendedEvent;
+import com.example.plimap.domain.member.event.MemberSuspensionStartedEvent;
+import com.example.plimap.domain.member.event.MemberSuspensionLiftedEvent;
+import com.example.plimap.domain.member.event.OnboardingCompletedEvent;
+import com.example.plimap.domain.member.event.MemberUnfollowedEvent;
+import com.example.plimap.domain.member.event.ProfileImageDiscardedEvent;
 import com.example.plimap.domain.member.exception.MemberErrorCode;
 import com.example.plimap.domain.member.exception.MemberException;
+import com.example.plimap.domain.member.repository.MemberBlockRepository;
 import com.example.plimap.domain.member.repository.MemberFollowRepository;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.query.MemberQueryService;
+import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.report.enums.ReportCategory;
 import com.example.plimap.global.external.storage.ProfileImageObjectKeyGenerator;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.global.external.storage.ProfileImageStorageException;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -30,6 +41,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -43,16 +55,25 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     private final MemberRepository memberRepository;
     private final MemberFollowRepository memberFollowRepository;
+    private final MemberBlockRepository memberBlockRepository;
+    private final PinCommandService pinCommandService;
     private final MemberQueryService memberQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final ProfileImageStorage profileImageStorage;
     private final ProfileImageObjectKeyGenerator profileImageObjectKeyGenerator;
-    private final SocialAccountCommandService socialAccountCommandService;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Member getActiveMemberForUpdate(Long memberId) {
+        return memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
+                .filter(member -> member.getStatus() == MemberStatus.ACTIVE)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
 
     @Override
     @Transactional
     public Member completeOnboarding(Long memberId, MemberReqDTO.Onboarding request) {
-        Member member = memberRepository.findById(memberId)
+        Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
 
         if (member.isOnboarded()) {
@@ -75,6 +96,7 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
         }
 
+        eventPublisher.publishEvent(new OnboardingCompletedEvent(memberId));
         return member;
     }
 
@@ -133,9 +155,14 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.PROFILE_IMAGE_UPLOAD_FAILED, e);
         }
 
-        member.updateProfileImage(newObjectKey);
+        // 엔티티 전체를 저장하지 않고 이미지 키만 바꾼다. 업로드 중 관리자 벌점 등으로 회원이 바뀌었으면
+        // 그 변경을 덮어쓰지 않도록 저장하지 않고 실패시킨다.
         try {
-            memberRepository.saveAndFlush(member);
+            int updated = memberRepository.replaceProfileImageObjectKeyIfUnchanged(
+                    memberId, member.getStatus(), oldObjectKey == null ? "" : oldObjectKey, newObjectKey, Instant.now());
+            if (updated == 0) {
+                throw new MemberException(MemberErrorCode.PROFILE_IMAGE_CONFLICT);
+            }
         } catch (RuntimeException persistenceException) {
             deleteNewProfileImageAfterPersistenceFailure(newObjectKey, persistenceException);
             throw persistenceException;
@@ -240,16 +267,21 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.CANNOT_FOLLOW_SELF);
         }
 
-        Member follower = memberRepository.findByIdAndDeletedAtIsNull(followerId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        Member following = memberRepository.findByIdAndDeletedAtIsNull(followingId)
-                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        Member[] pair = lockMemberPair(followerId, followingId);
+        Member follower = pair[0];
+        Member following = pair[1];
+
+        // 차단 관계에서는 서로 보이지 않으므로 프로필 조회와 같은 "볼 수 없는 프로필"로 응답한다.
+        if (memberBlockRepository.existsBetween(followerId, followingId)) {
+            throw new MemberException(MemberErrorCode.PROFILE_NOT_VISIBLE);
+        }
 
         MemberFollowId id = new MemberFollowId(followerId, followingId);
         if (memberFollowRepository.existsById(id)) {
             throw new MemberException(MemberErrorCode.ALREADY_FOLLOWING);
         }
 
+        MemberFollowedEvent event = new MemberFollowedEvent(followerId, followingId);
         try {
             memberFollowRepository.saveAndFlush(MemberFollow.create(follower, following));
         } catch (DataIntegrityViolationException e) {
@@ -258,7 +290,8 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.ALREADY_FOLLOWING, e);
         }
 
-        eventPublisher.publishEvent(new MemberFollowedEvent(followerId, followingId));
+        memberFollowRepository.recordNotificationEvent(followerId, followingId, event.eventId());
+        eventPublisher.publishEvent(event);
     }
 
     @Override
@@ -268,9 +301,65 @@ public class MemberCommandServiceImpl implements MemberCommandService {
             throw new MemberException(MemberErrorCode.CANNOT_UNFOLLOW_SELF);
         }
 
+        memberRepository.findByIdAndDeletedAtIsNullForUpdate(Math.min(followerId, followingId));
+        memberRepository.findByIdAndDeletedAtIsNullForUpdate(Math.max(followerId, followingId));
         long deletedCount = memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(followerId, followingId);
         if (deletedCount == 0) {
             throw new MemberException(MemberErrorCode.NOT_FOLLOWING);
+        }
+        eventPublisher.publishEvent(new MemberUnfollowedEvent(followerId, followingId));
+    }
+
+    @Override
+    @Transactional
+    public void block(Long blockerId, Long blockedId) {
+        blockInternal(blockerId, blockedId, BlockSource.MANUAL);
+    }
+
+    @Override
+    @Transactional
+    public void blockInternal(Long blockerId, Long blockedId, BlockSource source) {
+        if (blockerId.equals(blockedId)) {
+            throw new MemberException(MemberErrorCode.CANNOT_BLOCK_SELF);
+        }
+
+        lockMemberPair(blockerId, blockedId);
+
+        // 팔로우(양방향)와 서로 누른 좋아요를 지운 뒤 차단 기록을 저장한다. 한 트랜잭션이라 중간 실패 시 전부 롤백된다.
+        memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockerId, blockedId);
+        memberFollowRepository.deleteByIdFollowerIdAndIdFollowingId(blockedId, blockerId);
+        pinCommandService.deleteMutualLikes(blockerId, blockedId);
+
+        // MemberBlock은 ID를 직접 지정해 save()가 merge로 동작하므로(중복을 조용히 덮어씀) INSERT 전용 쿼리를 쓴다.
+        // 이미 차단했거나 동시에 같은 요청이 들어오면 0건이 삽입되고, 예외로 트랜잭션 전체(팔로우·좋아요 삭제 포함)가 롤백된다.
+        if (memberBlockRepository.insertIfAbsent(blockerId, blockedId, source.name()) == 0) {
+            throw new MemberException(MemberErrorCode.ALREADY_BLOCKED);
+        }
+        eventPublisher.publishEvent(new MembersBlockedEvent(blockerId, blockedId));
+    }
+
+    // 같은 두 회원에 대한 팔로우와 차단이 동시에 실행되면 차단 뒤에도 팔로우 행이 남을 수 있다.
+    // 두 회원 행을 ID 오름차순으로 잠가(교착 방지) 먼저 잡은 쪽이 커밋될 때까지 다른 쪽이 기다리게 한다.
+    // 반환 배열은 인자 순서(first, second)를 따른다.
+    private Member[] lockMemberPair(Long firstId, Long secondId) {
+        boolean firstIsLower = firstId < secondId;
+        Member lower = lockActiveMember(firstIsLower ? firstId : secondId);
+        Member higher = lockActiveMember(firstIsLower ? secondId : firstId);
+        return firstIsLower ? new Member[]{lower, higher} : new Member[]{higher, lower};
+    }
+
+    private Member lockActiveMember(Long memberId) {
+        return memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @Override
+    @Transactional
+    public void unblock(Long blockerId, Long blockedId) {
+        // 차단 기록만 지운다. 차단할 때 삭제된 팔로우·좋아요는 복원하지 않는다.
+        long deletedCount = memberBlockRepository.deleteByIdBlockerIdAndIdBlockedId(blockerId, blockedId);
+        if (deletedCount == 0) {
+            throw new MemberException(MemberErrorCode.NOT_BLOCKED);
         }
     }
 
@@ -288,76 +377,75 @@ public class MemberCommandServiceImpl implements MemberCommandService {
 
     @Override
     @Transactional
-    public void withdraw(Long memberId, String reauthCode) {
-        Member member = memberQueryService.getActiveMember(memberId);
-        String oldProfileImageKey = member.getProfileImageObjectKey();
-
-        member.withdrawVoluntarily();
-        memberFollowRepository.deleteByIdFollowerId(memberId);
-        memberFollowRepository.deleteByIdFollowingId(memberId);
-
-        try {
-            memberRepository.saveAndFlush(member);
-        } catch (DataIntegrityViolationException e) {
-            // 마스킹 닉네임("플리맵사용자{id}")이 다른 활성 회원이 실제로 사용 중인 닉네임과
-            // 우연히 겹치는 경우 DB의 대소문자 무시 유니크 인덱스(uk_member_nickname_ci)에서 걸러진다.
-            throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
-        }
-
-        // DB 검증(닉네임 충돌)을 통과한 뒤 같은 트랜잭션 안에서 소셜 연결을 끊는다. 애플/구글을 끊지 못하면
-        // 재로그인 요청 예외로 탈퇴 전체가 롤백되고, revoke 이후 닉네임 충돌로 롤백되는 경우는 생기지 않는다.
-        socialAccountCommandService.unlink(memberId, reauthCode);
-        socialAccountCommandService.deleteByMemberId(memberId);
-
-        // 탈퇴 트랜잭션 커밋 전에 스토리지 객체를 지우면, 커밋 실패(롤백) 시 DB는 여전히
-        // oldProfileImageKey를 가리키는데 실제 객체는 이미 삭제된 상태가 된다. 실제 삭제는
-        // MemberEventListener가 이 트랜잭션이 커밋된 뒤에만 수행한다.
-        eventPublisher.publishEvent(new MemberWithdrawnEvent(memberId, oldProfileImageKey));
+    public boolean applySanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
+        return applyMemberSanction(memberId, member -> member.applySanction(period, reasonCategory, reasonDetail));
     }
 
     @Override
     @Transactional
-    public boolean applySanction(Long memberId, SuspensionPeriod period, ReportCategory reasonCategory, String reasonDetail) {
-        // PESSIMISTIC_WRITE로 조회해 동시에 들어온 벌점 부여 요청이 서로의 증가분을
-        // 덮어쓰지 않도록 직렬화한다(같은 회원에 대한 두 번째 요청은 첫 번째가 커밋될 때까지 대기).
+    public boolean applyPenalty(Long memberId, ReportCategory reasonCategory, String reasonDetail) {
+        return applyMemberSanction(memberId, member -> member.applyPenalty(reasonCategory, reasonDetail));
+    }
+
+    private boolean applyMemberSanction(Long memberId, Predicate<Member> apply) {
         Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        String oldProfileImageKey = member.getProfileImageObjectKey();
-
-        member.applySanction(period, reasonCategory, reasonDetail);
-
-        if (member.getStatus() != MemberStatus.WITHDRAWN) {
-            memberRepository.save(member);
-            return false;
+        MemberStatus previousStatus = member.getStatus();
+        boolean expired = member.isSuspensionExpiredAt(Instant.now());
+        boolean withdrawalRequired = apply.test(member);
+        memberRepository.save(member);
+        if (member.getStatus() == MemberStatus.SUSPENDED && !withdrawalRequired) {
+            eventPublisher.publishEvent(new MemberSuspendedEvent(memberId));
+            if (previousStatus == MemberStatus.ACTIVE || expired) {
+                eventPublisher.publishEvent(new MemberSuspensionStartedEvent(memberId, UUID.randomUUID(), expired));
+            }
         }
-
-        memberFollowRepository.deleteByIdFollowerId(memberId);
-        memberFollowRepository.deleteByIdFollowingId(memberId);
-        // 재가입 차단용 SocialAccount는 남기되 provider 연결은 끊는다. 실패해도 자동 탈퇴는 진행한다.
-        socialAccountCommandService.unlinkQuietly(memberId);
-
-        try {
-            memberRepository.saveAndFlush(member);
-        } catch (DataIntegrityViolationException e) {
-            // 마스킹 닉네임("플리맵사용자{id}")이 다른 활성 회원이 실제로 사용 중인 닉네임과
-            // 우연히 겹치는 경우 DB의 대소문자 무시 유니크 인덱스(uk_member_nickname_ci)에서 걸러진다.
-            throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
-        }
-
-        // 탈퇴 트랜잭션 커밋 전에 스토리지 객체를 지우면, 커밋 실패(롤백) 시 DB는 여전히
-        // oldProfileImageKey를 가리키는데 실제 객체는 이미 삭제된 상태가 된다. 실제 삭제는
-        // MemberEventListener가 이 트랜잭션이 커밋된 뒤에만 수행한다.
-        eventPublisher.publishEvent(new MemberWithdrawnEvent(memberId, oldProfileImageKey));
-        return true;
+        return withdrawalRequired;
     }
 
     @Override
     @Transactional
-    public void liftSuspension(Long memberId) {
+    public void penalizeProfile(Long memberId, String newNickname) {
+        // 읽는 시점에 잠가야 이후 applyPenalty가 같은 영속성 컨텍스트의 오래된 벌점 값을 쓰지 않는다.
+        Member member = memberRepository.findByIdAndDeletedAtIsNullForUpdate(memberId)
+                .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
+        String oldObjectKey = member.getProfileImageObjectKey();
+
+        try {
+            member.penalizeProfile(newNickname);
+            memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            throw new MemberException(MemberErrorCode.NICKNAME_DUPLICATE, e);
+        }
+        if (oldObjectKey != null) {
+            eventPublisher.publishEvent(new ProfileImageDiscardedEvent(oldObjectKey));
+        }
+    }
+
+    @Override
+    @Transactional
+    public void changeInternal(Long memberId, boolean internal) {
+        if (memberRepository.updateInternal(memberId, internal) == 0) {
+            throw new MemberException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void recordActivity(Long memberId) {
+        memberRepository.updateLastActiveAt(memberId, Instant.now());
+    }
+
+    @Override
+    @Transactional
+    public Member liftSuspension(Long memberId) {
+        boolean lifted = memberRepository.liftExpiredSuspension(memberId, Instant.now()) == 1;
         Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
                 .orElseThrow(() -> new MemberException(MemberErrorCode.MEMBER_NOT_FOUND));
-        member.liftSuspension();
-        memberRepository.save(member);
+        if (lifted) {
+            eventPublisher.publishEvent(new MemberSuspensionLiftedEvent(member));
+        }
+        return member;
     }
 
     @Override

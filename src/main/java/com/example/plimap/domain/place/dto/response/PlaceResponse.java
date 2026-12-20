@@ -40,7 +40,7 @@ public final class PlaceResponse {
             @Schema(description = "전체 활성 PIN 존재 여부", example = "true")
             boolean hasPin,
             @Schema(
-                    description = "최초 활성 PIN 작성자 닉네임. 활성 PIN이 없으면 null이며, 작성자가 탈퇴한 경우 플리맵사용자",
+                    description = "최초 활성 PIN 작성자 닉네임. 활성 PIN이 없으면 null",
                     example = "홍길동",
                     nullable = true
             )

@@ -21,6 +21,12 @@ public enum PinErrorCode implements BaseErrorCode {
                     "사용자가 장소 반경이 500m 이상에 있어 PIN을 등록할 수 없습니다."
     ),
 
+    PIN_DAILY_LIMIT_EXCEEDED(
+            HttpStatus.TOO_MANY_REQUESTS,
+            "PIN_DAILY_LIMIT_EXCEEDED",
+            "핀은 하루에 1번만 등록할 수 있습니다."
+    ),
+
     MEMBER_PIN_ALREADY_EXISTS(
             HttpStatus.CONFLICT,
             "PIN_MEMBER_PIN_ALREADY_EXISTS",

@@ -39,6 +39,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 UsernamePasswordAuthenticationToken auth =
                         new UsernamePasswordAuthenticationToken(authMember, null, authMember.getAuthorities());
                 SecurityContextHolder.getContext().setAuthentication(auth);
+                if ("DELETE".equals(request.getMethod())
+                        && (request.getRequestURI().equals(request.getContextPath() + "/api/v1/auth/logout")
+                        || request.getRequestURI().equals(request.getContextPath() + "/api/v1/members/me"))) {
+                    request.setAttribute(SessionInvalidationService.LOGOUT_IDENTITY,
+                            jwtUtil.authenticatedLogoutIdentity(token));
+                }
             }
         }
 

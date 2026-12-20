@@ -1,6 +1,7 @@
 package com.example.plimap.domain.auth.service.command.impl;
 
 import com.example.plimap.domain.auth.exception.SanctionedMemberAuthenticationException;
+import com.example.plimap.domain.auth.exception.WithdrawnMemberAuthenticationException;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.member.enums.SuspensionPeriod;
@@ -79,6 +80,19 @@ class OAuthFailureHandlerTest {
         callbackRequest.setCookies(originCookie);
         callbackRequest.addParameter("state", "test-state");
         return callbackRequest;
+    }
+
+    @Test
+    void 재가입_제한_기간의_로그인_시도는_재가입_가능_시각과_함께_전용_에러_파라미터로_리다이렉트한다() throws Exception {
+        MockHttpServletRequest request = callbackRequestFor("http://localhost:5173");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationFailure(request, response,
+                new WithdrawnMemberAuthenticationException(Instant.parse("2026-12-14T03:00:00Z")));
+
+        assertThat(response.getRedirectedUrl())
+                .isEqualTo("http://localhost:5173/home?error=account_temporarily_banned"
+                        + "&rejoinAvailableAt=2026-12-14T03:00:00Z");
     }
 
     @Test
