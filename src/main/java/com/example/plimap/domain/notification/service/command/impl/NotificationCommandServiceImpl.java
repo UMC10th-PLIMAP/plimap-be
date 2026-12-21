@@ -77,14 +77,11 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
                 .filter(history -> withinRefollowWindow(history.unfollowedAt(), followedAt.get()));
         if (recentUnfollow.isPresent() && recentUnfollow.get().notificationId() != null) {
             Long notificationId = recentUnfollow.get().notificationId();
-            if (lifecycle.restoreFollow(notificationId, cutoff)) {
-                notificationRepository.findById(notificationId).ifPresent(this::pushAfterCommit);
-                return;
-            }
             if (notificationRepository.findById(notificationId)
                     .filter(notification -> notification.getWithdrawnAt() == null && notification.getCreatedAt().isAfter(cutoff)).isPresent()) {
                 return;
             }
+            lifecycle.deleteWithdrawnFollow(notificationId, recipientId, actorId);
         }
         Notification saved = notificationRepository.save(Notification.create(recipient, actor, null, NotificationType.FOLLOW));
         if (recentUnfollow.isEmpty()) {
