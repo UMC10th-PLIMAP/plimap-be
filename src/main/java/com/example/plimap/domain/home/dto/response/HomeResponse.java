@@ -43,7 +43,7 @@ public final class HomeResponse {
 
     @Schema(name = "HomeMagazineResponse")
     public record Magazine(
-            @Schema(description = "슬롯 순서(NEW, POPULAR, PICK, STORY)대로 최대 4개. 비어 있으면 매거진 섹션을 숨깁니다.")
+            @Schema(description = "슬롯 순서(NEW, POPULAR, PICK, STORY)대로 최대 4개. 게시물이 없는 슬롯은 빠집니다. 비어 있으면 매거진 섹션을 숨깁니다.")
             List<MagazinePost> posts
     ) {
         public Magazine { posts = List.copyOf(posts); }
@@ -51,6 +51,7 @@ public final class HomeResponse {
 
     @Schema(name = "HomeMagazinePostResponse")
     public record MagazinePost(
+            @Schema(description = "매거진 게시물 ID. PICK이면 다음 조회의 excludeCurationId로 보냅니다.", example = "12") Long curationId,
             @Schema(description = "슬롯", example = "NEW") MagazineSlot slot,
             @Schema(description = "카드 타이틀. 캡션 첫 줄이 '-'만 있으면 다음 첫 줄, '- 문구'면 그 문구. 둘 다 아니면 null", nullable = true) String title,
             @Schema(description = "썸네일 이미지 URL", nullable = true) String thumbnailUrl,
@@ -59,8 +60,8 @@ public final class HomeResponse {
             @Schema(description = "인스타그램 게시 시각") Instant postedAt
     ) {
         public static MagazinePost of(com.example.plimap.domain.home.entity.MagazinePost post, MagazineSlot slot) {
-            return new MagazinePost(slot, post.getTitle(), post.getThumbnailUrl(), List.copyOf(post.getImageUrls()),
-                    post.getPermalink(), post.getPostedAt());
+            return new MagazinePost(post.getId(), slot, post.getTitle(), post.getThumbnailUrl(),
+                    List.copyOf(post.getImageUrls()), post.getPermalink(), post.getPostedAt());
         }
     }
 

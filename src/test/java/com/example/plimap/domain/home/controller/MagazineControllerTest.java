@@ -64,26 +64,41 @@ class MagazineControllerTest {
 
     @Test
     void 로그인_사용자가_홈_매거진을_조회한다() throws Exception {
-        when(service.getHomeMagazine()).thenReturn(new HomeResponse.Magazine(List.of(
-                new HomeResponse.MagazinePost(MagazineSlot.NEW, "겨울 플레이리스트", "https://cdn.test/1.jpg",
+        when(service.getHomeMagazine(null)).thenReturn(new HomeResponse.Magazine(List.of(
+                new HomeResponse.MagazinePost(7L, MagazineSlot.NEW, "겨울 플레이리스트", "https://cdn.test/1.jpg",
                         List.of("https://cdn.test/1.jpg", "https://cdn.test/2.jpg"),
                         "https://www.instagram.com/p/abc/", Instant.parse("2026-12-17T01:00:00Z")))));
         mvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("HOME_MAGAZINE_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.posts[0].curationId").value(7))
                 .andExpect(jsonPath("$.result.posts[0].slot").value("NEW"))
                 .andExpect(jsonPath("$.result.posts[0].imageUrls.length()").value(2))
                 .andExpect(jsonPath("$.result.posts[0].permalink").value("https://www.instagram.com/p/abc/"))
-                .andExpect(jsonPath("$.result.posts[0].id").doesNotExist())
                 .andExpect(jsonPath("$.result.posts[0].visible").doesNotExist());
     }
 
     @Test
     void 노출_게시물이_없으면_빈_목록을_반환한다() throws Exception {
-        when(service.getHomeMagazine()).thenReturn(new HomeResponse.Magazine(List.of()));
+        when(service.getHomeMagazine(null)).thenReturn(new HomeResponse.Magazine(List.of()));
         mvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.posts").isEmpty());
+    }
+
+    @Test
+    void 직전_PICK을_제외_대상으로_전달한다() throws Exception {
+        when(service.getHomeMagazine(7L)).thenReturn(new HomeResponse.Magazine(List.of()));
+        mvc.perform(get(URL).param("excludeCurationId", "7").header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
+                .andExpect(status().isOk());
+        verify(service).getHomeMagazine(7L);
+    }
+
+    @Test
+    void 제외할_ID가_숫자가_아니면_400을_반환한다() throws Exception {
+        mvc.perform(get(URL).param("excludeCurationId", "abc").header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
     }
 
     @Test

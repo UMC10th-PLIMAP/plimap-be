@@ -496,7 +496,7 @@ public interface AdminControllerDocsV2 {
             summary = "매거진 게시물 조회",
             description = """
                     홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물과 마지막 동기화 결과를 조회합니다(ADM-06).
-                    - posts: 게시일 최신순. slot은 노출 중인 게시물에 최신순으로 NEW, POPULAR, PICK, STORY를 차례로 배정한 값이며, 숨김이거나 5번째 이후면 null입니다.
+                    - posts: 게시일 최신순. slot은 노출 중인 게시물에 최신순으로 NEW, POPULAR, STORY를 차례로 배정한 값이며, 숨김이거나 4번째 이후면 null입니다. PICK은 홈 조회마다 랜덤이라 표시하지 않습니다.
                     - captionValid가 false면 캡션이 '-' 다음 줄 문구나 '- 문구' 형식이 아니라 title이 null입니다.
                     - sync: 마지막 동기화 시도 시각과 결과(SUCCESS / FAILED). 한 번도 동기화하지 않았으면 둘 다 null입니다.
                     """

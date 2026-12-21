@@ -14,7 +14,9 @@ import com.example.plimap.global.external.instagram.InstagramMediaClient;
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -68,17 +70,73 @@ class MagazineSyncIntegrationTest {
         assertThat(overview.sync().status()).isEqualTo(MagazineSyncStatus.SUCCESS);
         assertThat(overview.sync().lastSyncedAt()).isNotNull();
         assertThat(overview.posts()).extracting(MagazineOverview.Post::slot).containsExactly(
-                MagazineSlot.NEW, MagazineSlot.POPULAR, MagazineSlot.PICK, MagazineSlot.STORY, null, null);
+                MagazineSlot.NEW, MagazineSlot.POPULAR, MagazineSlot.STORY, null, null, null);
         assertThat(overview.posts()).allMatch(MagazineOverview.Post::visible);
         assertThat(overview.posts().get(0).title()).isEqualTo("겨울 플리");
         assertThat(overview.posts().get(1).captionValid()).isFalse();
         assertThat(overview.posts().get(1).thumbnailUrl()).isEqualTo("https://cdn.test/5-thumb.jpg");
 
-        HomeResponse.Magazine home = magazineQueryService.getHomeMagazine();
-        assertThat(home.posts()).hasSize(4);
+        HomeResponse.Magazine home = magazineQueryService.getHomeMagazine(null);
+        assertThat(home.posts()).extracting(HomeResponse.MagazinePost::slot).containsExactly(
+                MagazineSlot.NEW, MagazineSlot.POPULAR, MagazineSlot.PICK, MagazineSlot.STORY);
         assertThat(home.posts().get(0).imageUrls())
                 .containsExactly("https://cdn.test/6-1.jpg", "https://cdn.test/6-2-thumb.jpg");
-        assertThat(home.posts().get(2).imageUrls()).containsExactly("https://cdn.test/4.jpg");
+        assertThat(home.posts().get(3).imageUrls()).containsExactly("https://cdn.test/4.jpg");
+    }
+
+    @Test
+    void PICK은_고정_슬롯에_없는_게시물_중에서_조회마다_고르고_직전_PICK을_뺀다() {
+        // given: 최신 3개는 고정 슬롯. 나머지 중 3·2만 후보(영상, 타이틀 없음, 숨김은 제외)
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("8", "- 8", "2026-12-18T10:00:00+0000"),
+                image("7", "- 7", "2026-12-17T10:00:00+0000"),
+                image("6", "- 6", "2026-12-16T10:00:00+0000"),
+                video("5", "- 영상", "2026-12-15T10:00:00+0000"),
+                image("4", null, "2026-12-14T10:00:00+0000"),
+                image("3", "- 3", "2026-12-13T10:00:00+0000"),
+                carousel("2", "- 2", "2026-12-12T10:00:00+0000"),
+                image("1", "- 숨김", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        List<MagazineOverview.Post> all = magazineQueryService.getOverview().posts();
+        magazineCommandService.updateVisible(all.get(7).id(), false);
+        Long third = all.get(5).id();
+        Long second = all.get(6).id();
+
+        // when
+        Set<Long> picked = new HashSet<>();
+        for (int i = 0; i < 100; i++) {
+            picked.add(pickId(null));
+        }
+
+        // then
+        assertThat(picked).containsExactlyInAnyOrder(third, second);
+        for (int i = 0; i < 20; i++) {
+            assertThat(pickId(third)).isEqualTo(second);
+            assertThat(pickId(second)).isEqualTo(third);
+        }
+        // 고정 슬롯 게시물이나 없는 ID를 보내도 결과에 영향이 없다.
+        assertThat(pickId(all.get(0).id())).isIn(third, second);
+        assertThat(pickId(-1L)).isIn(third, second);
+        assertThat(magazineQueryService.getHomeMagazine(all.get(0).id()).posts().getFirst().curationId())
+                .isEqualTo(all.get(0).id());
+    }
+
+    @Test
+    void PICK_후보가_하나면_직전_PICK이어도_보여_주고_없으면_생략한다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("4", "- 4", "2026-12-14T10:00:00+0000"),
+                image("3", "- 3", "2026-12-13T10:00:00+0000"),
+                image("2", "- 2", "2026-12-12T10:00:00+0000"),
+                image("1", "- 1", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        Long only = magazineQueryService.getOverview().posts().get(3).id();
+
+        // when & then
+        assertThat(pickId(only)).isEqualTo(only);
+        magazineCommandService.updateVisible(only, false);
+        assertThat(magazineQueryService.getHomeMagazine(null).posts()).extracting(HomeResponse.MagazinePost::slot)
+                .containsExactly(MagazineSlot.NEW, MagazineSlot.POPULAR, MagazineSlot.STORY);
     }
 
     @Test
@@ -103,7 +161,7 @@ class MagazineSyncIntegrationTest {
         assertThat(posts.get(1).id()).isEqualTo(hiddenId);
         assertThat(posts.get(1).visible()).isFalse();
         assertThat(posts.get(1).slot()).isNull();
-        assertThat(magazineQueryService.getHomeMagazine().posts()).extracting(HomeResponse.MagazinePost::title)
+        assertThat(magazineQueryService.getHomeMagazine(null).posts()).extracting(HomeResponse.MagazinePost::title)
                 .containsExactly("셋째");
     }
 
@@ -213,7 +271,14 @@ class MagazineSyncIntegrationTest {
         assertThat(overview.posts()).isEmpty();
         assertThat(overview.sync().status()).isNull();
         assertThat(overview.sync().lastSyncedAt()).isNull();
-        assertThat(magazineQueryService.getHomeMagazine().posts()).isEmpty();
+        assertThat(magazineQueryService.getHomeMagazine(null).posts()).isEmpty();
+    }
+
+    private Long pickId(Long excludeCurationId) {
+        return magazineQueryService.getHomeMagazine(excludeCurationId).posts().stream()
+                .filter(post -> post.slot() == MagazineSlot.PICK)
+                .map(HomeResponse.MagazinePost::curationId)
+                .findFirst().orElseThrow();
     }
 
     private static InstagramMediaResponse.Media image(String id, String caption, String timestamp) {

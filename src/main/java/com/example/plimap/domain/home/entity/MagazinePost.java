@@ -103,6 +103,11 @@ public class MagazinePost extends BaseEntity {
         this.postedAt = postedAt;
     }
 
+    // 오래된 게시물도 PICK으로 나오므로 타이틀이 없는 게시물과 영상은 뺀다(HM-05).
+    public boolean isPickable() {
+        return title != null && !"VIDEO".equals(mediaType);
+    }
+
     public void updateVisible(boolean visible) {
         this.visible = visible;
     }

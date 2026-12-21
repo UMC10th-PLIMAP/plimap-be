@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -23,8 +24,10 @@ public class MagazineController implements MagazineControllerDocs {
     @Override
     @GetMapping("/magazine")
     public ResponseEntity<ApiResponse<HomeResponse.Magazine>> getMagazine(
-            @AuthenticationPrincipal AuthMember currentMember) {
+            @AuthenticationPrincipal AuthMember currentMember,
+            @RequestParam(required = false) Long excludeCurationId) {
         return ResponseEntity.status(HomeSuccessCode.MAGAZINE_FETCHED.getStatus())
-                .body(ApiResponse.success(HomeSuccessCode.MAGAZINE_FETCHED, magazineQueryService.getHomeMagazine()));
+                .body(ApiResponse.success(HomeSuccessCode.MAGAZINE_FETCHED,
+                        magazineQueryService.getHomeMagazine(excludeCurationId)));
     }
 }
