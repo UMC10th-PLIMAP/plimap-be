@@ -49,6 +49,7 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest;
 import com.example.plimap.domain.notification.dto.response.NotificationResponse;
+import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.notification.service.command.NotificationSettingsCommandService;
 import com.example.plimap.domain.notification.service.query.NotificationSettingsQueryService;
 import org.junit.jupiter.api.BeforeEach;
@@ -712,7 +713,7 @@ class NotificationPushOutboxIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(longs = {-1, 0, 1})
-    void 재팔로우는_30일_미만만_복구하고_경계부터_신규_알림으로_대체한다(long elapsedMicros) {
+    void 회수된_팔로우_알림은_보관_경계와_무관하게_새_알림으로_대체한다(long elapsedMicros) {
         // given
         Long recipient = createMember();
         Long actor = createMember();
@@ -732,17 +733,13 @@ class NotificationPushOutboxIntegrationTest {
         // then
         var visible = queries.findNotifications(recipient, null, 10).data();
         assertThat(visible).hasSize(1);
-        if (elapsedMicros < 0) {
-            assertThat(visible.getFirst().notificationId()).isEqualTo(original);
-        } else {
-            assertThat(visible.getFirst().notificationId()).isNotEqualTo(original);
-        }
+        assertThat(visible.getFirst().notificationId()).isNotEqualTo(original);
         assertThat(queries.countUnread(recipient)).isEqualTo(1);
         assertThat(outboxCount(recipient, "PENDING")).isZero();
         var emitted = org.mockito.ArgumentCaptor.forClass(NotificationResponse.Item.class);
         verify(sse).sendToMember(eq(recipient), eq("notification"), emitted.capture());
         assertThat(emitted.getValue().notificationId()).isEqualTo(visible.getFirst().notificationId());
-        assertThat(jdbc.queryForObject("SELECT created_at FROM notification WHERE id = ?", java.time.OffsetDateTime.class, original).toInstant()).isEqualTo(created);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE id = ?", Long.class, original)).isZero();
     }
 
     @ParameterizedTest
@@ -1362,7 +1359,7 @@ class NotificationPushOutboxIntegrationTest {
     }
 
     @Test
-    void 언팔로우_롤백은_알림과_후보를_되돌리고_24시간_내_재팔로우는_기존_알림을_복구한다() {
+    void 언팔로우_롤백은_알림과_후보를_되돌리고_24시간_내_재팔로우는_새_알림을_만든다() {
         Long recipient = createMember();
         Long actor = createMember();
         memberCommands.follow(actor, recipient);
@@ -1379,7 +1376,7 @@ class NotificationPushOutboxIntegrationTest {
         assertThat(queries.findNotifications(recipient, null, 10).data()).isEmpty();
         memberCommands.follow(actor, recipient);
         assertThat(queries.findNotifications(recipient, null, 10).data())
-                .extracting(item -> item.notificationId()).containsExactly(original);
+                .singleElement().satisfies(item -> assertThat(item.notificationId()).isNotEqualTo(original));
         assertThat(outboxCount(recipient, "PENDING")).isZero();
 
         memberCommands.unfollow(actor, recipient);
@@ -1389,6 +1386,92 @@ class NotificationPushOutboxIntegrationTest {
         assertThat(queries.findNotifications(recipient, null, 10).data()).singleElement()
                 .satisfies(item -> assertThat(item.notificationId()).isNotEqualTo(original));
         assertThat(outboxCount(recipient, "PENDING")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 1})
+    void 재팔로우_발생시각이_언팔로우로부터_24시간_이내면_푸시를_억제한다(long elapsedMicros) {
+        Long recipient = createMember();
+        Long actor = createMember();
+        memberCommands.follow(actor, recipient);
+        Long original = queries.findNotifications(recipient, null, 10).data().getFirst().notificationId();
+        memberCommands.unfollow(actor, recipient);
+        transactions.executeWithoutResult(status -> {
+            memberCommands.follow(actor, recipient);
+            jdbc.update("""
+                    UPDATE notification_follow_history h
+                    SET unfollowed_at = f.notification_event_at - interval '24 hours' - ? * interval '1 microsecond'
+                    FROM member_follow f
+                    WHERE h.recipient_id = ? AND h.actor_id = ?
+                      AND f.following_id = h.recipient_id AND f.follower_id = h.actor_id
+                    """, elapsedMicros, recipient, actor);
+        });
+        assertThat(queries.findNotifications(recipient, null, 10).data()).singleElement()
+                .satisfies(item -> assertThat(item.notificationId()).isNotEqualTo(original));
+        assertThat(outboxCount(recipient, "PENDING")).isEqualTo(elapsedMicros > 0 ? 1 : 0);
+        assertThat(outboxCount(recipient, "CANCELLED")).isEqualTo(1);
+    }
+
+    @Test
+    void 재팔로우_신규_알림이_좋아요보다_위에_표시되고_기존_푸시는_취소상태를_유지한다() {
+        Long recipient = createMember();
+        Long actor = createMember();
+        memberCommands.follow(actor, recipient);
+        var original = queries.findNotifications(recipient, null, 10).data().getFirst();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE notification_id = ?",
+                Long.class, original.notificationId())).isEqualTo(1);
+        memberCommands.unfollow(actor, recipient);
+        like(createPin(recipient), createMember());
+        var like = queries.findNotifications(recipient, null, 10).data().getFirst();
+        assertThat(like.type()).isEqualTo(NotificationType.PIN_LIKED);
+        org.mockito.Mockito.clearInvocations(sse);
+
+        memberCommands.follow(actor, recipient);
+
+        var firstPage = queries.findNotifications(recipient, null, 1);
+        var refollow = firstPage.data().getFirst();
+        assertThat(refollow.type()).isEqualTo(NotificationType.FOLLOW);
+        assertThat(refollow.notificationId()).isNotEqualTo(original.notificationId());
+        assertThat(refollow.createdAt()).isAfter(original.createdAt()).isAfter(like.createdAt());
+        assertThat(firstPage.hasNext()).isTrue();
+        assertThat(queries.findNotifications(recipient, firstPage.nextCursor(), 1).data())
+                .extracting(NotificationResponse.Item::notificationId).containsExactly(like.notificationId());
+        verify(sse).sendToMember(eq(recipient), eq("notification"), eq(refollow));
+
+        for (int i = 0; i < 2; i++) {
+            memberCommands.unfollow(actor, recipient);
+            memberCommands.follow(actor, recipient);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE recipient_id = ? AND type = 'FOLLOW'",
+                Long.class, recipient)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification_push_outbox
+                WHERE recipient_id = ? AND type = 'FOLLOW' AND status = 'CANCELLED' AND notification_id IS NULL
+                """, Long.class, recipient)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ? AND type = 'FOLLOW'
+                """, Long.class, recipient)).isEqualTo(1);
+    }
+
+    @Test
+    void 읽은_팔로우_알림은_24시간_내_재팔로우에도_그대로_유지한다() {
+        Long recipient = createMember();
+        Long actor = createMember();
+        memberCommands.follow(actor, recipient);
+        Long original = queries.findNotifications(recipient, null, 10).data().getFirst().notificationId();
+        readService.markRead(recipient, original);
+        memberCommands.unfollow(actor, recipient);
+        org.mockito.Mockito.clearInvocations(sse);
+
+        memberCommands.follow(actor, recipient);
+
+        assertThat(queries.findNotifications(recipient, null, 10).data()).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.notificationId()).isEqualTo(original);
+                    assertThat(item.read()).isTrue();
+                });
+        assertThat(outboxCount(recipient, "PENDING")).isZero();
+        org.mockito.Mockito.verifyNoInteractions(sse);
     }
 
     @Test
@@ -1612,7 +1695,7 @@ class NotificationPushOutboxIntegrationTest {
                 events.publishEvent(new com.example.plimap.domain.member.event.MemberUnfollowedEvent(actor, recipient)));
         memberCommands.follow(actor, recipient);
         assertThat(queries.findNotifications(recipient, null, 10).data())
-                .extracting(item -> item.notificationId()).containsExactly(original);
+                .singleElement().satisfies(item -> assertThat(item.notificationId()).isNotEqualTo(original));
         assertThat(outboxCount(recipient, "PENDING")).isZero();
     }
 
