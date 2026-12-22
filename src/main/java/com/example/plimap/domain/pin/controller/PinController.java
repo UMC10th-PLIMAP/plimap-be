@@ -224,7 +224,7 @@ public class PinController implements PinControllerDocs {
             @AuthenticationPrincipal AuthMember currentMember,
             @RequestParam(required = false, defaultValue = "10")
             @Min(value = 1, message = "페이지 크기는 1 이상이어야 합니다.")
-            @Max(value = 50, message = "페이지 크기는 50 이하여야 합니다.")
+            @Max(value = 10, message = "페이지 크기는 10 이하여야 합니다.")
             Integer pageSize,
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Boolean within500m,
@@ -233,7 +233,7 @@ public class PinController implements PinControllerDocs {
         Pagination<PinResponse.Feed> response = pinQueryService.getHomeRecentPinList(
                 currentMember.getMember().getId(),
                 cursor,
-                pageSize,
+                pageSize % 2 == 0 ? pageSize : pageSize-1,
                 request,
                 within500m);
         return ResponseEntity

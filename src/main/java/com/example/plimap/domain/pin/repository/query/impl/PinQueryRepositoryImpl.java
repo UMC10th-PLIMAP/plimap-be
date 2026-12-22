@@ -807,7 +807,7 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
                 .map(id -> ((Number) id).longValue())
                 .toList();
 
-        if (pinIds.isEmpty()) {
+        if (pinIds.isEmpty() || (within500m && pinIds.size() <= 5)) {
             return emptyPagination(pageSize);
         }
 
@@ -828,15 +828,9 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
             data.remove(pageSize.intValue());
         }
 
-        if (data.isEmpty()) {
-            return PinConverter.toPagination(
-                    data,
-                    null,
-                    false,
-                    pageSize
-            );
+        if (data.isEmpty() || (within500m && pinIds.size() <= 5)) {
+            return emptyPagination(pageSize);
         }
-
 
         PinResponse.Feed last = data.getLast();
         String nextCursor = hasNext

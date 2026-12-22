@@ -950,29 +950,74 @@ class PinQueryRepositoryImplTest {
     @Test
     void 최신_등록_핀_목록을_조회한다() {
         Pagination<PinResponse.Feed> response =
-                pinQueryRepository.getHomeRecentPinList(member1.getId(), null, 5, request, false);
+                pinQueryRepository.getHomeRecentPinList(member1.getId(), null, 4, request, false);
 
         assertThat(response.data())
                 .extracting(PinResponse.Feed::pinId)
                 .contains(pin5.getId());
 
-        assertThat(response.data().size()).isEqualTo(5);
+        assertThat(response.data().size()).isEqualTo(4);
     }
 
     @Test
     void within500m_값이_true일시_500m_이내의_최신_등록_핀만_조회한다() {
+        // given: 기존 데이터에 영향을 주지 않는 별도 테스트 데이터 생성
+        Place nearbyPlace1 = createPlace(
+                "테스트 장소1",
+                "서울 영등포구 여의도동",
+                126.9330,
+                37.5285
+        );
+
+        Place nearbyPlace2 = createPlace(
+                "테스트 장소2",
+                "서울 영등포구 여의도동",
+                126.9320,
+                37.5280
+        );
+
+        PlaceTrack nearbyPlaceTrack1 = PlaceTrack.create(nearbyPlace1, placeTrack1.getTrack());
+        PlaceTrack nearbyPlaceTrack2 = PlaceTrack.create(nearbyPlace2, placeTrack1.getTrack());
+
+        Pin nearbyPin1 = createPin(member1, nearbyPlace1, nearbyPlaceTrack1);
+        Pin nearbyPin2 = createPin(member2, nearbyPlace1, nearbyPlaceTrack1);
+        Pin nearbyPin3 = createPin(member2, nearbyPlace2, nearbyPlaceTrack2);
+
+        placeRepository.saveAll(List.of(
+                nearbyPlace1, nearbyPlace2
+        ));
+
+        placeTrackRepository.saveAll(List.of(
+                nearbyPlaceTrack1, nearbyPlaceTrack2
+        ));
+
+        pinRepository.saveAll(List.of(
+                nearbyPin1, nearbyPin2, nearbyPin3
+        ));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        Pagination<PinResponse.Feed> response =
+                pinQueryRepository.getHomeRecentPinList(
+                        member1.getId(), null, 6, request, true
+                );
+
+        // then
+        assertThat(response.data())
+                .extracting(PinResponse.Feed::pinId)
+                .contains(pin1.getId(), pin2.getId(), deletedPin.getId(), nearbyPin1.getId(), nearbyPin2.getId(), nearbyPin3.getId());
+
+        assertThat(response.data()).hasSize(6);
+    }
+
+    @Test
+    void _500m_이내의_최신_등록_핀이_5개_이하일시_빈_배열을_반환한다() {
         Pagination<PinResponse.Feed> response =
                 pinQueryRepository.getHomeRecentPinList(member1.getId(), null, 5, request, true);
 
-        assertThat(response.data())
-                .extracting(PinResponse.Feed::pinId)
-                .contains(pin1.getId());
-
-        assertThat(response.data())
-                .extracting(PinResponse.Feed::pinId)
-                .contains(pin2.getId());
-
-        assertThat(response.data().size()).isEqualTo(3);
+        assertThat(response.data().size()).isEqualTo(0);
     }
 
     private Member createMember(String name, String nickname) {
