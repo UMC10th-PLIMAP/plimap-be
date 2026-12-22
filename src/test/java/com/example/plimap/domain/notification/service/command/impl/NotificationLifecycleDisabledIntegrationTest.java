@@ -26,7 +26,7 @@ class NotificationLifecycleDisabledIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
 
     @Test
-    void 푸시_비활성화에서도_팔로우_회수와_복구가_동작한다() {
+    void 푸시_비활성화에서도_회수된_팔로우_알림을_새_알림으로_대체한다() {
         Long actor = createMember();
         Long recipient = createMember();
         commands.follow(actor, recipient);
@@ -37,7 +37,7 @@ class NotificationLifecycleDisabledIntegrationTest {
         commands.follow(actor, recipient);
 
         assertThat(queries.findNotifications(recipient, null, 10).data())
-                .extracting(item -> item.notificationId()).containsExactly(notificationId);
+                .singleElement().satisfies(item -> assertThat(item.notificationId()).isNotEqualTo(notificationId));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_push_outbox WHERE recipient_id = ?",
                 Integer.class, recipient)).isZero();
     }

@@ -319,7 +319,8 @@ public interface NotificationControllerDocs {
                     - 이후 알림이 생성될 때마다 `notification` 이벤트로 알림 목록 조회와 동일한 형식의 데이터가 전송됩니다.
                     - notification 데이터에는 actorCount가 포함됩니다. 좋아요는 표시 행위자 수(단일 1), 다른 유형은 null입니다.
                     - notification 데이터의 신규 유형, nullable 행위자 필드 및 saveCount는 목록 조회와 동일한 계약을 사용합니다.
-                    - 좋아요 묶음 갱신과 팔로우 복구 시 기존 notificationId의 데이터가 다시 전달될 수 있습니다.
+                    - 좋아요 묶음 갱신 시 기존 notificationId의 데이터가 다시 전달될 수 있습니다.
+                    - 재팔로우로 새 알림이 생성되면 새 notificationId로 전달됩니다.
                     - 약 20초 간격으로 `heartbeat` 이벤트가 전송되어 연결 유지에 사용됩니다.
                     - 연결은 약 50초마다 서버에서 정상 종료되며, 클라이언트는 `EventSource`의 기본 자동 재연결 동작으로 다시 구독해야 합니다.
                     - 연결이 끊긴 짧은 순간에 생성된 알림은 실시간으로 전달되지 않을 수 있으며, 이 경우 알림 목록 조회 API로 확인할 수 있습니다.
