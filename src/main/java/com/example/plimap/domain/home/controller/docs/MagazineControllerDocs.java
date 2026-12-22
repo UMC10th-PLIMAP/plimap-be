@@ -22,7 +22,8 @@ public interface MagazineControllerDocs {
             - PICK은 나머지 게시물 중 조회할 때마다 랜덤 1개입니다.
             - 새로고침할 때 직전 PICK의 curationId를 excludeCurationId로 보내면 다른 후보가 있을 때 그 게시물을 빼고 고릅니다. 최초 진입 때는 보내지 않습니다.
             - posts가 비어 있으면 매거진 섹션을 숨깁니다.
-            - thumbnailUrl은 자체 스토리지 주소라 만료되지 않습니다. imageUrls는 인스타그램 CDN 주소라 시간이 지나면 바뀌므로 앱에 오래 캐시하지 마세요.
+            - thumbnailUrl은 자체 스토리지 주소입니다. 단, 아직 옮기지 못한 기존 게시물은 인스타그램 CDN 주소가 내려갑니다.
+            - 인스타그램 CDN 주소(imageUrls와 위의 thumbnailUrl)는 시간이 지나면 만료되므로 앱에 오래 캐시하지 마세요.
             """)
     @ApiResponses({@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "HOME_MAGAZINE_FETCHED_SUCCESS"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "excludeCurationId가 숫자가 아님"),
