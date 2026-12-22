@@ -218,6 +218,47 @@ class MagazineSyncIntegrationTest {
     }
 
     @Test
+    void 날짜가_바뀐_뒤_동기화_전에_다른_게시물을_노출해도_이미_나간_STORY를_유지한다() {
+        // given: 2는 숨김이라 홈에 1이 나간다. 2는 재추천한 적이 없고 좋아요가 더 많다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-11-02T10:00:00+0000", 20), image("1", "- 1", "2026-11-01T10:00:00+0000", 10)));
+        magazineCommandService.sync();
+        Long hiddenId = idOf(magazineQueryService.getOverview().posts(), "2");
+        magazineCommandService.updateVisible(hiddenId, false);
+        jdbcTemplate.update("UPDATE magazine_post SET last_revisited_on = NULL");
+        NOW.set(Instant.parse("2026-12-18T15:00:00Z"));
+        assertThat(storyTitle()).isEqualTo("1");
+
+        // when
+        magazineCommandService.updateVisible(hiddenId, true);
+
+        // then
+        assertThat(storyTitle()).isEqualTo("1");
+        assertThat(revisitedOn("2")).isNull();
+    }
+
+    @Test
+    void 동기화가_돌지_않아도_홈_조회로_STORY를_확정해_날마다_바뀐다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-11-02T10:00:00+0000", 20), image("1", "- 1", "2026-11-01T10:00:00+0000", 10)));
+        magazineCommandService.sync();
+        jdbcTemplate.update("UPDATE magazine_post SET last_revisited_on = NULL");
+
+        // when & then: 이후 동기화 없이 홈 조회만 한다
+        magazineCommandService.confirmTodayStory();
+        assertThat(storyTitle()).isEqualTo("2");
+        assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 18));
+
+        NOW.set(Instant.parse("2026-12-18T15:00:00Z"));
+        magazineCommandService.confirmTodayStory();
+        magazineCommandService.confirmTodayStory();
+        assertThat(storyTitle()).isEqualTo("1");
+        assertThat(revisitedOn("1")).isEqualTo(LocalDate.of(2026, 12, 19));
+        assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 18));
+    }
+
+    @Test
     void 좋아요_수가_오지_않으면_마지막_값을_유지한다() {
         // given
         when(instagramMediaClient.fetchAllMedia())

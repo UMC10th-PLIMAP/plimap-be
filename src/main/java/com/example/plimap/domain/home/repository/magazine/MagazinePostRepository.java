@@ -1,6 +1,7 @@
 package com.example.plimap.domain.home.repository.magazine;
 
 import com.example.plimap.domain.home.entity.MagazinePost;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -11,4 +12,6 @@ public interface MagazinePostRepository extends JpaRepository<MagazinePost, Long
     List<MagazinePost> findAllByOrderByPostedAtDescIdDesc();
 
     List<MagazinePost> findAllByVisibleTrueOrderByPostedAtDescIdDesc();
+
+    boolean existsByLastRevisitedOn(LocalDate date);
 }

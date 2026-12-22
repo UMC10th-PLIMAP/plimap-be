@@ -81,9 +81,23 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         if (post.isVisible() == visible) {
             return false;
         }
+        // 오늘 이미 홈에 나간 STORY를 먼저 기록해, 다른 게시물을 노출해도 바뀌지 않게 한다.
+        recordStory();
         post.updateVisible(visible);
         recordStory();
         return true;
+    }
+
+    // 동기화가 돌지 않은 날에도 재추천 이력이 남아 다음 날 다른 게시물로 넘어가게 한다.
+    // ponytail: STORY 후보가 하나도 없는 동안은 조회마다 상태 행을 잠근다. 잠금 대기가 보이면 후보 유무를 먼저 확인한다.
+    @Override
+    @Transactional
+    public void confirmTodayStory() {
+        if (posts.existsByLastRevisitedOn(MagazineSlotPolicy.today(clock))) {
+            return;
+        }
+        lockState();
+        recordStory();
     }
 
     // 오늘의 STORY에 재추천 날짜를 남긴다. 이미 정한 게시물이 있으면 그대로 두고, 숨김·삭제됐으면 바로 다시 고른다.

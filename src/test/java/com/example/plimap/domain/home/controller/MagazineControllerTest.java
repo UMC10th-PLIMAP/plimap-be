@@ -9,6 +9,7 @@ import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
 import com.example.plimap.domain.auth.service.command.impl.OAuthSuccessHandler;
 import com.example.plimap.domain.home.dto.response.HomeResponse;
 import com.example.plimap.domain.home.enums.MagazineSlot;
+import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.domain.home.service.query.MagazineQueryService;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -41,6 +43,7 @@ class MagazineControllerTest {
     private static final String URL = "/api/v2/home/magazine";
     @Autowired private MockMvc mvc;
     @MockitoBean private MagazineQueryService service;
+    @MockitoBean private MagazineCommandService commands;
     @MockitoBean private CustomOAuthService oauth;
     @MockitoBean private OAuthSuccessHandler successHandler;
     @MockitoBean private OAuthFailureHandler failureHandler;
@@ -87,11 +90,13 @@ class MagazineControllerTest {
     }
 
     @Test
-    void 직전_PICK을_제외_대상으로_전달한다() throws Exception {
+    void 오늘의_STORY를_확정한_뒤_직전_PICK을_제외_대상으로_전달한다() throws Exception {
         when(service.getHomeMagazine(7L)).thenReturn(new HomeResponse.Magazine(List.of()));
         mvc.perform(get(URL).param("excludeCurationId", "7").header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
                 .andExpect(status().isOk());
-        verify(service).getHomeMagazine(7L);
+        InOrder inOrder = inOrder(commands, service);
+        inOrder.verify(commands).confirmTodayStory();
+        inOrder.verify(service).getHomeMagazine(7L);
     }
 
     @Test
