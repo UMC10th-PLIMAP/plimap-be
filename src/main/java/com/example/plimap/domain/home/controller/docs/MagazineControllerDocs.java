@@ -14,13 +14,18 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 public interface MagazineControllerDocs {
 
     @Operation(summary = "홈 매거진 조회", description = """
-            plimap_magazine 인스타그램 게시물 중 관리자가 노출한 최신 게시물을 최대 4개 반환합니다(HM-05).
-            - 게시일 최신순으로 NEW(새로 올라왔어요), POPULAR(요즘 인기있어요), PICK(플리맵 원픽), STORY(놓치기 아까운 이야기) 슬롯을 차례로 배정합니다.
+            plimap_magazine 인스타그램 게시물 중 관리자가 노출한 게시물을 최대 4개 반환합니다(HM-05).
+            - 순서는 NEW(새로 올라왔어요), POPULAR(요즘 인기있어요), PICK(플리맵 원픽), STORY(놓치기 아까운 이야기)이며, 게시물이 없는 슬롯은 빠집니다.
+            - NEW, POPULAR, STORY는 게시일 최신순 3개입니다.
+            - PICK은 나머지 게시물 중 조회할 때마다 랜덤 1개입니다. 타이틀이 없는 게시물과 영상은 제외합니다.
+            - 새로고침할 때 직전 PICK의 curationId를 excludeCurationId로 보내면 다른 후보가 있을 때 그 게시물을 빼고 고릅니다. 최초 진입 때는 보내지 않습니다.
             - posts가 비어 있으면 매거진 섹션을 숨깁니다.
             - 이미지 URL은 인스타그램 CDN 주소라 시간이 지나면 바뀝니다. 앱에 오래 캐시하지 마세요.
             """)
     @ApiResponses({@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "HOME_MAGAZINE_FETCHED_SUCCESS"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "excludeCurationId가 숫자가 아님"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증 필요")})
     ResponseEntity<ApiResponse<HomeResponse.Magazine>> getMagazine(
-            @AuthenticationPrincipal @Parameter(hidden = true) AuthMember currentMember);
+            @AuthenticationPrincipal @Parameter(hidden = true) AuthMember currentMember,
+            @Parameter(description = "직전에 보여 준 PICK의 curationId", example = "12") Long excludeCurationId);
 }

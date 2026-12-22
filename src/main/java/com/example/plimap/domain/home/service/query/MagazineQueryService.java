@@ -5,8 +5,9 @@ import com.example.plimap.domain.home.dto.response.HomeResponse;
 
 public interface MagazineQueryService {
 
-    // 홈 매거진(HM-05): 노출 중인 최신 게시물 4개를 슬롯 순서대로
-    HomeResponse.Magazine getHomeMagazine();
+    // 홈 매거진(HM-05): 노출 중인 게시물을 슬롯 순서대로 최대 4개. PICK은 호출할 때마다 랜덤으로 고른다.
+    // excludeCurationId는 직전에 보여 준 PICK이며, 다른 후보가 있으면 빼고 고른다(null 가능).
+    HomeResponse.Magazine getHomeMagazine(Long excludeCurationId);
 
     // 관리자 홈 운영(ADM-06): 전체 게시물과 마지막 동기화 결과
     MagazineOverview getOverview();

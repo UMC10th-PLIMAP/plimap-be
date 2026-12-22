@@ -10,5 +10,5 @@ public interface MagazinePostRepository extends JpaRepository<MagazinePost, Long
     // 게시일 최신순. 같은 시각이면 나중에 들어온 게시물이 먼저다. 슬롯 배정도 이 순서를 따른다.
     List<MagazinePost> findAllByOrderByPostedAtDescIdDesc();
 
-    List<MagazinePost> findTop4ByVisibleTrueOrderByPostedAtDescIdDesc();
+    List<MagazinePost> findAllByVisibleTrueOrderByPostedAtDescIdDesc();
 }
