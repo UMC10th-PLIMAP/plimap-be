@@ -3,15 +3,19 @@ package com.example.plimap.domain.home.service.command.impl;
 import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.entity.MagazinePost;
 import com.example.plimap.domain.home.entity.MagazineSyncState;
+import com.example.plimap.domain.home.enums.MagazineSlot;
 import com.example.plimap.domain.home.enums.MagazineSyncStatus;
 import com.example.plimap.domain.home.exception.HomeErrorCode;
 import com.example.plimap.domain.home.exception.HomeException;
 import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository;
 import com.example.plimap.domain.home.repository.magazine.MagazineSyncStateRepository;
+import com.example.plimap.domain.home.service.MagazineSlotPolicy;
 import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.global.external.instagram.InstagramMediaClient;
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
@@ -39,6 +43,7 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     private final MagazinePostRepository posts;
     private final MagazineSyncStateRepository syncStates;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     // 외부 API 호출은 트랜잭션 밖에서 하고, 반영과 결과 기록만 트랜잭션으로 묶는다.
     @Override
@@ -58,6 +63,8 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
                 // 늦게 시작한 실행이 이미 성공을 기록했으면 먼저 시작한 실행의 실패로 덮어쓰지 않는다.
                 if (!state.isSupersededBy(generation)) {
                     state.recordFailure(failedAt, exception.getMessage());
+                    // 인스타 호출이 계속 실패해도 저장된 게시물로 날마다 STORY를 바꾼다.
+                    recordStory();
                 }
             });
             return new MagazineOverview.Sync(failedAt, MagazineSyncStatus.FAILED);
@@ -67,13 +74,25 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     @Override
     @Transactional
     public boolean updateVisible(Long postId, boolean visible) {
+        // 동기화와 겹쳐 STORY가 하루에 두 번 기록되지 않도록 같은 행을 잠근다.
+        lockState();
         MagazinePost post = posts.findById(postId)
                 .orElseThrow(() -> new HomeException(HomeErrorCode.MAGAZINE_POST_NOT_FOUND));
         if (post.isVisible() == visible) {
             return false;
         }
         post.updateVisible(visible);
+        recordStory();
         return true;
+    }
+
+    // 오늘의 STORY에 재추천 날짜를 남긴다. 이미 정한 게시물이 있으면 그대로 두고, 숨김·삭제됐으면 바로 다시 고른다.
+    private void recordStory() {
+        LocalDate today = MagazineSlotPolicy.today(clock);
+        MagazinePost story = MagazineSlotPolicy.assignFixed(posts.findAll(), today).get(MagazineSlot.STORY);
+        if (story != null) {
+            story.revisitOn(today);
+        }
     }
 
     private void apply(List<InstagramMediaResponse.Media> media, long generation, Instant syncedAt) {
@@ -105,6 +124,7 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         }
         // 인스타에서 지운 게시물은 매거진에서도 지운다(ADM-06 정책 2).
         posts.deleteAll(remaining.values());
+        recordStory();
         state.recordSuccess(generation, syncedAt);
     }
 
@@ -113,13 +133,22 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         String thumbnailUrl = thumbnailUrl(item);
         List<String> imageUrls = imageUrls(item, thumbnailUrl);
         Instant postedAt = OffsetDateTime.parse(item.timestamp(), GRAPH_TIMESTAMP).toInstant();
+        int likeCount = likeCount(existing, item);
         if (existing == null) {
             posts.save(MagazinePost.create(item.id(), item.caption(), title, item.mediaType(), thumbnailUrl,
-                    imageUrls, item.permalink(), postedAt));
+                    imageUrls, item.permalink(), postedAt, likeCount));
         } else {
             existing.updateFromInstagram(item.caption(), title, item.mediaType(), thumbnailUrl, imageUrls,
-                    item.permalink(), postedAt);
+                    item.permalink(), postedAt, likeCount);
         }
+    }
+
+    // 좋아요 수가 오지 않으면 마지막으로 받은 값을 유지한다.
+    private static int likeCount(MagazinePost existing, InstagramMediaResponse.Media item) {
+        if (item.likeCount() != null) {
+            return item.likeCount();
+        }
+        return existing == null ? 0 : existing.getLikeCount();
     }
 
     private MagazineSyncState lockState() {

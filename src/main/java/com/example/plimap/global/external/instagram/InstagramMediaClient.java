@@ -20,7 +20,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RequiredArgsConstructor
 public class InstagramMediaClient {
 
-    static final String FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,"
+    static final String FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,"
             + "children{media_type,media_url,thumbnail_url}";
     private static final int PAGE_SIZE = 50;
     // ponytail: 최대 500개까지만 읽는다. 매거진 계정 게시물이 이보다 많아지면 늘린다.
