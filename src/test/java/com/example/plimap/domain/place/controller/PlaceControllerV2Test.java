@@ -29,7 +29,6 @@ import com.example.plimap.global.security.HttpCookieOAuth2AuthorizationRequestRe
 import com.example.plimap.global.security.JwtUtil;
 import com.example.plimap.global.security.SecurityErrorResponseHandler;
 import com.example.plimap.global.security.TokenBlacklistService;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,17 +79,21 @@ class PlaceControllerV2Test {
     void 기본_정렬은_popular이고_v2_응답을_반환한다() throws Exception {
         when(service.getHotPlaces(1L, HotPlaceSort.POPULAR, 37.5283, 126.9326))
                 .thenReturn(new HotPlaceResponse.ListResult(PopularPlaceScopeLevel.REGION3,
-                        "역삼1동", List.of(new HotPlaceResponse.Item(2L, "장소", "cover",
-                        "comment", 3L, 50L, Instant.parse("2026-01-01T00:00:00Z")))));
+                        "역삼1동", List.of(new HotPlaceResponse.Item(2L, "장소", "cover", "comment"))));
 
         mvc.perform(get(ENDPOINT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .param("latitude", "37.5283").param("longitude", "126.9326"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("PLACE_HOT_LIST_SUCCESS"))
                 .andExpect(jsonPath("$.result.scopeLevel").value("REGION3"))
+                .andExpect(jsonPath("$.result.scopeName").value("역삼1동"))
+                .andExpect(jsonPath("$.result.places[0].placeId").value(2))
+                .andExpect(jsonPath("$.result.places[0].placeName").value("장소"))
                 .andExpect(jsonPath("$.result.places[0].albumImageUrl").value("cover"))
                 .andExpect(jsonPath("$.result.places[0].representativeComment").value("comment"))
-                .andExpect(jsonPath("$.result.places[0].distanceMeters").value(50));
+                .andExpect(jsonPath("$.result.places[0].activePinCount").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.result.places[0].distanceMeters").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.result.places[0].latestPinAt").doesNotHaveJsonPath());
     }
 
     @Test

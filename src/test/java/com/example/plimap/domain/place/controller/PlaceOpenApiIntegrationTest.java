@@ -413,15 +413,20 @@ class PlaceOpenApiIntegrationTest {
                 .containsExactly("popular", "latest");
         assertThat(findParameter(operation, "latitude").path("required").asBoolean()).isTrue();
         assertThat(findParameter(operation, "longitude").path("required").asBoolean()).isTrue();
-        JsonNode itemProperties = openApi.path("components").path("schemas")
-                .path("HotPlaceItemV2").path("properties");
+        JsonNode schemas = openApi.path("components").path("schemas");
+        JsonNode listProperties = schemas.path("HotPlaceListResponseV2").path("properties");
+        assertThat(listProperties.has("scopeLevel")).isTrue();
+        assertThat(listProperties.has("scopeName")).isTrue();
+        assertThat(listProperties.has("places")).isTrue();
+        JsonNode itemProperties = schemas.path("HotPlaceItemV2").path("properties");
+        assertThat(itemProperties.size()).isEqualTo(4);
+        assertThat(itemProperties.has("placeId")).isTrue();
+        assertThat(itemProperties.has("placeName")).isTrue();
         assertThat(itemProperties.has("albumImageUrl")).isTrue();
-        assertThat(itemProperties.has("distanceMeters")).isTrue();
-        assertThat(itemProperties.path("distanceMeters").path("type").asText()).isEqualTo("integer");
-        assertThat(itemProperties.has("distance")).isFalse();
         assertThat(itemProperties.has("representativeComment")).isTrue();
-        assertThat(itemProperties.has("activePinCount")).isTrue();
-        assertThat(itemProperties.has("latestPinAt")).isTrue();
+        assertThat(itemProperties.has("activePinCount")).isFalse();
+        assertThat(itemProperties.has("distanceMeters")).isFalse();
+        assertThat(itemProperties.has("latestPinAt")).isFalse();
     }
 
     private JsonNode findSearchItemSchema(JsonNode openApi) {
