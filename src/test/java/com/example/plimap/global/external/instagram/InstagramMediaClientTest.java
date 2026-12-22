@@ -10,6 +10,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.example.plimap.global.external.instagram.dto.InstagramImage;
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
 import java.net.URI;
 import java.time.Duration;
@@ -67,6 +68,34 @@ class InstagramMediaClientTest {
         assertThat(media.get(1).likeCount()).isNull();
         assertThat(media.get(0).children().data().get(0).mediaUrl()).isEqualTo("https://cdn.test/1-1.jpg");
         assertThat(media.get(1).thumbnailUrl()).isEqualTo("https://cdn.test/2.jpg");
+    }
+
+    @Test
+    void 이미지를_내려받는다() {
+        // given
+        server.expect(once(), requestTo("https://cdn.test/1.jpg?sig=a%2Bb"))
+                .andRespond(withSuccess(new byte[]{1, 2}, MediaType.IMAGE_JPEG));
+
+        // when
+        InstagramImage image = client("17841", "token").downloadImage("https://cdn.test/1.jpg?sig=a%2Bb");
+
+        // then
+        server.verify();
+        assertThat(image.content()).containsExactly(1, 2);
+        assertThat(image.contentType()).isEqualTo(MediaType.IMAGE_JPEG);
+    }
+
+    @Test
+    void 이미지_다운로드_실패는_서명된_주소를_남기지_않는다() {
+        // given
+        server.expect(once(), requestTo("https://cdn.test/1.jpg?sig=secret"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        // when & then
+        assertThatThrownBy(() -> client("17841", "token").downloadImage("https://cdn.test/1.jpg?sig=secret"))
+                .isInstanceOf(InstagramClientException.class)
+                .hasMessageContaining("403")
+                .hasMessageNotContaining("secret");
     }
 
     @Test

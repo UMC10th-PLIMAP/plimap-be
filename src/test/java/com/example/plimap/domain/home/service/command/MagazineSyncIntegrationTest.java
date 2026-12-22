@@ -1,6 +1,12 @@
 package com.example.plimap.domain.home.service.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.home.dto.MagazineOverview;
@@ -11,7 +17,9 @@ import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository
 import com.example.plimap.domain.home.service.query.MagazineQueryService;
 import com.example.plimap.global.external.instagram.InstagramClientException;
 import com.example.plimap.global.external.instagram.InstagramMediaClient;
+import com.example.plimap.global.external.instagram.dto.InstagramImage;
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.example.plimap.support.RedisContainerConfiguration;
 import java.time.Clock;
@@ -30,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -43,6 +52,8 @@ class MagazineSyncIntegrationTest {
 
     @MockitoBean
     private InstagramMediaClient instagramMediaClient;
+    @MockitoBean
+    private ProfileImageStorage storage;
     @Autowired
     private MagazineCommandService magazineCommandService;
     @Autowired
@@ -64,6 +75,10 @@ class MagazineSyncIntegrationTest {
     @BeforeEach
     void setUp() {
         NOW.set(Instant.parse("2026-12-18T12:00:00Z"));
+        when(instagramMediaClient.downloadImage(anyString()))
+                .thenReturn(new InstagramImage(new byte[]{1}, MediaType.IMAGE_JPEG));
+        when(storage.getPublicUrlOrNull(startsWith("magazine/")))
+                .thenAnswer(invocation -> "https://storage.test/" + invocation.getArgument(0));
     }
 
     @AfterEach
@@ -77,7 +92,7 @@ class MagazineSyncIntegrationTest {
         // given: 가장 최신은 캐러셀, 그다음은 영상. 4는 좋아요가 가장 많고 1은 30일이 지났다
         when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
                 carousel("6", "- 겨울 플리\n본문", "2026-12-16T10:00:00+0000"),
-                video("5", "본문만 있는 캡션", "2026-12-15T10:00:00+0000"),
+                video("5", "🎧", "2026-12-15T10:00:00+0000"),
                 image("4", "- 넷째", "2026-12-14T10:00:00+0000", 50),
                 image("3", "- 셋째", "2026-12-13T10:00:00+0000"),
                 image("2", "- 둘째", "2026-12-12T10:00:00+0000"),
@@ -96,7 +111,7 @@ class MagazineSyncIntegrationTest {
         assertThat(overview.posts()).allMatch(MagazineOverview.Post::visible);
         assertThat(overview.posts().get(0).title()).isEqualTo("겨울 플리");
         assertThat(overview.posts().get(1).captionValid()).isFalse();
-        assertThat(overview.posts().get(1).thumbnailUrl()).isEqualTo("https://cdn.test/5-thumb.jpg");
+        assertThat(overview.posts().get(1).thumbnailUrl()).startsWith("https://storage.test/magazine/");
 
         HomeResponse.Magazine home = magazineQueryService.getHomeMagazine(null);
         assertThat(home.posts()).extracting(HomeResponse.MagazinePost::slot).containsExactly(
@@ -215,6 +230,114 @@ class MagazineSyncIntegrationTest {
         assertThat(storyTitle()).isEqualTo("2");
         assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 18));
         assertThat(revisitedOn("1")).isNull();
+    }
+
+    @Test
+    void 썸네일_저장에_실패한_새_게시물은_다음_동기화_때_등록하고_저장한_썸네일은_다시_받지_않는다() {
+        // given: 2의 다운로드만 실패
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-12-12T10:00:00+0000"), image("1", "- 1", "2026-12-11T10:00:00+0000")));
+        when(instagramMediaClient.downloadImage("https://cdn.test/2.jpg"))
+                .thenThrow(new InstagramClientException("Instagram image download responded 403"))
+                .thenReturn(new InstagramImage(new byte[]{1}, MediaType.IMAGE_JPEG));
+
+        // when & then
+        assertThat(magazineCommandService.sync().status()).isEqualTo(MagazineSyncStatus.SUCCESS);
+        assertThat(magazineQueryService.getOverview().posts()).extracting(MagazineOverview.Post::title)
+                .containsExactly("1");
+        magazineCommandService.sync();
+        assertThat(magazineQueryService.getOverview().posts()).extracting(MagazineOverview.Post::title)
+                .containsExactly("2", "1");
+        verify(instagramMediaClient, times(1)).downloadImage("https://cdn.test/1.jpg");
+    }
+
+    @Test
+    void 썸네일을_옮기지_못한_기존_게시물은_CDN_주소로_남기고_다음_동기화_때_옮긴다() {
+        // given: 배포 전에 들어온 게시물(객체 키 없음)
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 1", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        jdbcTemplate.update("UPDATE magazine_post SET thumbnail_object_key = NULL");
+        when(instagramMediaClient.downloadImage("https://cdn.test/1.jpg"))
+                .thenThrow(new InstagramClientException("Instagram image download responded 500"))
+                .thenReturn(new InstagramImage(new byte[]{1}, MediaType.IMAGE_JPEG));
+
+        // when & then
+        magazineCommandService.sync();
+        assertThat(magazineQueryService.getOverview().posts().getFirst().thumbnailUrl())
+                .isEqualTo("https://cdn.test/1.jpg");
+        magazineCommandService.sync();
+        assertThat(magazineQueryService.getOverview().posts().getFirst().thumbnailUrl())
+                .startsWith("https://storage.test/magazine/");
+    }
+
+    @Test
+    void 지운_게시물의_썸네일과_겹친_동기화가_만든_썸네일은_정리한다() {
+        // given: A가 목록을 받는 사이 B가 같은 게시물을 먼저 저장한다
+        AtomicInteger calls = new AtomicInteger();
+        when(instagramMediaClient.downloadImage("https://cdn.test/1.jpg")).thenAnswer(invocation -> {
+            if (calls.getAndIncrement() == 0) {
+                magazineCommandService.sync();
+            }
+            return new InstagramImage(new byte[]{1}, MediaType.IMAGE_JPEG);
+        });
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 1", "2026-12-11T10:00:00+0000")));
+        magazineCommandService.sync();
+        String used = jdbcTemplate.queryForObject("SELECT thumbnail_object_key FROM magazine_post", String.class);
+        verify(storage, times(2)).upload(anyString(), any(), any());
+        verify(storage, times(1)).delete(anyString());
+        verify(storage, never()).delete(used);
+
+        // when: 인스타에서 게시물이 지워진다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of());
+        magazineCommandService.sync();
+
+        // then
+        verify(storage).delete(used);
+    }
+
+    @Test
+    void 타이틀이_없는_게시물은_홈에서_빠지고_노출_설정은_그대로이며_캡션을_고치면_다시_나온다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "-\n🎧", "2026-12-17T10:00:00+0000")));
+
+        // when & then
+        magazineCommandService.sync();
+        assertThat(magazineQueryService.getHomeMagazine(null).posts()).isEmpty();
+        MagazineOverview.Post post = magazineQueryService.getOverview().posts().getFirst();
+        assertThat(post.visible()).isTrue();
+        assertThat(post.captionValid()).isFalse();
+
+        when(instagramMediaClient.fetchAllMedia())
+                .thenReturn(List.of(image("1", "-\n🎧 고친 문구", "2026-12-17T10:00:00+0000")));
+        magazineCommandService.sync();
+        assertThat(magazineQueryService.getHomeMagazine(null).posts()).extracting(HomeResponse.MagazinePost::title)
+                .containsExactly("고친 문구");
+    }
+
+    @Test
+    void 덜_온_응답_뒤에_같은_게시물이_다시_와도_쓰지_않는_썸네일을_남기지_않는다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                new InstagramMediaResponse.Media("1", null, null, null, null, null, null, null, null),
+                image("1", "- 1", "2026-12-11T10:00:00+0000")));
+
+        // when
+        magazineCommandService.sync();
+
+        // then: 이번에는 등록하지 않고 업로드도 하지 않는다
+        assertThat(magazineQueryService.getOverview().posts()).isEmpty();
+        verify(storage, never()).upload(anyString(), any(), any());
+    }
+
+    @Test
+    void 반영에_실패하면_방금_저장한_썸네일을_지운다() {
+        // given: 게시 시각을 읽지 못해 트랜잭션이 되돌아간다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 1", "잘못된 시각")));
+
+        // when & then
+        assertThat(magazineCommandService.sync().status()).isEqualTo(MagazineSyncStatus.FAILED);
+        verify(storage).upload(anyString(), any(), any());
+        verify(storage).delete(startsWith("magazine/"));
     }
 
     @Test

@@ -53,14 +53,15 @@ public final class HomeResponse {
     public record MagazinePost(
             @Schema(description = "매거진 게시물 ID. PICK이면 다음 조회의 excludeCurationId로 보냅니다.", example = "12") Long curationId,
             @Schema(description = "슬롯", example = "NEW") MagazineSlot slot,
-            @Schema(description = "카드 타이틀. 캡션 첫 줄이 '-'만 있으면 다음 첫 줄, '- 문구'면 그 문구. 둘 다 아니면 null", nullable = true) String title,
-            @Schema(description = "썸네일 이미지 URL", nullable = true) String thumbnailUrl,
-            @Schema(description = "슬라이드 이미지 URL. 캐러셀이면 전체, 아니면 대표 이미지 하나") List<String> imageUrls,
+            @Schema(description = "카드 타이틀. 캡션의 첫 문구이며 맨 앞 이모지는 뺍니다.") String title,
+            @Schema(description = "썸네일 이미지 URL(자체 스토리지). 아직 옮기지 못한 기존 게시물은 만료되는 인스타 CDN 주소", nullable = true) String thumbnailUrl,
+            @Schema(description = "슬라이드 이미지 URL. 캐러셀이면 전체, 아니면 대표 이미지 하나. 인스타 CDN 주소라 만료됩니다.") List<String> imageUrls,
             @Schema(description = "인스타그램 게시물 링크") String permalink,
             @Schema(description = "인스타그램 게시 시각") Instant postedAt
     ) {
-        public static MagazinePost of(com.example.plimap.domain.home.entity.MagazinePost post, MagazineSlot slot) {
-            return new MagazinePost(post.getId(), slot, post.getTitle(), post.getThumbnailUrl(),
+        public static MagazinePost of(com.example.plimap.domain.home.entity.MagazinePost post, MagazineSlot slot,
+                                      String thumbnailUrl) {
+            return new MagazinePost(post.getId(), slot, post.getTitle(), thumbnailUrl,
                     List.copyOf(post.getImageUrls()), post.getPermalink(), post.getPostedAt());
         }
     }

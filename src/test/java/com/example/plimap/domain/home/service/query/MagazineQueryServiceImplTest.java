@@ -9,6 +9,7 @@ import com.example.plimap.domain.home.enums.MagazineSlot;
 import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository;
 import com.example.plimap.domain.home.repository.magazine.MagazineSyncStateRepository;
 import com.example.plimap.domain.home.service.query.impl.MagazineQueryServiceImpl;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,11 +35,14 @@ class MagazineQueryServiceImplTest {
     @Mock
     private MagazineSyncStateRepository syncStates;
 
+    @Mock
+    private ProfileImageStorage storage;
+
     private MagazineQueryServiceImpl magazineQueryService;
 
     @BeforeEach
     void setUp() {
-        magazineQueryService = new MagazineQueryServiceImpl(posts, syncStates, Clock.fixed(NOW, ZoneOffset.UTC));
+        magazineQueryService = new MagazineQueryServiceImpl(posts, syncStates, storage, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -107,6 +111,23 @@ class MagazineQueryServiceImplTest {
         // then
         assertThat(result).hasSize(4);
         assertThat(result).extracting(HomeResponse.MagazinePost::curationId).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void 썸네일은_저장한_주소를_쓰고_아직_옮기지_못한_게시물은_CDN_주소를_쓴다() {
+        // given
+        MagazinePost stored = newest(2);
+        stored.storeThumbnail("magazine/key.jpg");
+        givenVisible(stored, story(1));
+        when(storage.getPublicUrlOrNull(null)).thenReturn(null);
+        when(storage.getPublicUrlOrNull("magazine/key.jpg")).thenReturn("https://storage.test/magazine/key.jpg");
+
+        // when
+        List<HomeResponse.MagazinePost> result = magazineQueryService.getHomeMagazine(null).posts();
+
+        // then
+        assertThat(result).extracting(HomeResponse.MagazinePost::thumbnailUrl)
+                .containsExactly("https://storage.test/magazine/key.jpg", "https://cdn.test/1.jpg");
     }
 
     private void givenVisible(MagazinePost... visible) {

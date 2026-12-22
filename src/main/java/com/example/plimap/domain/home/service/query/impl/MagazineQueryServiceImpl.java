@@ -9,6 +9,7 @@ import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository
 import com.example.plimap.domain.home.repository.magazine.MagazineSyncStateRepository;
 import com.example.plimap.domain.home.service.MagazineSlotPolicy;
 import com.example.plimap.domain.home.service.query.MagazineQueryService;
+import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,7 @@ public class MagazineQueryServiceImpl implements MagazineQueryService {
 
     private final MagazinePostRepository posts;
     private final MagazineSyncStateRepository syncStates;
+    private final ProfileImageStorage storage;
     private final Clock clock;
 
     @Override
@@ -35,7 +37,7 @@ public class MagazineQueryServiceImpl implements MagazineQueryService {
         Map<MagazineSlot, MagazinePost> slots =
                 MagazineSlotPolicy.assignFixed(visible, MagazineSlotPolicy.today(clock));
         List<MagazinePost> pickCandidates = visible.stream()
-                .filter(post -> post.isPickable() && !slots.containsValue(post))
+                .filter(post -> post.isAssignable() && !slots.containsValue(post))
                 .collect(Collectors.toCollection(ArrayList::new));
         if (pickCandidates.size() > 1) {
             pickCandidates.removeIf(post -> post.getId().equals(excludeCurationId));
@@ -45,7 +47,8 @@ public class MagazineQueryServiceImpl implements MagazineQueryService {
                     pickCandidates.get(ThreadLocalRandom.current().nextInt(pickCandidates.size())));
         }
         return new HomeResponse.Magazine(slots.entrySet().stream()
-                .map(entry -> HomeResponse.MagazinePost.of(entry.getValue(), entry.getKey()))
+                .map(entry -> HomeResponse.MagazinePost.of(
+                        entry.getValue(), entry.getKey(), thumbnailUrl(entry.getValue())))
                 .toList());
     }
 
@@ -57,9 +60,14 @@ public class MagazineQueryServiceImpl implements MagazineQueryService {
                 MagazineSlotPolicy.assignFixed(all, MagazineSlotPolicy.today(clock)).entrySet().stream()
                         .collect(Collectors.toMap(entry -> entry.getValue().getId(), Map.Entry::getKey));
         List<MagazineOverview.Post> result = all.stream()
-                .map(post -> MagazineOverview.Post.of(post, slotsByPostId.get(post.getId())))
+                .map(post -> MagazineOverview.Post.of(post, slotsByPostId.get(post.getId()), thumbnailUrl(post)))
                 .toList();
         MagazineSyncState state = syncStates.findById(MagazineSyncState.SINGLE_ROW_ID).orElseThrow();
         return new MagazineOverview(result, MagazineOverview.Sync.from(state));
+    }
+
+    private String thumbnailUrl(MagazinePost post) {
+        String storedUrl = storage.getPublicUrlOrNull(post.getThumbnailObjectKey());
+        return storedUrl == null ? post.getThumbnailUrl() : storedUrl;
     }
 }

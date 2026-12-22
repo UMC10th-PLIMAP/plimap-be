@@ -13,4 +13,9 @@ public class ProfileImageObjectKeyGenerator {
 
         return "members/%d/%s.webp".formatted(memberId, UUID.randomUUID());
     }
+
+    // 홈 매거진 썸네일. 프로필 이미지와 같은 버킷을 쓴다(HM-05).
+    public String generateMagazine(String extension) {
+        return "magazine/%s.%s".formatted(UUID.randomUUID(), extension);
+    }
 }
