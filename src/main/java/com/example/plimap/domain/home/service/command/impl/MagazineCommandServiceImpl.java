@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -132,27 +133,43 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     private Map<String, String> storeNewThumbnails(List<InstagramMediaResponse.Media> media, long startedAt) {
         Set<String> done = new HashSet<>(posts.findInstagramIdsWithStoredThumbnail());
         Map<String, String> stored = new HashMap<>();
+        boolean attempted = false;
         for (InstagramMediaResponse.Media item : media) {
-            if (isIncomplete(item) || !done.add(item.id())) {
+            // 반영할 때와 같이 같은 게시물은 먼저 온 응답만 쓴다. 다르게 고르면 쓰지 않는 파일이 남는다.
+            if (!done.add(item.id()) || isIncomplete(item)) {
                 continue;
             }
-            if (System.nanoTime() - startedAt > THUMBNAIL_DEADLINE.toNanos()) {
+            // 목록 조회가 오래 걸려도 새 게시물이 계속 밀리지 않도록 한 건은 시도한다.
+            if (attempted && System.nanoTime() - startedAt > THUMBNAIL_DEADLINE.toNanos()) {
                 log.warn("Magazine thumbnail store stopped by deadline: stored={}", stored.size());
                 break;
             }
+            attempted = true;
             thumbnailStore.store(item.id(), thumbnailUrl(item)).ifPresent(key -> stored.put(item.id(), key));
         }
         return stored;
     }
 
-    // 반영에 실패하면 방금 저장한 썸네일을 지운다.
+    // 반영에 실패하면 방금 저장한 썸네일을 지운다. 커밋 응답만 놓쳤을 수 있어 DB에 남은 키는 지우지 않는다.
     private List<String> applyInTransaction(List<InstagramMediaResponse.Media> media,
                                             Map<String, String> newThumbnails, long generation, Instant syncedAt) {
         try {
             return transactionTemplate.execute(status -> apply(media, newThumbnails, generation, syncedAt));
         } catch (RuntimeException exception) {
-            thumbnailStore.deleteAll(newThumbnails.values());
+            deleteUnreferenced(newThumbnails.values());
             throw exception;
+        }
+    }
+
+    private void deleteUnreferenced(Collection<String> objectKeys) {
+        if (objectKeys.isEmpty()) {
+            return;
+        }
+        try {
+            Set<String> referenced = posts.findStoredThumbnailObjectKeys(objectKeys);
+            thumbnailStore.deleteAll(objectKeys.stream().filter(key -> !referenced.contains(key)).toList());
+        } catch (RuntimeException exception) {
+            log.warn("Magazine thumbnail cleanup skipped: objectKeys={}", objectKeys, exception);
         }
     }
 

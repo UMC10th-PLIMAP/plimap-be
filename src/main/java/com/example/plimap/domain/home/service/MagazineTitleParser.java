@@ -12,7 +12,7 @@ public final class MagazineTitleParser {
     // '- 문구'처럼 구분선과 문구를 한 줄에 쓴 캡션도 받는다. '-10도'의 음수 부호는 남긴다.
     private static final Pattern LEADING_DASH = Pattern.compile("^-(?!\\d)\\s*");
     private static final Pattern LEADING_EMOJI =
-            Pattern.compile("^[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\x{20E3}\\s]+");
+            Pattern.compile("^(?:[0-9#*]\\x{FE0F}?\\x{20E3}|[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\s])+");
 
     private MagazineTitleParser() {
     }

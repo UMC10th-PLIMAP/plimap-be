@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,6 +17,7 @@ import com.example.plimap.global.external.storage.ProfileImageObjectKeyGenerator
 import com.example.plimap.global.external.storage.ProfileImageObjectKeyValidator;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import com.example.plimap.global.external.storage.ProfileImageStorageException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +77,8 @@ class MagazineThumbnailStoreTest {
         when(instagramMediaClient.downloadImage(URL)).thenReturn(new InstagramImage(CONTENT, MediaType.IMAGE_PNG));
         doThrow(new ProfileImageStorageException("실패", null)).when(storage).upload(any(), eq(CONTENT), any());
         assertThat(store.store("1", URL)).isEmpty();
+        // 응답만 놓친 경우를 대비해 만든 키를 지운다
+        verify(storage).delete(startsWith("magazine/"));
     }
 
     @Test
@@ -87,5 +91,14 @@ class MagazineThumbnailStoreTest {
 
         // then
         verify(storage).delete("b");
+    }
+
+    @Test
+    void 제한_시간이_지나면_나머지_삭제를_멈춘다() {
+        // when
+        store.deleteAll(List.of("a", "b"), Duration.ofNanos(-1));
+
+        // then
+        verifyNoInteractions(storage);
     }
 }
