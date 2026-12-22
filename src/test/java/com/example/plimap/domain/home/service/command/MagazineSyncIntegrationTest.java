@@ -315,6 +315,73 @@ class MagazineSyncIntegrationTest {
     }
 
     @Test
+    void 덜_온_응답_뒤에_같은_게시물이_다시_와도_쓰지_않는_썸네일을_남기지_않는다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                new InstagramMediaResponse.Media("1", null, null, null, null, null, null, null, null),
+                image("1", "- 1", "2026-12-11T10:00:00+0000")));
+
+        // when
+        magazineCommandService.sync();
+
+        // then: 이번에는 등록하지 않고 업로드도 하지 않는다
+        assertThat(magazineQueryService.getOverview().posts()).isEmpty();
+        verify(storage, never()).upload(anyString(), any(), any());
+    }
+
+    @Test
+    void 반영에_실패하면_방금_저장한_썸네일을_지운다() {
+        // given: 게시 시각을 읽지 못해 트랜잭션이 되돌아간다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 1", "잘못된 시각")));
+
+        // when & then
+        assertThat(magazineCommandService.sync().status()).isEqualTo(MagazineSyncStatus.FAILED);
+        verify(storage).upload(anyString(), any(), any());
+        verify(storage).delete(startsWith("magazine/"));
+    }
+
+    @Test
+    void 날짜가_바뀐_뒤_동기화_전에_다른_게시물을_노출해도_이미_나간_STORY를_유지한다() {
+        // given: 2는 숨김이라 홈에 1이 나간다. 2는 재추천한 적이 없고 좋아요가 더 많다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-11-02T10:00:00+0000", 20), image("1", "- 1", "2026-11-01T10:00:00+0000", 10)));
+        magazineCommandService.sync();
+        Long hiddenId = idOf(magazineQueryService.getOverview().posts(), "2");
+        magazineCommandService.updateVisible(hiddenId, false);
+        jdbcTemplate.update("UPDATE magazine_post SET last_revisited_on = NULL");
+        NOW.set(Instant.parse("2026-12-18T15:00:00Z"));
+        assertThat(storyTitle()).isEqualTo("1");
+
+        // when
+        magazineCommandService.updateVisible(hiddenId, true);
+
+        // then
+        assertThat(storyTitle()).isEqualTo("1");
+        assertThat(revisitedOn("2")).isNull();
+    }
+
+    @Test
+    void 동기화가_돌지_않아도_홈_조회로_STORY를_확정해_날마다_바뀐다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-11-02T10:00:00+0000", 20), image("1", "- 1", "2026-11-01T10:00:00+0000", 10)));
+        magazineCommandService.sync();
+        jdbcTemplate.update("UPDATE magazine_post SET last_revisited_on = NULL");
+
+        // when & then: 이후 동기화 없이 홈 조회만 한다
+        magazineCommandService.confirmTodayStory();
+        assertThat(storyTitle()).isEqualTo("2");
+        assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 18));
+
+        NOW.set(Instant.parse("2026-12-18T15:00:00Z"));
+        magazineCommandService.confirmTodayStory();
+        magazineCommandService.confirmTodayStory();
+        assertThat(storyTitle()).isEqualTo("1");
+        assertThat(revisitedOn("1")).isEqualTo(LocalDate.of(2026, 12, 19));
+        assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 18));
+    }
+
+    @Test
     void 좋아요_수가_오지_않으면_마지막_값을_유지한다() {
         // given
         when(instagramMediaClient.fetchAllMedia())
