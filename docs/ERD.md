@@ -2,7 +2,7 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.29.0 | 2026-12-22
+> v0.30.0 | 2026-12-22
 
 ---
 
@@ -1035,8 +1035,8 @@ CREATE TABLE ranking_excluded_track
 
 홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물이다(ADM-06).
 게시물은 동기화로만 만들고 고치며, 관리자는 `visible`만 바꾼다. 새 게시물은 노출 ON으로 들어오고, 인스타그램에서 지운 게시물은 다음 동기화에서 지운다.
-인스타그램 CDN 이미지 주소는 만료되므로 `thumbnail_url`·`image_urls`는 동기화할 때마다 덮어쓴다.
-`title`은 캡션 첫 줄이 `-`이고 그다음 줄에 문구가 있을 때(같은 줄 `- 문구`도 허용) 그 문구로 채운다. 슬롯은 저장하지 않고 조회 시 계산한다. 영상이 아닌 노출 게시물 중 NEW는 7일 이내 최신, POPULAR는 30일 이내 `like_count` 1위, STORY는 30일이 지난 게시물 중 `last_revisited_on`이 비었거나 가장 오래된 것이며, PICK은 나머지 중 타이틀이 있는 게시물에서 조회할 때마다 랜덤으로 고른다(경과일은 KST 날짜 기준).
+인스타그램 CDN 이미지 주소는 만료되므로 `thumbnail_url`·`image_urls`는 동기화할 때마다 덮어쓴다. 썸네일은 프로필 이미지와 같은 버킷의 `magazine/{uuid}`에 한 번 저장하고 `thumbnail_object_key`에 키를 남긴다. 저장에 실패한 새 게시물은 등록하지 않고, 키가 없는 기존 게시물은 `thumbnail_url`을 쓰다가 다음 동기화 때 저장한다.
+`title`은 캡션에서 빈 줄·구분선·이모지만 있는 줄을 건너뛴 첫 문구이며 맨 앞 이모지는 뺀다. 문구가 없으면 null이고 `visible`과 관계없이 홈에서 제외한다. 슬롯은 저장하지 않고 조회 시 계산한다. 영상이 아닌 노출 게시물 중 NEW는 7일 이내 최신, POPULAR는 30일 이내 `like_count` 1위, STORY는 30일이 지난 게시물 중 `last_revisited_on`이 비었거나 가장 오래된 것이며, PICK은 나머지 중에서 조회할 때마다 랜덤으로 고른다(경과일은 KST 날짜 기준).
 `last_revisited_on`은 STORY로 마지막에 재추천한 KST 날짜다. 동기화와 노출 변경 때 오늘의 STORY에 기록하며, 오늘 날짜가 기록된 게시물을 하루 동안 유지한다.
 `magazine_sync_state`는 마지막 동기화 결과를 담는 행 하나(`id = 1`)이며, 여러 인스턴스의 동기화를 이 행 잠금으로 순서대로 반영한다.
 
@@ -1049,6 +1049,7 @@ CREATE TABLE magazine_post
     title         VARCHAR(200),
     media_type    VARCHAR(20) NOT NULL,
     thumbnail_url TEXT,
+    thumbnail_object_key VARCHAR(500),
     image_urls    TEXT[]      NOT NULL DEFAULT '{}',
     permalink     TEXT        NOT NULL,
     posted_at     TIMESTAMPTZ NOT NULL,
@@ -1213,6 +1214,7 @@ CREATE TABLE pin_daily_count
 | 0.27.0 | 2026-12-19 | 가입 안내 이력 `notification_onboarding`, 삭제와 독립적인 최초 PIN 등록 이력 `notification_first_pin`, 신고별 처리 알림 이력 `notification_report_resolution` 추가 (#458) |
 | 0.28.0 | 2026-12-19 | `notification_suspension_episode` 추가. 제재 회차 UUID와 해제 이력을 저장하고 회원별 열린 회차를 하나로 제한하며, 회원 물리 삭제 시 정리 (#458) |
 | 0.29.0 | 2026-12-22 | `magazine_post`에 좋아요 수 `like_count`와 마지막 재추천 날짜 `last_revisited_on` 추가, 슬롯별 선정 기준 반영 (HM-05, #474) |
+| 0.30.0 | 2026-12-22 | `magazine_post`에 자체 스토리지 썸네일 키 `thumbnail_object_key` 추가, 타이틀 추출 규칙 변경 (HM-05, #475) |
 
 ## 저장 알림 데이터
 
