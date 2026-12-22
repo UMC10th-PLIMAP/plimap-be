@@ -8,6 +8,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -60,9 +61,17 @@ public class MagazinePost extends BaseEntity {
     @Column(name = "visible", nullable = false)
     private boolean visible;
 
+    @Column(name = "like_count", nullable = false)
+    private int likeCount;
+
+    // STORY로 마지막에 재추천한 날짜(KST). 재추천한 적이 없으면 null
+    @Column(name = "last_revisited_on")
+    private LocalDate lastRevisitedOn;
+
     @Builder
     private MagazinePost(String instagramId, String caption, String title, String mediaType, String thumbnailUrl,
-                         List<String> imageUrls, String permalink, Instant postedAt, boolean visible) {
+                         List<String> imageUrls, String permalink, Instant postedAt, boolean visible,
+                         int likeCount) {
         this.instagramId = instagramId;
         this.caption = caption;
         this.title = title;
@@ -72,12 +81,13 @@ public class MagazinePost extends BaseEntity {
         this.permalink = permalink;
         this.postedAt = postedAt;
         this.visible = visible;
+        this.likeCount = likeCount;
     }
 
     // 새 게시물은 바로 노출한다(ADM-06).
     public static MagazinePost create(String instagramId, String caption, String title, String mediaType,
                                       String thumbnailUrl, List<String> imageUrls, String permalink,
-                                      Instant postedAt) {
+                                      Instant postedAt, int likeCount) {
         return MagazinePost.builder()
                 .instagramId(instagramId)
                 .caption(caption)
@@ -88,12 +98,14 @@ public class MagazinePost extends BaseEntity {
                 .permalink(permalink)
                 .postedAt(postedAt)
                 .visible(true)
+                .likeCount(likeCount)
                 .build();
     }
 
     // 인스타에서 다시 읽은 내용으로 덮어쓴다. 관리자가 정한 노출 여부는 유지한다.
     public void updateFromInstagram(String caption, String title, String mediaType, String thumbnailUrl,
-                                    List<String> imageUrls, String permalink, Instant postedAt) {
+                                    List<String> imageUrls, String permalink, Instant postedAt,
+                                    int likeCount) {
         this.caption = caption;
         this.title = title;
         this.mediaType = mediaType;
@@ -101,11 +113,21 @@ public class MagazinePost extends BaseEntity {
         this.imageUrls = List.copyOf(imageUrls);
         this.permalink = permalink;
         this.postedAt = postedAt;
+        this.likeCount = likeCount;
     }
 
-    // 오래된 게시물도 PICK으로 나오므로 타이틀이 없는 게시물과 영상은 뺀다(HM-05).
+    // 홈 슬롯에 배정할 수 있는 게시물. 영상은 모든 슬롯에서 뺀다(HM-05).
+    public boolean isAssignable() {
+        return visible && !"VIDEO".equals(mediaType);
+    }
+
+    // 오래된 게시물도 PICK으로 나오므로 타이틀이 없는 게시물은 뺀다(HM-05).
     public boolean isPickable() {
-        return title != null && !"VIDEO".equals(mediaType);
+        return isAssignable() && title != null;
+    }
+
+    public void revisitOn(LocalDate date) {
+        this.lastRevisitedOn = date;
     }
 
     public void updateVisible(boolean visible) {

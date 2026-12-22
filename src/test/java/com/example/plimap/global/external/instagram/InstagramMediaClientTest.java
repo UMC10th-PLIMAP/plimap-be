@@ -39,13 +39,13 @@ class InstagramMediaClientTest {
     void 다음_페이지를_따라가며_모든_게시물을_가져온다() {
         // given
         server.expect(once(), requestTo(containsString("https://graph.test/17841/media?fields=")))
-                .andExpect(requestTo(containsString("children%7Bmedia_type,media_url,thumbnail_url%7D")))
+                .andExpect(requestTo(containsString("like_count,children%7Bmedia_type,media_url,thumbnail_url%7D")))
                 .andExpect(queryParam("limit", "50"))
                 .andExpect(queryParam("access_token", "token"))
                 .andRespond(withSuccess("""
                         {"data":[{"id":"1","caption":"- 첫 글","media_type":"CAROUSEL_ALBUM",
                           "media_url":"https://cdn.test/1.jpg","permalink":"https://www.instagram.com/p/1/",
-                          "timestamp":"2026-12-17T10:00:00+0000",
+                          "timestamp":"2026-12-17T10:00:00+0000","like_count":7,
                           "children":{"data":[{"media_type":"IMAGE","media_url":"https://cdn.test/1-1.jpg"}]}}],
                          "paging":{"next":"%s"}}
                         """.formatted(NEXT_URL), MediaType.APPLICATION_JSON));
@@ -63,6 +63,8 @@ class InstagramMediaClientTest {
         server.verify();
         assertThat(media).extracting(InstagramMediaResponse.Media::id).containsExactly("1", "2");
         assertThat(media.get(0).mediaType()).isEqualTo("CAROUSEL_ALBUM");
+        assertThat(media.get(0).likeCount()).isEqualTo(7);
+        assertThat(media.get(1).likeCount()).isNull();
         assertThat(media.get(0).children().data().get(0).mediaUrl()).isEqualTo("https://cdn.test/1-1.jpg");
         assertThat(media.get(1).thumbnailUrl()).isEqualTo("https://cdn.test/2.jpg");
     }

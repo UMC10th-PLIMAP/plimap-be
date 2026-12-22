@@ -4,6 +4,7 @@ import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.home.controller.docs.MagazineControllerDocs;
 import com.example.plimap.domain.home.dto.response.HomeResponse;
 import com.example.plimap.domain.home.exception.HomeSuccessCode;
+import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.domain.home.service.query.MagazineQueryService;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,12 +21,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class MagazineController implements MagazineControllerDocs {
 
     private final MagazineQueryService magazineQueryService;
+    private final MagazineCommandService magazineCommandService;
 
     @Override
     @GetMapping("/magazine")
     public ResponseEntity<ApiResponse<HomeResponse.Magazine>> getMagazine(
             @AuthenticationPrincipal AuthMember currentMember,
             @RequestParam(required = false) Long excludeCurationId) {
+        magazineCommandService.confirmTodayStory();
         return ResponseEntity.status(HomeSuccessCode.MAGAZINE_FETCHED.getStatus())
                 .body(ApiResponse.success(HomeSuccessCode.MAGAZINE_FETCHED,
                         magazineQueryService.getHomeMagazine(excludeCurationId)));

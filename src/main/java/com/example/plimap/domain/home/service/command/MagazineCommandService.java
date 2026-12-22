@@ -10,4 +10,7 @@ public interface MagazineCommandService {
 
     // 노출 여부를 바꾼다. 이미 같은 값이면 false
     boolean updateVisible(Long postId, boolean visible);
+
+    // 홈 조회로 처음 나가는 오늘의 STORY를 확정한다. 이미 확정했으면 아무것도 하지 않는다.
+    void confirmTodayStory();
 }
