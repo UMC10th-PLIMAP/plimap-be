@@ -191,6 +191,30 @@ class MagazineSyncIntegrationTest {
         magazineCommandService.updateVisible(idOf(magazineQueryService.getOverview().posts(), "1"), false);
         assertThat(storyTitle()).isEqualTo("2");
         assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 19));
+
+        // 숨긴 게시물을 같은 날 다시 노출해도(좋아요가 더 많아도) 바뀐 STORY를 유지한다
+        magazineCommandService.updateVisible(idOf(magazineQueryService.getOverview().posts(), "1"), true);
+        assertThat(storyTitle()).isEqualTo("2");
+    }
+
+    @Test
+    void 날짜가_바뀐_뒤_첫_동기화에서_좋아요_순위가_바뀌어도_이미_나간_STORY를_유지한다() {
+        // given: 재추천한 적 없는 게시물 2개. 홈에는 좋아요가 많은 2가 나간다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-11-02T10:00:00+0000", 10), image("1", "- 1", "2026-11-01T10:00:00+0000", 9)));
+        magazineCommandService.sync();
+        jdbcTemplate.update("UPDATE magazine_post SET last_revisited_on = NULL");
+        assertThat(storyTitle()).isEqualTo("2");
+
+        // when
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                image("2", "- 2", "2026-11-02T10:00:00+0000", 10), image("1", "- 1", "2026-11-01T10:00:00+0000", 11)));
+        magazineCommandService.sync();
+
+        // then
+        assertThat(storyTitle()).isEqualTo("2");
+        assertThat(revisitedOn("2")).isEqualTo(LocalDate.of(2026, 12, 18));
+        assertThat(revisitedOn("1")).isNull();
     }
 
     @Test

@@ -89,10 +89,15 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     // 오늘의 STORY에 재추천 날짜를 남긴다. 이미 정한 게시물이 있으면 그대로 두고, 숨김·삭제됐으면 바로 다시 고른다.
     private void recordStory() {
         LocalDate today = MagazineSlotPolicy.today(clock);
-        MagazinePost story = MagazineSlotPolicy.assignFixed(posts.findAll(), today).get(MagazineSlot.STORY);
-        if (story != null) {
-            story.revisitOn(today);
+        List<MagazinePost> all = posts.findAll();
+        MagazinePost story = MagazineSlotPolicy.assignFixed(all, today).get(MagazineSlot.STORY);
+        if (story == null) {
+            return;
         }
+        // 숨겨서 밀려난 게시물이 다시 노출돼도 오늘의 STORY를 되찾지 않도록, 오늘 날짜는 한 게시물에만 남긴다.
+        all.stream().filter(post -> post != story && today.equals(post.getLastRevisitedOn()))
+                .forEach(post -> post.revisitOn(today.minusDays(1)));
+        story.revisitOn(today);
     }
 
     private void apply(List<InstagramMediaResponse.Media> media, long generation, Instant syncedAt) {
@@ -102,6 +107,8 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
             log.info("Magazine sync skipped stale snapshot: generation={}", generation);
             return;
         }
+        // 좋아요 수가 바뀌기 전에 기록해, 오늘 이미 홈에 나간 STORY를 첫 동기화가 바꾸지 않게 한다.
+        recordStory();
         if (media.stream().anyMatch(item -> item.id() == null)) {
             // id 없는 게시물은 기존 게시물과 맞춰 볼 수 없어, 지우는 대신 이번 동기화를 실패로 둔다.
             throw new IllegalStateException("Instagram media without id");
