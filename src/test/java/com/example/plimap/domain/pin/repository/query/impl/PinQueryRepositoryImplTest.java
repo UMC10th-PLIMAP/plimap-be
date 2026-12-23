@@ -978,7 +978,8 @@ class PinQueryRepositoryImplTest {
         // 10개를 요청했으나 전체 공개핀 8개, 그 중 차단된 사용자 핀 1개를 제외하여 7개 조회가능
         // 7->6 짝수 단위로 바꿔서 6개만 응답
         assertThat(response.data().size()).isEqualTo(6);
-        assertThat(response.hasNext()).isEqualTo(true);
+        // 남는 개수가 1개라서 추후 조회 시 0개가 나오게 되므로 hasNext는 false 처리
+        assertThat(response.hasNext()).isEqualTo(false);
     }
 
     @Test

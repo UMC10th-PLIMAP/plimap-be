@@ -820,7 +820,7 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
             returnSize--;
         }
 
-        boolean hasNext = resultSize > returnSize;
+        boolean hasNext = resultSize >= returnSize + 2;
 
         // 데이터가 1개뿐이라 returnSize가 0이 된 경우 예외 처리
         if (returnSize == 0) {
