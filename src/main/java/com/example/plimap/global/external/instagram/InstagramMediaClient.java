@@ -1,5 +1,6 @@
 package com.example.plimap.global.external.instagram;
 
+import com.example.plimap.global.external.instagram.dto.InstagramImage;
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
 import java.net.URI;
 import java.time.Duration;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -20,13 +22,14 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RequiredArgsConstructor
 public class InstagramMediaClient {
 
-    static final String FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,"
+    static final String FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,"
             + "children{media_type,media_url,thumbnail_url}";
     private static final int PAGE_SIZE = 50;
     // ponytail: 최대 500개까지만 읽는다. 매거진 계정 게시물이 이보다 많아지면 늘린다.
     private static final int MAX_PAGES = 10;
     // Cloud Run 요청 제한(60초) 안에 수동 동기화가 끝나도록 전체 조회 시간을 제한한다.
     private static final Duration MAX_FETCH_TIME = Duration.ofSeconds(40);
+    private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final Pattern GRAPH_ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*(\\d+)");
 
     private final RestClient instagramRestClient;
@@ -53,6 +56,30 @@ public class InstagramMediaClient {
                 throw new InstagramClientException("Instagram media fetch exceeded " + MAX_FETCH_TIME.toSeconds() + "s");
             }
             page = request(nextPageUri(next));
+        }
+    }
+
+    // 게시물 이미지를 CDN에서 내려받는다. 서명된 주소가 로그에 남지 않도록 예외에는 상태와 종류만 담는다.
+    public InstagramImage downloadImage(String url) {
+        try {
+            return instagramRestClient.get().uri(URI.create(url)).exchange((request, response) -> {
+                if (!response.getStatusCode().is2xxSuccessful()) {
+                    throw new InstagramClientException(
+                            "Instagram image download responded " + response.getStatusCode().value());
+                }
+                byte[] content = response.getBody().readNBytes(MAX_IMAGE_BYTES + 1);
+                if (content.length == 0 || content.length > MAX_IMAGE_BYTES) {
+                    throw new InstagramClientException("Instagram image size is out of range");
+                }
+                MediaType contentType = response.getHeaders().getContentType();
+                if (contentType == null) {
+                    throw new InstagramClientException("Instagram image has no content type");
+                }
+                return new InstagramImage(content, contentType);
+            });
+        } catch (RestClientException | IllegalArgumentException exception) {
+            throw new InstagramClientException("Instagram image download failed: "
+                    + exception.getClass().getSimpleName());
         }
     }
 

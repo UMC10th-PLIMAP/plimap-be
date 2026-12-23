@@ -496,8 +496,8 @@ public interface AdminControllerDocsV2 {
             summary = "매거진 게시물 조회",
             description = """
                     홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물과 마지막 동기화 결과를 조회합니다(ADM-06).
-                    - posts: 게시일 최신순. slot은 노출 중인 게시물에 최신순으로 NEW, POPULAR, PICK, STORY를 차례로 배정한 값이며, 숨김이거나 5번째 이후면 null입니다.
-                    - captionValid가 false면 캡션이 '-' 다음 줄 문구나 '- 문구' 형식이 아니라 title이 null입니다.
+                    - posts: 게시일 최신순. slot은 홈과 같은 기준(NEW: 7일 이내 최신, POPULAR: 30일 이내 좋아요 1위, STORY: 30일 지난 글 재추천)으로 배정한 값이며, 배정되지 않았으면 null입니다. PICK은 홈 조회마다 랜덤이라 표시하지 않습니다.
+                    - captionValid가 false면 캡션에 문구가 없어 title이 null이며 홈에서 제외됩니다. visible은 그대로이고, 캡션을 고치면 다음 동기화 때 다시 노출됩니다.
                     - sync: 마지막 동기화 시도 시각과 결과(SUCCESS / FAILED). 한 번도 동기화하지 않았으면 둘 다 null입니다.
                     """
     )
@@ -550,7 +550,7 @@ public interface AdminControllerDocsV2 {
             summary = "매거진 수동 동기화",
             description = """
                     인스타그램 게시물을 지금 다시 불러옵니다(ADM-06). 새 게시물은 노출 ON으로 추가하고, 기존 게시물의 노출 여부는 유지하며,
-                    인스타그램에서 지운 게시물은 지웁니다. 응답은 매거진 게시물 조회와 같은 형태입니다.
+                    인스타그램에서 지운 게시물은 지웁니다. 썸네일 저장에 실패한 새 게시물은 등록하지 않고 다음 동기화 때 다시 시도합니다. 응답은 매거진 게시물 조회와 같은 형태입니다.
                     인스타그램 호출이 실패해도 200이며, 기존 게시물은 그대로 두고 sync.status = FAILED로 알려 줍니다(토큰·계정 설정 확인 필요).
                     실행은 성공·실패 모두 관리자 활동 로그에 남습니다.
                     """

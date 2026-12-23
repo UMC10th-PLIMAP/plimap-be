@@ -15,6 +15,8 @@ public record InstagramMediaResponse(List<Media> data, Paging paging) {
             @JsonProperty("thumbnail_url") String thumbnailUrl,
             String permalink,
             String timestamp,
+            // 계정이 좋아요 수를 숨기면 오지 않는다.
+            @JsonProperty("like_count") Integer likeCount,
             Children children
     ) {
     }

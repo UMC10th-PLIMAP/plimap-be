@@ -8,6 +8,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -36,7 +37,7 @@ public class MagazinePost extends BaseEntity {
     @Column(name = "caption")
     private String caption;
 
-    // 캡션 첫 줄이 '-'(다음 줄에 문구) 또는 '- 문구' 형식일 때만 채운다. null이면 관리자 화면에 캡션 형식 경고를 띄운다.
+    // 캡션에서 뽑은 첫 문구. 문구가 없으면 null이고, 홈에서 빠지며 관리자 화면에 캡션 경고가 뜬다.
     @Column(name = "title", length = 200)
     private String title;
 
@@ -45,6 +46,10 @@ public class MagazinePost extends BaseEntity {
 
     @Column(name = "thumbnail_url")
     private String thumbnailUrl;
+
+    // 자체 스토리지에 저장한 썸네일. null이면 아직 옮기지 못한 기존 게시물이라 thumbnailUrl(CDN)을 쓴다.
+    @Column(name = "thumbnail_object_key", length = 500)
+    private String thumbnailObjectKey;
 
     // 캐러셀이면 슬라이드 이미지 전체, 아니면 대표 이미지 하나
     @JdbcTypeCode(SqlTypes.ARRAY)
@@ -60,9 +65,17 @@ public class MagazinePost extends BaseEntity {
     @Column(name = "visible", nullable = false)
     private boolean visible;
 
+    @Column(name = "like_count", nullable = false)
+    private int likeCount;
+
+    // STORY로 마지막에 재추천한 날짜(KST). 재추천한 적이 없으면 null
+    @Column(name = "last_revisited_on")
+    private LocalDate lastRevisitedOn;
+
     @Builder
     private MagazinePost(String instagramId, String caption, String title, String mediaType, String thumbnailUrl,
-                         List<String> imageUrls, String permalink, Instant postedAt, boolean visible) {
+                         List<String> imageUrls, String permalink, Instant postedAt, boolean visible,
+                         int likeCount) {
         this.instagramId = instagramId;
         this.caption = caption;
         this.title = title;
@@ -72,12 +85,13 @@ public class MagazinePost extends BaseEntity {
         this.permalink = permalink;
         this.postedAt = postedAt;
         this.visible = visible;
+        this.likeCount = likeCount;
     }
 
     // 새 게시물은 바로 노출한다(ADM-06).
     public static MagazinePost create(String instagramId, String caption, String title, String mediaType,
                                       String thumbnailUrl, List<String> imageUrls, String permalink,
-                                      Instant postedAt) {
+                                      Instant postedAt, int likeCount) {
         return MagazinePost.builder()
                 .instagramId(instagramId)
                 .caption(caption)
@@ -88,12 +102,14 @@ public class MagazinePost extends BaseEntity {
                 .permalink(permalink)
                 .postedAt(postedAt)
                 .visible(true)
+                .likeCount(likeCount)
                 .build();
     }
 
     // 인스타에서 다시 읽은 내용으로 덮어쓴다. 관리자가 정한 노출 여부는 유지한다.
     public void updateFromInstagram(String caption, String title, String mediaType, String thumbnailUrl,
-                                    List<String> imageUrls, String permalink, Instant postedAt) {
+                                    List<String> imageUrls, String permalink, Instant postedAt,
+                                    int likeCount) {
         this.caption = caption;
         this.title = title;
         this.mediaType = mediaType;
@@ -101,6 +117,20 @@ public class MagazinePost extends BaseEntity {
         this.imageUrls = List.copyOf(imageUrls);
         this.permalink = permalink;
         this.postedAt = postedAt;
+        this.likeCount = likeCount;
+    }
+
+    // 홈 슬롯에 배정할 수 있는 게시물. 영상과 타이틀이 없는 게시물은 모든 슬롯에서 뺀다(HM-05).
+    public boolean isAssignable() {
+        return visible && title != null && !"VIDEO".equals(mediaType);
+    }
+
+    public void storeThumbnail(String objectKey) {
+        this.thumbnailObjectKey = objectKey;
+    }
+
+    public void revisitOn(LocalDate date) {
+        this.lastRevisitedOn = date;
     }
 
     public void updateVisible(boolean visible) {
