@@ -811,22 +811,34 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
             return emptyPagination(pageSize);
         }
 
+        int resultSize = pinIds.size();
+
+        // 실제 반환할 개수 결정
+        int returnSize = Math.min(resultSize, pageSize);
+
+        if (returnSize % 2 != 0) {
+            returnSize--;
+        }
+
+        boolean hasNext = resultSize > returnSize;
+
+        // 데이터가 1개뿐이라 returnSize가 0이 된 경우 예외 처리
+        if (returnSize == 0) {
+            return emptyPagination(pageSize);
+        }
+
+        List<Long> resultPinIds = pinIds.subList(0, returnSize);
+
         String FEED_QUERY = FEED_QUERY1  + FEED_QUERY2;
         @SuppressWarnings("unchecked")
         List<Object[]> rows = entityManager.createNativeQuery(FEED_QUERY.formatted(REPORT_HIDE_THRESHOLD))
                 .setParameter("userLng", request.userLongitude())
                 .setParameter("userLat", request.userLatitude())
                 .setParameter("viewerId", memberId)
-                .setParameter("pinIds", pinIds)
+                .setParameter("pinIds", resultPinIds)
                 .getResultList();
 
         List<PinResponse.Feed> data = getFeeds(rows);
-
-        boolean hasNext = data.size() > pageSize;
-
-        if (hasNext) {
-            data.remove(pageSize.intValue());
-        }
 
         if (data.isEmpty() || (within500m && pinIds.size() <= 5)) {
             return emptyPagination(pageSize);

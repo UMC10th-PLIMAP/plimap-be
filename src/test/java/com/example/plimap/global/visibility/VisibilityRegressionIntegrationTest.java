@@ -145,12 +145,19 @@ class VisibilityRegressionIntegrationTest {
                 .extracting(PinResponse.PinPreview::writerId)
                 .doesNotContain(blocked.getId());
 
-        // 핀 미리보기, 피드, 홈 최근 핀
+        // 핀 미리보기, 피드
         assertThat(pinQueryRepository.getPinPreview(blockedPin.getId(), viewerId)).isEmpty();
         assertThat(pinQueryRepository.findFeedListByMemberId(blocked.getId(), viewerId, null, 10, USER_LOCATION).data()).isEmpty();
+
+        // 홈 최근 핀은 짝수 개만 반환하므로, 보이는 핀을 1개 더 추가해 총 2개(짝수)로 맞춘다.
+        Member extraMember = saveMember("추가회원");
+        Pin extraOtherPin = savePin(extraMember, savePlaceTrack("visibility-other-2"));
+        entityManager.flush();
+        entityManager.clear();
+
         assertThat(pinQueryRepository.getHomeRecentPinList(viewerId, null, 10, USER_LOCATION, false).data())
                 .extracting(PinResponse.Feed::pinId)
-                .contains(otherPin.getId())
+                .contains(otherPin.getId(), extraOtherPin.getId())
                 .doesNotContain(blockedPin.getId());
 
         // 프로필, 검색, 팔로워 목록(C의 팔로워 B)

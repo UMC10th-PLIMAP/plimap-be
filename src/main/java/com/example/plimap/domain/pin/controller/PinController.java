@@ -233,9 +233,9 @@ public class PinController implements PinControllerDocs {
         Pagination<PinResponse.Feed> response = pinQueryService.getHomeRecentPinList(
                 currentMember.getMember().getId(),
                 cursor,
-                pageSize % 2 == 0 ? pageSize : pageSize-1,
+                pageSize,
                 request,
-                within500m);
+                within500m != null && within500m);
         return ResponseEntity
                 .status(HttpStatus.OK)
                 .body(ApiResponse.success(PinSuccessCode.HOME_RECENT_PIN_LIST_SEARCH_SUCCESS, response));

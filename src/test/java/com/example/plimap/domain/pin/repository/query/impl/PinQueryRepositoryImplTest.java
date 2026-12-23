@@ -103,7 +103,7 @@ class PinQueryRepositoryImplTest {
 
     Pin pin1, pin2, pin3, pin4, pin5, deletedPin, pin7, pin8, pin9;
     Place place1, place2, place3, place4, deletedPlace;
-    Member member1, member2, member3, deletedMember;
+    Member member1, member2, member3, deletedMember, reporterMember;
     Report report;
     PlaceTrack placeTrack1, placeTrack3, placeTrack4, placeTrack5;
     GeometryFactory geometryFactory = new GeometryFactory(new PrecisionModel(), 4326);
@@ -118,6 +118,7 @@ class PinQueryRepositoryImplTest {
         member2 = createMember("홍길동", "동길");
         member3 = createMember("테스트", "테스트");
         deletedMember = createMember("삭제멤", "삭제멤");
+        reporterMember = createMember("신고자", "신고자");
 
         place1 = createPlace(
                 "여의도 한강공원",
@@ -194,7 +195,7 @@ class PinQueryRepositoryImplTest {
 
         report = Report.createPinReport(member2 ,pin5, ReportCategory.COMMERCIAL_OR_PROMOTIONAL, null);
 
-        memberRepository.saveAll(List.of(member1, member2, member3, deletedMember));
+        memberRepository.saveAll(List.of(member1, member2, member3, deletedMember, reporterMember));
         MemberFollow memberFollow12 = MemberFollow.create(member1, member2);
         MemberFollow memberFollow23 = MemberFollow.create(member2, member3);
         MemberFollow memberFollow1d = MemberFollow.create(member1, deletedMember);
@@ -204,7 +205,7 @@ class PinQueryRepositoryImplTest {
         trackRepository.saveAll(List.of(track, track2));
         placeTrackRepository.saveAll(List.of(placeTrack1, placeTrack2, placeTrack3, placeTrack4, placeTrack5));
         pinRepository.saveAll(List.of(pin1, pin2, pin3, pin4, pin5, deletedPin, pin7, pin8, pin9));
-        reportRepository.save(report);
+        reportRepository.saveAll(List.of(report));
 
         increaseLike(pin1, 3);
         increaseLike(pin2, 2);
@@ -957,6 +958,27 @@ class PinQueryRepositoryImplTest {
                 .contains(pin5.getId());
 
         assertThat(response.data().size()).isEqualTo(4);
+    }
+
+    @Test
+    void 최신_등록_핀을_짝수개로_조회한다() {
+        // given
+        memberBlockRepository.save(MemberBlock.create(reporterMember, deletedMember, BlockSource.REPORT));
+
+        // when
+        Pagination<PinResponse.Feed> response =
+                pinQueryRepository.getHomeRecentPinList(reporterMember.getId(), null, 10, request, false);
+
+        // then: 차단된 사용자의 글 등을 필터링 후 최종 조회된 핀 기준 짝수개를 반환한다.
+        assertThat(response.data())
+                .extracting(PinResponse.Feed::pinId)
+                .doesNotContain(pin9.getId())
+                .contains(pin2.getId(), pin3.getId(), pin4.getId(), pin5.getId(), pin8.getId(), deletedPin.getId());
+
+        // 10개를 요청했으나 전체 공개핀 8개, 그 중 차단된 사용자 핀 1개를 제외하여 7개 조회가능
+        // 7->6 짝수 단위로 바꿔서 6개만 응답
+        assertThat(response.data().size()).isEqualTo(6);
+        assertThat(response.hasNext()).isEqualTo(true);
     }
 
     @Test

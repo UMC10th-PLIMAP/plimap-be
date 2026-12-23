@@ -706,14 +706,14 @@ class PinControllerTest {
         given(pinQueryService.getHomeRecentPinList(
                 nullable(Long.class),
                 nullable(String.class),
-                eq(8),
+                eq(9),
                 any(PinRequest.UserLocation.class),
                 nullable(Boolean.class)
         )).willReturn(PinConverter.toPagination(
                 feeds,
                 null,
                 false,
-                8
+                9
         ));
 
         mockMvc.perform(get(HOME_RECENT_PIN_ENDPOINT)
@@ -731,7 +731,7 @@ class PinControllerTest {
         verify(pinQueryService).getHomeRecentPinList(
                 nullable(Long.class),
                 nullable(String.class),
-                eq(8),
+                eq(9),
                 any(PinRequest.UserLocation.class),
                 nullable(Boolean.class)
         );
