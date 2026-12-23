@@ -224,7 +224,7 @@ public class PinController implements PinControllerDocs {
             @AuthenticationPrincipal AuthMember currentMember,
             @RequestParam(required = false, defaultValue = "10")
             @Min(value = 1, message = "페이지 크기는 1 이상이어야 합니다.")
-            @Max(value = 50, message = "페이지 크기는 50 이하여야 합니다.")
+            @Max(value = 10, message = "페이지 크기는 10 이하여야 합니다.")
             Integer pageSize,
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Boolean within500m,
@@ -235,7 +235,7 @@ public class PinController implements PinControllerDocs {
                 cursor,
                 pageSize,
                 request,
-                within500m);
+                within500m != null && within500m);
         return ResponseEntity
                 .status(HttpStatus.OK)
                 .body(ApiResponse.success(PinSuccessCode.HOME_RECENT_PIN_LIST_SEARCH_SUCCESS, response));

@@ -16,7 +16,6 @@ import com.example.plimap.domain.pin.enums.ClusterLevel;
 import com.example.plimap.domain.pin.enums.PinSortType;
 import com.example.plimap.domain.pin.exception.PinErrorCode;
 import com.example.plimap.domain.pin.exception.PinException;
-import com.example.plimap.domain.pin.exception.PinLikeException;
 import com.example.plimap.domain.pin.repository.query.PinQueryRepository;
 import com.example.plimap.domain.pin.service.command.PinCommandService;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
@@ -38,12 +37,14 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
@@ -73,6 +74,7 @@ class PinControllerTest {
     private static final String VIEWPORT_CLUSTER_ENDPOINT = "/api/v1/pins/map";
     private static final String FRIEND_RECENT_PIN_ENDPOINT = "/api/v1/pins/friends";
     private static final String FRIEND_FEED_AUTHORIZE_ENDPOINT = "/api/v1/feeds/places/{placeId}";
+    private static final String HOME_RECENT_PIN_ENDPOINT = "/api/v1/pins/recent";
 
     @Autowired
     private MockMvc mockMvc;
@@ -109,6 +111,11 @@ class PinControllerTest {
 
     @MockitoBean
     private HttpCookieOAuth2AuthorizationRequestRepository httpCookieOAuth2AuthorizationRequestRepository;
+
+    PinRequest.UserLocation request = PinRequest.UserLocation.builder()
+            .userLatitude(37.5283)
+            .userLongitude(126.9326)
+            .build();
 
     @BeforeEach
     void setUp() {
@@ -679,6 +686,57 @@ class PinControllerTest {
                 .andExpect(jsonPath("$.message").value("친구가 등록한 핀이 아니므로 접근 권한을 발급할 수 없습니다."));
     }
 
+    @Test
+    void 최신_등록_핀_pageSize가_10개_초과하면_400을_반환한다() throws Exception {
+        mockMvc.perform(get("/api/v1/pins/recent")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .queryParam("pageSize", "11"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400_VALIDATION_FAILED"));
+
+        verifyNoInteractions(pinQueryRepository);
+    }
+
+    @Test
+    void 최신_등록_핀_pageSize가_홀수면_1개_뺀_개수를_반환한다() throws Exception {
+        List<PinResponse.Feed> feeds = IntStream.range(1, 9)
+                .mapToObj(this::createFeed)
+                .toList();
+        System.out.println(pinQueryService);
+        given(pinQueryService.getHomeRecentPinList(
+                nullable(Long.class),
+                nullable(String.class),
+                eq(9),
+                any(PinRequest.UserLocation.class),
+                nullable(Boolean.class)
+        )).willReturn(PinConverter.toPagination(
+                feeds,
+                null,
+                false,
+                9
+        ));
+
+        mockMvc.perform(get(HOME_RECENT_PIN_ENDPOINT)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .queryParam("pageSize", "9")
+                        .queryParam("userLatitude", "37.5283")
+                        .queryParam("userLongitude", "126.9326"))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isSuccess").value(true))
+                .andExpect(jsonPath("$.code")
+                        .value("PIN_HOME_RECENT_PIN_LIST_SEARCH_SUCCESS"))
+                .andExpect(jsonPath("$.result.data", hasSize(8)));
+
+        verify(pinQueryService).getHomeRecentPinList(
+                nullable(Long.class),
+                nullable(String.class),
+                eq(9),
+                any(PinRequest.UserLocation.class),
+                nullable(Boolean.class)
+        );
+    }
+
     private String validCreateRequest() {
         return """
                 {
@@ -761,5 +819,19 @@ class PinControllerTest {
                   "feedOpen": null
                 }
                 """;
+    }
+
+    private PinResponse.Feed createFeed(int i) {
+        return PinResponse.Feed.builder()
+                .pinId((long) i)
+                .placeId((long) i)
+                .albumImageUrl("https://example.com/album" + i + ".jpg")
+                .latitude(37.5283 + i * 0.001)
+                .longitude(126.9326 + i * 0.001)
+                .placeName("테스트 장소 " + i)
+                .distanceFromUser(100 + i)
+                .pinCount(1L)
+                .createdAt(Instant.now())
+                .build();
     }
 }
