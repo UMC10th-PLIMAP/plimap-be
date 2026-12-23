@@ -788,9 +788,10 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
         ORDER BY p.created_at DESC, p.id DESC
         """);
 
+        // 1. lookahead를 pageSize + 2로 설정 (다음 짝수 페이지 존재 여부 판정용)
         Query query = entityManager.createNativeQuery(sql.toString())
                 .setParameter("memberId", memberId)
-                .setMaxResults(pageSize + 1);
+                .setMaxResults(pageSize + 2);
 
         if (hasCursor) {
             query.setParameter("cursorCreatedAt", cursorInfo.createdAt());
@@ -820,8 +821,6 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
             returnSize--;
         }
 
-        boolean hasNext = resultSize >= returnSize + 2;
-
         // 데이터가 1개뿐이라 returnSize가 0이 된 경우 예외 처리
         if (returnSize == 0) {
             return emptyPagination(pageSize);
@@ -843,6 +842,23 @@ public class PinQueryRepositoryImpl implements PinQueryRepository {
         if (data.isEmpty() || (within500m && pinIds.size() <= 5)) {
             return emptyPagination(pageSize);
         }
+
+        // 2. 상세 조회 사이 삭제/숨김으로 개수가 줄어 홀수가 된 경우 다시 짝수 보정
+        int finalSize = data.size();
+        if (finalSize % 2 != 0) {
+            finalSize--;
+        }
+        if (finalSize == 0) {
+            return emptyPagination(pageSize);
+        }
+        if (finalSize < data.size()) {
+            data = data.subList(0, finalSize);
+        }
+
+        // 3. 다음 짝수 페이지가 가능한지(남은 후보가 2개 이상인지) 판정
+        int droppedInDetail = resultPinIds.size() - data.size();
+        int remainingCandidates = resultSize - resultPinIds.size() + droppedInDetail;
+        boolean hasNext = remainingCandidates >= 2;
 
         PinResponse.Feed last = data.getLast();
         String nextCursor = hasNext
