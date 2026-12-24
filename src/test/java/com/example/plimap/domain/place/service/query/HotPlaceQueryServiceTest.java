@@ -88,8 +88,8 @@ class HotPlaceQueryServiceTest {
         assertThat(result.places()).hasSize(12);
         assertThat(result.places().getFirst().albumImageUrl()).isEqualTo("cover");
         assertThat(result.places().getFirst().representativeComment()).isEqualTo("comment");
-        assertThat(result.places().getFirst().distanceMeters()).isEqualTo(50);
-        assertThat(result.places().get(1).distanceMeters()).isEqualTo(1200);
+        assertThat(result.places().get(1).albumImageUrl()).isNull();
+        assertThat(result.places().get(1).representativeComment()).isNull();
         verifyNoMoreInteractions(repository, pinQueryService);
     }
 
