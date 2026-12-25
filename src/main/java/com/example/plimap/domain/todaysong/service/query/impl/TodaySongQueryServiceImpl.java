@@ -1,16 +1,21 @@
 package com.example.plimap.domain.todaysong.service.query.impl;
 
-import com.example.plimap.domain.member.enums.MemberStatus;
+import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.todaysong.dto.ReactionCursor;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
+import com.example.plimap.domain.todaysong.entity.TodaySongReaction;
+import com.example.plimap.domain.todaysong.entity.TodaySongReactionId;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
+import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
@@ -39,6 +44,8 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     private final TodaySongQueryRepository slotQueryRepository;
     private final ProfileImageStorage profileImageStorage;
     private final Clock clock;
+    private final TodaySongReactionRepository reactionRepository;
+    private final TodaySongReactionQueryRepository reactionQueryRepository;
 
     @Override
     public TodaySongResponse.EmojiList getMoodEmojis(Long memberId) {
@@ -83,12 +90,59 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     }
 
     @Override
-    public TodaySongResponse.Detail getTodaySong(Long todaySongId) {
-        TodaySong song = todaySongRepository
-                .findVisibleById(todaySongId, TodaySongStatus.ACTIVE, clock.instant(), MemberStatus.ACTIVE)
+    public TodaySongResponse.Detail getTodaySong(Long memberId, Long todaySongId) {
+        TodaySong song = getVisibleSong(memberId, todaySongId);
+        String profileImageUrl = profileUrl(song.getMember());
+        if (memberId.equals(song.getMember().getId())) {
+            long count = reactionQueryRepository.countVisible(todaySongId, memberId);
+            var recent = reactionQueryRepository.findRecent(todaySongId, memberId, 3).stream()
+                    .map(TodaySongReaction::getMember)
+                    .map(member -> new TodaySongResponse.RecentReactor(member.getId(), profileUrl(member)))
+                    .toList();
+            return TodaySongResponse.Detail.from(song, profileImageUrl,
+                    new TodaySongResponse.ReactionSummary(count, recent), null);
+        }
+
+        String emojiId = reactionRepository.findById(new TodaySongReactionId(todaySongId, memberId))
+                .map(reaction -> reaction.getEmoji().getEmojiId())
+                .orElse(null);
+        return TodaySongResponse.Detail.from(song, profileImageUrl, null, new TodaySongResponse.MyReaction(emojiId));
+    }
+
+    @Override
+    public TodaySongResponse.ReactionList getReactions(Long memberId, Long todaySongId, String cursor, int pageSize) {
+        TodaySong song = getVisibleSong(memberId, todaySongId);
+        if (!memberId.equals(song.getMember().getId())) {
+            throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_REACTIONS_FORBIDDEN);
+        }
+        List<TodaySongReaction> rows = reactionQueryRepository.findVisible(
+                todaySongId, memberId, ReactionCursor.decode(cursor), pageSize + 1
+        );
+        boolean hasNext = rows.size() > pageSize;
+        String nextCursor = null;
+        if (hasNext) {
+            TodaySongReaction last = rows.get(pageSize - 1);
+            nextCursor = new ReactionCursor(last.getCreatedAt(), last.getMember().getId()).encode();
+        }
+
+        var items = rows.stream().limit(pageSize).map(this::toReactionItem).toList();
+        return new TodaySongResponse.ReactionList(reactionQueryRepository.countVisible(todaySongId, memberId),
+                items, new TodaySongResponse.Pagination(nextCursor, hasNext, pageSize));
+    }
+
+    private TodaySong getVisibleSong(Long memberId, Long todaySongId) {
+        return slotQueryRepository.findVisibleById(todaySongId, memberId, clock.instant())
                 .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
-        String profileImageUrl = profileImageStorage.getPublicUrlOrNull(song.getMember().getProfileImageObjectKey());
-        return TodaySongResponse.Detail.from(song, profileImageUrl);
+    }
+
+    private TodaySongResponse.ReactionItem toReactionItem(TodaySongReaction reaction) {
+        Member member = reaction.getMember();
+        return new TodaySongResponse.ReactionItem(member.getId(), member.getNickname(), profileUrl(member),
+                reaction.getEmoji().getEmojiId(), reaction.getUpdatedAt());
+    }
+
+    private String profileUrl(Member member) {
+        return profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey());
     }
 
     private List<TodaySong> findRecommendations(Long memberId, Instant now, List<Slot> slots) {

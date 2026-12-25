@@ -6,10 +6,13 @@ import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
+import com.example.plimap.domain.todaysong.enums.ReactionEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.Track;
@@ -31,6 +34,8 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
     private final MemberCommandService memberCommandService;
     private final TrackCommandService trackCommandService;
     private final Clock clock;
+    private final TodaySongQueryRepository songQueryRepository;
+    private final TodaySongReactionRepository reactionRepository;
 
     @Override
     public TodaySongResponse.Created createTodaySong(Long memberId, TodaySongRequest.Create request) {
@@ -53,6 +58,23 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
         }
         TodaySong song = TodaySong.create(member, track, request.itunesTrackId(), request.clipStartMs(), mood);
         return TodaySongResponse.Created.from(todaySongRepository.save(song));
+    }
+
+    @Override
+    public TodaySongResponse.MyReaction react(Long memberId, Long todaySongId, TodaySongRequest.Reaction request) {
+        ReactionEmoji emoji = ReactionEmoji.findByEmojiId(request.emojiId())
+                .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_INVALID_REACTION_EMOJI));
+        TodaySong song = songQueryRepository.findReactionTargetForShare(todaySongId, memberId)
+                .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
+        Instant now = clock.instant();
+        if (!song.getExpiresAt().isAfter(now)) {
+            throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_EXPIRED);
+        }
+        if (memberId.equals(song.getMember().getId())) {
+            throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_SELF_REACTION_FORBIDDEN);
+        }
+        reactionRepository.upsert(todaySongId, memberId, emoji.name(), now);
+        return new TodaySongResponse.MyReaction(emoji.getEmojiId());
     }
 
     @Override

@@ -7,5 +7,7 @@ public interface TodaySongQueryService {
     TodaySongResponse.EmojiList getMoodEmojis(Long memberId);
     TodaySongResponse.HomeSlots getHomeSlots(Long memberId);
 
-    TodaySongResponse.Detail getTodaySong(Long todaySongId);
+    TodaySongResponse.Detail getTodaySong(Long memberId, Long todaySongId);
+
+    TodaySongResponse.ReactionList getReactions(Long memberId, Long todaySongId, String cursor, int pageSize);
 }

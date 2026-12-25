@@ -14,7 +14,9 @@ import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
@@ -50,15 +52,34 @@ class TodaySongCommandServiceImplTest {
     @Mock
     private Member member;
 
+    @Mock
+    private TodaySongQueryRepository songQueryRepository;
+
+    @Mock
+    private TodaySongReactionRepository reactionRepository;
+
     private TodaySongCommandServiceImpl service;
     private Track track;
 
     @BeforeEach
     void setUp() {
         service = new TodaySongCommandServiceImpl(
-                todaySongRepository, memberCommandService, trackCommandService, Clock.fixed(NOW, ZoneOffset.UTC)
+                todaySongRepository, memberCommandService, trackCommandService, Clock.fixed(NOW, ZoneOffset.UTC),
+                songQueryRepository, reactionRepository
         );
         track = Track.create("YOUTUBE", "video", "제목", "가수", null, "https://example.com/cover", null, 45_000);
+    }
+
+    @Test
+    void 등록용_기분_이모지를_반응으로_보낼_수_없다() {
+        // given
+        var request = new TodaySongRequest.Reaction("sun");
+
+        // when, then
+        assertThatThrownBy(() -> service.react(MEMBER_ID, TODAY_SONG_ID, request))
+                .isInstanceOfSatisfying(TodaySongException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_INVALID_REACTION_EMOJI));
+        verifyNoInteractions(reactionRepository, songQueryRepository);
     }
 
     @Test

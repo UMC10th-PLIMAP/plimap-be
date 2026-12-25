@@ -1,6 +1,5 @@
 package com.example.plimap.domain.todaysong.repository;
 
-import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
@@ -36,18 +35,5 @@ public interface TodaySongRepository extends JpaRepository<TodaySong, Long> {
     @EntityGraph(attributePaths = "track")
     Optional<TodaySong> findFirstByMember_IdAndStatusAndExpiresAtAfterOrderByCreatedAtDescIdDesc(
             Long memberId, TodaySongStatus status, Instant now
-    );
-
-    @EntityGraph(attributePaths = {"member", "track"})
-    @Query("""
-            select song from TodaySong song
-            where song.id = :id and song.status = :status and song.expiresAt > :now
-              and song.member.status = :memberStatus and song.member.deletedAt is null
-            """)
-    Optional<TodaySong> findVisibleById(
-            @Param("id") Long id,
-            @Param("status") TodaySongStatus status,
-            @Param("now") Instant now,
-            @Param("memberStatus") MemberStatus memberStatus
     );
 }

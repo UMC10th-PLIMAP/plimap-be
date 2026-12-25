@@ -8,14 +8,17 @@ import com.example.plimap.domain.todaysong.entity.QTodaySong;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
+import com.example.plimap.global.visibility.Visibility;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -26,6 +29,35 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
     private final JPAQueryFactory queryFactory;
     private final QTodaySong song = QTodaySong.todaySong;
     private final QMember author = QMember.member;
+
+    @Override
+    public Optional<TodaySong> findVisibleById(Long todaySongId, Long viewerId, Instant now) {
+        return Optional.ofNullable(visibleSong(todaySongId, viewerId)
+                .join(song.track).fetchJoin()
+                .where(song.expiresAt.gt(now))
+                .fetchOne());
+    }
+
+    @Override
+    public Optional<TodaySong> findReactionTargetForShare(Long todaySongId, Long viewerId) {
+        // 보관·삭제와 경합할 때는 잠금을 얻은 뒤 서비스에서 만료 시각을 검사한다.
+        QMember viewer = new QMember("reactingMember");
+        return Optional.ofNullable(visibleSong(todaySongId, viewerId)
+                .where(JPAExpressions.selectOne().from(viewer)
+                        .where(viewer.id.eq(viewerId), viewer.status.eq(MemberStatus.ACTIVE),
+                                viewer.deletedAt.isNull(), viewer.reportCount.lt(Visibility.REPORT_HIDE_THRESHOLD))
+                        .exists())
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .fetchOne());
+    }
+
+    private JPAQuery<TodaySong> visibleSong(Long todaySongId, Long viewerId) {
+        return queryFactory.selectFrom(song)
+                .join(song.member, author).fetchJoin()
+                .where(song.id.eq(todaySongId), song.status.eq(TodaySongStatus.ACTIVE),
+                        author.status.eq(MemberStatus.ACTIVE), author.deletedAt.isNull(),
+                        author.id.eq(viewerId).or(Visibility.memberVisibleTo(author, viewerId)));
+    }
 
     @Override
     public List<TodaySong> findFollowingSlots(Long memberId, Instant now, int limit) {

@@ -14,6 +14,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -222,7 +224,11 @@ public interface TodaySongControllerDocsV2 {
 
     @Operation(
             summary = "오늘의 곡 상세 조회",
-            description = "재생에 필요한 YouTube 영상 ID와 시작 위치, 실패 보고에 필요한 iTunes 곡 ID를 반환합니다."
+            description = """
+                    재생 구간, YouTube 영상 ID와 iTunes 곡 ID를 반환합니다. 작성자(isMine=true)에게만
+                    reactionSummary(반응자 수와 최초 반응이 가장 최근인 최대 3명)를 제공합니다.
+                    타인에게는 myReactionEmojiId만 추가로 제공하며 반응 전에는 null입니다.
+                    """
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -274,7 +280,94 @@ public interface TodaySongControllerDocsV2 {
                     ))
     })
     ApiResponse<TodaySongResponse.Detail> getTodaySong(
+            @Parameter(hidden = true) AuthMember authMember,
             @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") Long todaySongId
+    );
+
+    @Operation(summary = "오늘의 곡 반응 전송", description = """
+            타인의 활성 곡에 최종 선택한 반응 하나를 저장합니다. 다른 이모지로 교체해도 최초 반응 순서는 유지됩니다.
+            같은 이모지를 다시 보내면 변경 없이 성공합니다. 기분 이모지와 별도 목록을 사용합니다.
+            """)
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400", description = "잘못된 곡 ID 또는 반응 이모지",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "TODAY_SONG_INVALID_REACTION_EMOJI",
+                                    value = TodaySongSwaggerErrorExamples.TODAY_SONG_INVALID_REACTION_EMOJI))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401", description = "인증 필요",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "COMMON_401_UNAUTHORIZED",
+                                    value = CommonSwaggerErrorExamples.UNAUTHORIZED))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403", description = "본인 곡 반응 또는 CSRF 검증 실패",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = {
+                                    @ExampleObject(name = "TODAY_SONG_SELF_REACTION_FORBIDDEN",
+                                            value = TodaySongSwaggerErrorExamples.TODAY_SONG_SELF_REACTION_FORBIDDEN),
+                                    @ExampleObject(name = "COMMON_403_FORBIDDEN", value = CommonSwaggerErrorExamples.FORBIDDEN)
+                            })),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "404", description = "볼 수 없는 오늘의 곡",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "TODAY_SONG_NOT_FOUND",
+                                    value = TodaySongSwaggerErrorExamples.TODAY_SONG_NOT_FOUND))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "409", description = "만료된 곡",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "TODAY_SONG_EXPIRED",
+                                    value = TodaySongSwaggerErrorExamples.TODAY_SONG_EXPIRED)))
+    })
+    ApiResponse<TodaySongResponse.MyReaction> react(
+            @Parameter(hidden = true) AuthMember authMember,
+            @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") Long todaySongId,
+            @Valid @RequestBody TodaySongRequest.Reaction request
+    );
+
+    @Operation(summary = "오늘의 곡 반응자 목록 조회", description = """
+            작성자만 활성 곡의 반응자를 최초 반응이 오래된 순서로 조회합니다. count는 전체 유효 반응자 수입니다.
+            첫 요청은 cursor를 생략하고 다음 요청부터 pagination.nextCursor를 전달합니다. 기본 20명, 최대 100명입니다.
+            """)
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400", description = "잘못된 곡 ID, 커서 또는 조회 개수",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "TODAY_SONG_INVALID_CURSOR",
+                                    value = TodaySongSwaggerErrorExamples.TODAY_SONG_INVALID_CURSOR))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401", description = "인증 필요",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "COMMON_401_UNAUTHORIZED",
+                                    value = CommonSwaggerErrorExamples.UNAUTHORIZED))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403", description = "작성자만 조회 가능",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "TODAY_SONG_REACTIONS_FORBIDDEN",
+                                    value = TodaySongSwaggerErrorExamples.TODAY_SONG_REACTIONS_FORBIDDEN))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "404", description = "볼 수 없는 오늘의 곡",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "TODAY_SONG_NOT_FOUND",
+                                    value = TodaySongSwaggerErrorExamples.TODAY_SONG_NOT_FOUND)))
+    })
+    ApiResponse<TodaySongResponse.ReactionList> getReactions(
+            @Parameter(hidden = true) AuthMember authMember,
+            @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") Long todaySongId,
+            String cursor,
+            @Min(value = 1, message = "조회 개수는 1 이상이어야 합니다.")
+            @Max(value = 100, message = "조회 개수는 100 이하여야 합니다.")
+            int pageSize
     );
 
     @Operation(

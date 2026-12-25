@@ -2,11 +2,11 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.30.0 | 2026-12-22
+> v0.31.0 | 2026-12-26
 
 ---
 
-## 테이블 목록 (25개)
+## 테이블 목록
 
 | 도메인 | 테이블 | 설명 |
 |---|---|---|
@@ -31,6 +31,7 @@
 |  | magazine_post | 홈 매거진에 쓰는 인스타그램 게시물(동기화 결과)과 노출 여부 |
 |  | magazine_sync_state | 마지막 매거진 동기화 시각·결과(행 1개) |
 | **todaysong** | today_song | 회원이 기분 이모지와 함께 공유한 곡의 30초 구간, 만료·보관·삭제 정보 |
+|  | today_song_reaction | 회원별 오늘의 곡 반응과 최초 반응·변경 시각 |
 | **pin** | pin | 회원이 장소의 곡에 등록한 재생 구간·소개·피드 공개 여부·따봉 수·신고 카운트 |
 |  | tag | PIN 소개에 사용하는 고정 태그 카탈로그 |
 |  | pin_tag | PIN과 태그의 다대다 연결 |
@@ -59,6 +60,7 @@ member
    ├── 1:N ─ place_bookmark (장소 북마크)
    ├── 1:N ─ pin (장소에 곡 PIN 등록)
    ├── 1:N ─ today_song ─── N:1 ─ track (오늘의 곡)
+   ├── 1:N ─ today_song_reaction ─── N:1 ─ today_song (반응)
    ├── 1:N ─ place_track_like (장소별 곡 하트)
    ├── 1:N ─ pin_like (개별 PIN 따봉)
    ├── 1:N ─ report (신고자)
@@ -115,6 +117,7 @@ ReportCategory: PERSONAL_INFORMATION_EXPOSURE, OBSCENE_OR_HARMFUL,
                 OTHER
 NotificationType: FOLLOW, PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED
 TodaySongStatus: ACTIVE, ARCHIVED, DELETED
+ReactionEmoji: HOT_FACE, HUNDRED, FIRE, HEART, THUMBS_UP, PARTYING_FACE, SLIGHTLY_SMILING_FACE
 InquiryCategory: ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR,
                  PIN_REGISTRATION_OR_PLAYBACK_ERROR, REPORT_SANCTION_APPEAL,
                  APP_BUG_OR_ERROR, OTHER
@@ -143,6 +146,7 @@ MagazineSyncStatus: SUCCESS, FAILED
 | `ReportCategory` | 개인정보 노출·음란/유해·욕설/혐오 표현·상업적/홍보성·기타 신고 사유 | `report.category`에 저장 |
 | `NotificationType` | 팔로우, PIN 등록, 좋아요, 저장 및 소식 등 인앱 알림 유형 구분 | `notification.type`에 저장 |
 | `TodaySongStatus` | 오늘의 곡 게시 상태 | `today_song.status`에 저장 |
+| `ReactionEmoji` | 반응용 이모지 7종 | `today_song_reaction.reaction_emoji_id`에 enum 이름을 저장하고 API에서는 소문자 ID를 사용 |
 | `MoodEmoji` | 오늘의 곡을 등록할 때 선택하는 기분 이모지 12종 | `today_song.mood_emoji_id`에 enum 이름을 저장. API에서 이모지 ID와 표시 라벨을 반환 |
 | `AdminAction` | 관리자가 한 처리의 종류(신고 반려·제재, 닉네임 재생성, 내부 계정 변경, 이메일 원문 열람, 관리자 로그인, 주간 랭킹 제외·해제, 장르 매핑·곡 장르 지정) | `admin_action_log.action`에 저장 |
 | `AdminActionTargetType` | 관리자 처리 대상의 종류 | `admin_action_log.target_type`에 저장 |
@@ -943,6 +947,28 @@ CREATE INDEX idx_today_song_member_archived_at ON today_song (member_id, archive
 
 ---
 
+### today_song_reaction
+
+곡별로 회원당 한 행을 유지합니다. 이모지를 교체해도 `created_at`은 유지됩니다. 목록과 상세의 최근 반응자 모두 최초 반응 시각을 사용합니다.
+
+~~~sql
+CREATE TABLE today_song_reaction
+(
+    today_song_id     BIGINT      NOT NULL,
+    member_id         BIGINT      NOT NULL,
+    reaction_emoji_id VARCHAR(32) NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_today_song_reaction PRIMARY KEY (today_song_id, member_id),
+    CONSTRAINT fk_today_song_reaction_song FOREIGN KEY (today_song_id) REFERENCES today_song (id) ON DELETE CASCADE,
+    CONSTRAINT fk_today_song_reaction_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_today_song_reaction_created ON today_song_reaction (today_song_id, created_at, member_id);
+~~~
+
+---
+
 ### weekly_track_ranking_snapshot / weekly_track_ranking_item
 
 `weekly_track_ranking_snapshot`은 기준일(`base_date`)별 주간 곡 랭킹을 저장한다.
@@ -1203,6 +1229,7 @@ CREATE TABLE pin_daily_count
 | 0.28.1 | 2026-12-22 | 사용을 중단한 member의 `withdrawn_nickname`·`join_provider`·`withdrawal_reason` 컬럼과 관련 CHECK 제약 4개, `WithdrawalReason` Enum 설명 삭제 (#412) |
 | 0.29.0 | 2026-12-22 | `magazine_post`에 좋아요 수 `like_count`와 마지막 재추천 날짜 `last_revisited_on` 추가, 슬롯별 선정 기준 반영 (HM-05, #474) |
 | 0.30.0 | 2026-12-22 | `magazine_post`에 자체 스토리지 썸네일 키 `thumbnail_object_key` 추가, 타이틀 추출 규칙 변경 (HM-05, #475) |
+| 0.31.0 | 2026-12-26 | 오늘의 곡 반응 테이블과 최초 반응순 조회 인덱스 추가 (#389) |
 
 ## 저장 알림 데이터
 

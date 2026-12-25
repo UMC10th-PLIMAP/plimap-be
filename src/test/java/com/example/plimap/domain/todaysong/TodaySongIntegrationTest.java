@@ -135,7 +135,7 @@ class TodaySongIntegrationTest {
         Long memberId = createMember();
         TodaySongRequest.Create request = prepareTrack(386_003L, "song-lived");
         var created = commandService.createTodaySong(memberId, request);
-        var detail = queryService.getTodaySong(created.todaySongId());
+        var detail = queryService.getTodaySong(memberId, created.todaySongId());
         var activeHome = queryService.getHomeSlots(memberId);
 
         // when
@@ -155,10 +155,10 @@ class TodaySongIntegrationTest {
         assertThat(detail.expiresAt()).isEqualTo(detail.createdAt().plus(Duration.ofHours(24)));
         assertThat(detail.track().itunesTrackId()).isEqualTo(request.itunesTrackId());
         assertThat(detail.track().youtubeVideoId()).isEqualTo("song-lived");
-        assertThatThrownBy(() -> queryService.getTodaySong(created.todaySongId()))
+        assertThatThrownBy(() -> queryService.getTodaySong(memberId, created.todaySongId()))
                 .isInstanceOfSatisfying(TodaySongException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
-        assertThatThrownBy(() -> queryService.getTodaySong(second.todaySongId()))
+        assertThatThrownBy(() -> queryService.getTodaySong(memberId, second.todaySongId()))
                 .isInstanceOfSatisfying(TodaySongException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
         assertThatThrownBy(() -> commandService.createTodaySong(memberId, request))
@@ -197,7 +197,7 @@ class TodaySongIntegrationTest {
         // when, then
         assertThat(queryService.getHomeSlots(memberId).myTodaySong()).isNull();
         assertThat(queryService.getHomeSlots(memberId).canRegister()).isTrue();
-        assertThatThrownBy(() -> queryService.getTodaySong(created.todaySongId()))
+        assertThatThrownBy(() -> queryService.getTodaySong(memberId, created.todaySongId()))
                 .isInstanceOfSatisfying(TodaySongException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_NOT_FOUND));
         assertThat(commandService.createTodaySong(memberId, request).todaySongId()).isNotEqualTo(created.todaySongId());
@@ -294,6 +294,155 @@ class TodaySongIntegrationTest {
                 SlotSource.RECENT, SlotSource.RECENT
         );
         assertThat(home.slots().getFirst().todaySongId()).isEqualTo(duplicateId);
+    }
+
+    @Test
+    void 반응_교체와_재전송은_최초_순서를_바꾸지_않고_같은_시각에도_커서가_이어진다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_001L, "reaction-order")).todaySongId();
+        var heart = new TodaySongRequest.Reaction("heart");
+        var fire = new TodaySongRequest.Reaction("fire");
+        List<Long> reactors = new ArrayList<>();
+        for (int i = 0; i < 21; i++) {
+            when(clock.instant()).thenReturn(BEFORE_KST_MIDNIGHT.plusSeconds(i / 3));
+            Long reactor = createMemberForSongFixture();
+            reactors.add(reactor);
+            commandService.react(reactor, songId, heart);
+        }
+        var first = queryService.getReactions(owner, songId, null, 20);
+
+        // when
+        Instant changedAt = BEFORE_KST_MIDNIGHT.plusSeconds(20);
+        when(clock.instant()).thenReturn(changedAt);
+        commandService.react(reactors.getFirst(), songId, fire);
+        when(clock.instant()).thenReturn(changedAt.plusSeconds(10));
+        commandService.react(reactors.getFirst(), songId, fire);
+        var second = queryService.getReactions(owner, songId, first.pagination().nextCursor(), 20);
+        var refreshed = queryService.getReactions(owner, songId, null, 20);
+        var summary = queryService.getTodaySong(owner, songId).reactionSummary();
+        var viewer = queryService.getTodaySong(reactors.getFirst(), songId);
+
+        // then
+        assertThat(first.count()).isEqualTo(21);
+        assertThat(first.pagination().hasNext()).isTrue();
+        assertThat(refreshed.reactions()).extracting(item -> item.memberId()).containsExactlyElementsOf(reactors.subList(0, 20));
+        assertThat(refreshed.reactions().getFirst().emojiId()).isEqualTo("fire");
+        assertThat(refreshed.reactions().getFirst().updatedAt()).isEqualTo(changedAt);
+        assertThat(second.count()).isEqualTo(21);
+        assertThat(second.reactions()).extracting(item -> item.memberId()).containsExactly(reactors.getLast());
+        assertThat(second.pagination().nextCursor()).isNull();
+        assertThat(second.pagination().hasNext()).isFalse();
+        assertThat(summary.count()).isEqualTo(21);
+        assertThat(summary.recentReactors()).extracting(item -> item.memberId())
+                .containsExactly(reactors.get(20), reactors.get(19), reactors.get(18));
+        assertThat(viewer.isMine()).isFalse();
+        assertThat(viewer.reactionSummary()).isNull();
+        assertThat(viewer.myReaction().myReactionEmojiId()).isEqualTo("fire");
+    }
+
+    @Test
+    void 본인_반응과_타인의_목록_조회는_거부하고_보관하면_반응을_보존하되_숨긴다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_002L, "reaction-owner")).todaySongId();
+        var request = new TodaySongRequest.Reaction("thumbs_up");
+
+        // when, then
+        assertSongError(() -> commandService.react(owner, songId, request), TodaySongErrorCode.TODAY_SONG_SELF_REACTION_FORBIDDEN);
+        assertSongError(() -> queryService.getReactions(viewer, songId, null, 20), TodaySongErrorCode.TODAY_SONG_REACTIONS_FORBIDDEN);
+        assertSongError(() -> queryService.getReactions(owner, songId, "bad_1", 20), TodaySongErrorCode.TODAY_SONG_INVALID_CURSOR);
+        commandService.react(viewer, songId, request);
+        commandService.archiveTodaySong(owner, songId);
+        assertSongError(() -> queryService.getReactions(owner, songId, null, 20), TodaySongErrorCode.TODAY_SONG_NOT_FOUND);
+        assertSongError(() -> commandService.react(viewer, songId, request), TodaySongErrorCode.TODAY_SONG_NOT_FOUND);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM today_song_reaction WHERE today_song_id = ?",
+                Long.class, songId)).isOne();
+    }
+
+    @Test
+    void 만료_시각에는_반응_전송과_목록_조회를_거부한다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        var song = commandService.createTodaySong(owner, prepareTrack(389_003L, "reaction-expired"));
+        var request = new TodaySongRequest.Reaction("heart");
+
+        // when
+        when(clock.instant()).thenReturn(song.expiresAt());
+
+        // then
+        assertSongError(() -> commandService.react(viewer, song.todaySongId(), request), TodaySongErrorCode.TODAY_SONG_EXPIRED);
+        assertSongError(() -> queryService.getReactions(owner, song.todaySongId(), null, 20), TodaySongErrorCode.TODAY_SONG_NOT_FOUND);
+    }
+
+    @Test
+    void 양방향_차단과_정지_회원은_반응_집계와_목록에서_제외한다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long first = createMemberForSongFixture();
+        Long second = createMemberForSongFixture();
+        Long suspended = createMemberForSongFixture();
+        Long hidden = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_004L, "reaction-block")).todaySongId();
+        var request = new TodaySongRequest.Reaction("heart");
+        for (Long reactor : List.of(first, second, suspended, hidden)) {
+            commandService.react(reactor, songId, request);
+        }
+
+        // when
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')", owner, first);
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')", second, owner);
+        jdbcTemplate.update("UPDATE member SET status = 'SUSPENDED', suspended_until = ? WHERE id = ?",
+                Timestamp.from(BEFORE_KST_MIDNIGHT.plusSeconds(600)), suspended);
+        jdbcTemplate.update("UPDATE member SET report_count = 10 WHERE id = ?", hidden);
+
+        // then
+        assertSongError(() -> queryService.getTodaySong(first, songId), TodaySongErrorCode.TODAY_SONG_NOT_FOUND);
+        assertSongError(() -> commandService.react(second, songId, request), TodaySongErrorCode.TODAY_SONG_NOT_FOUND);
+        assertSongError(() -> commandService.react(hidden, songId, request), TodaySongErrorCode.TODAY_SONG_NOT_FOUND);
+        var summary = queryService.getTodaySong(owner, songId).reactionSummary();
+        assertThat(summary.count()).isZero();
+        assertThat(summary.recentReactors()).isEmpty();
+        var list = queryService.getReactions(owner, songId, null, 20);
+        assertThat(list.count()).isZero();
+        assertThat(list.reactions()).isEmpty();
+    }
+
+    @Test
+    void 같은_회원이_동시에_반응해도_하나만_저장한다() throws Exception {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_005L, "reaction-concurrent")).todaySongId();
+        CountDownLatch start = new CountDownLatch(2);
+
+        // when
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            var first = workers.submit(() -> {
+                start.countDown();
+                start.await();
+                return commandService.react(viewer, songId, new TodaySongRequest.Reaction("fire"));
+            });
+            var second = workers.submit(() -> {
+                start.countDown();
+                start.await();
+                return commandService.react(viewer, songId, new TodaySongRequest.Reaction("heart"));
+            });
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        }
+
+        // then
+        var list = queryService.getReactions(owner, songId, null, 20);
+        assertThat(list.count()).isOne();
+        assertThat(list.reactions()).singleElement().satisfies(item -> assertThat(item.emojiId()).isIn("heart", "fire"));
+    }
+
+    private void assertSongError(Runnable action, TodaySongErrorCode expected) {
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(TodaySongException.class,
+                exception -> assertThat(exception.getErrorCode()).isEqualTo(expected));
     }
 
     private Long createMemberForSongFixture() {
