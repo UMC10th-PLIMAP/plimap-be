@@ -1,5 +1,7 @@
 package com.example.plimap.domain.home.service.command;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.inOrder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -9,6 +11,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.example.plimap.domain.home.exception.HomeErrorCode;
+import com.example.plimap.domain.home.exception.HomeException;
+import com.example.plimap.domain.home.entity.MagazinePost;
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.response.HomeResponse;
 import com.example.plimap.domain.home.enums.MagazineSlot;
@@ -32,6 +38,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.mockito.InOrder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -116,9 +123,9 @@ class MagazineSyncIntegrationTest {
         HomeResponse.Magazine home = magazineQueryService.getHomeMagazine(null);
         assertThat(home.posts()).extracting(HomeResponse.MagazinePost::slot).containsExactly(
                 MagazineSlot.NEW, MagazineSlot.POPULAR, MagazineSlot.PICK, MagazineSlot.STORY);
-        assertThat(home.posts().get(0).imageUrls())
-                .containsExactly("https://cdn.test/6-1.jpg", "https://cdn.test/6-2-thumb.jpg");
-        assertThat(home.posts().get(3).imageUrls()).containsExactly("https://cdn.test/1.jpg");
+        assertThat(home.posts().get(0).imageUrls()).hasSize(2)
+                .allMatch(url -> url.startsWith("https://storage.test/magazine/"));
+        assertThat(home.posts().get(3).imageUrls()).containsExactly(home.posts().get(3).thumbnailUrl());
     }
 
     @Test
@@ -268,6 +275,111 @@ class MagazineSyncIntegrationTest {
         magazineCommandService.sync();
         assertThat(magazineQueryService.getOverview().posts().getFirst().thumbnailUrl())
                 .startsWith("https://storage.test/magazine/");
+    }
+
+    @Test
+    void 카드뉴스_사진은_영상을_빼고_올린_순서대로_저장하고_다시_받지_않는다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(
+                carousel("2", "- 겨울 플리\n\n본문 첫 줄\n둘째 줄 🎧\n\n#플리맵 #plimap", "2026-12-16T10:00:00+0000")));
+
+        // when
+        magazineCommandService.sync();
+        magazineCommandService.sync();
+
+        // then: 썸네일 1번, 사진 2번만 받는다
+        InOrder inOrder = inOrder(instagramMediaClient);
+        inOrder.verify(instagramMediaClient, times(2)).downloadImage("https://cdn.test/2-1.jpg");
+        inOrder.verify(instagramMediaClient).downloadImage("https://cdn.test/2-3.jpg");
+        verify(storage, times(3)).upload(anyString(), any(), any());
+        MagazinePost post = magazinePostRepository.findAll().getFirst();
+        MagazineDetail detail = magazineQueryService.getHomeMagazineDetail(post.getId());
+        assertThat(detail.imageUrls()).containsExactlyElementsOf(
+                post.getImageObjectKeys().stream().map(key -> "https://storage.test/" + key).toList()).hasSize(2);
+        assertThat(detail.title()).isEqualTo("겨울 플리");
+        assertThat(detail.body()).isEqualTo("본문 첫 줄\n둘째 줄 🎧");
+        assertThat(detail.hashtags()).containsExactly("플리맵", "plimap");
+    }
+
+    @Test
+    void 사진을_다_저장하지_못하면_CDN_주소로_보여_주고_다음_동기화_때_옮긴다() {
+        // given: 첫 장은 되고 마지막 장만 실패한다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(carousel("2", "- 2", "2026-12-16T10:00:00+0000")));
+        when(instagramMediaClient.downloadImage("https://cdn.test/2-3.jpg"))
+                .thenThrow(new IllegalStateException("일시 오류"))
+                .thenReturn(new InstagramImage(new byte[]{1}, MediaType.IMAGE_JPEG));
+
+        // when
+        magazineCommandService.sync();
+
+        // then: 게시물은 등록되고, 먼저 저장한 첫 장은 지운다
+        Long id = magazinePostRepository.findAll().getFirst().getId();
+        assertThat(magazineQueryService.getDetail(id).imageUrls())
+                .containsExactly("https://cdn.test/2-1.jpg", "https://cdn.test/2-3.jpg");
+        verify(storage, times(1)).delete(startsWith("magazine/"));
+
+        // when
+        magazineCommandService.sync();
+
+        // then
+        assertThat(magazineQueryService.getDetail(id).imageUrls()).hasSize(2)
+                .allMatch(url -> url.startsWith("https://storage.test/magazine/"));
+    }
+
+    @Test
+    void 사진이_빠지거나_게시물이_지워지면_쓰지_않는_사진을_정리한다() {
+        // given
+        InstagramMediaResponse.Media full = carousel("2", "- 2", "2026-12-16T10:00:00+0000");
+        InstagramMediaResponse.Media trimmed = new InstagramMediaResponse.Media(full.id(), full.caption(),
+                full.mediaType(), full.mediaUrl(), null, full.permalink(), full.timestamp(), 0,
+                new InstagramMediaResponse.Children(full.children().data().subList(0, 2)));
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(full), List.of(trimmed), List.of());
+        magazineCommandService.sync();
+        List<String> before = magazinePostRepository.findAll().getFirst().getImageObjectKeys();
+
+        // when & then: 한 장이 빠지면 다시 저장하고 예전 사진을 지운다
+        magazineCommandService.sync();
+        MagazinePost post = magazinePostRepository.findAll().getFirst();
+        assertThat(post.getImageObjectKeys()).hasSize(1).doesNotContainAnyElementsOf(before);
+        before.forEach(key -> verify(storage).delete(key));
+
+        // when & then: 게시물이 지워지면 썸네일과 사진을 모두 지운다
+        magazineCommandService.sync();
+        post.storedObjectKeys().forEach(key -> verify(storage).delete(key));
+    }
+
+    @Test
+    void 첫_칸이_영상인_카드뉴스는_첫_사진을_썸네일로_쓴다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(new InstagramMediaResponse.Media("2", "- 2",
+                "CAROUSEL_ALBUM", "https://cdn.test/2-1.mp4", null, "https://www.instagram.com/p/2/",
+                "2026-12-16T10:00:00+0000", 0, new InstagramMediaResponse.Children(List.of(
+                new InstagramMediaResponse.Child("VIDEO", "https://cdn.test/2-1.mp4", null),
+                new InstagramMediaResponse.Child("IMAGE", "https://cdn.test/2-2.jpg", null))))));
+
+        // when
+        magazineCommandService.sync();
+
+        // then
+        verify(instagramMediaClient, never()).downloadImage("https://cdn.test/2-1.mp4");
+        assertThat(magazinePostRepository.findAll()).extracting(MagazinePost::getThumbnailUrl)
+                .containsExactly("https://cdn.test/2-2.jpg");
+    }
+
+    @Test
+    void 숨긴_게시물_상세는_관리자만_조회한다() {
+        // given
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(image("1", "- 숨김", "2026-12-16T10:00:00+0000")));
+        magazineCommandService.sync();
+        Long id = magazinePostRepository.findAll().getFirst().getId();
+        magazineCommandService.updateVisible(id, false);
+
+        // when & then
+        assertThat(magazineQueryService.getDetail(id).title()).isEqualTo("숨김");
+        assertThatThrownBy(() -> magazineQueryService.getHomeMagazineDetail(id))
+                .isInstanceOf(HomeException.class)
+                .extracting("errorCode").isEqualTo(HomeErrorCode.MAGAZINE_POST_NOT_FOUND);
+        assertThatThrownBy(() -> magazineQueryService.getDetail(-1L)).isInstanceOf(HomeException.class);
     }
 
     @Test
@@ -599,6 +711,7 @@ class MagazineSyncIntegrationTest {
                 new InstagramMediaResponse.Children(List.of(
                         new InstagramMediaResponse.Child("IMAGE", "https://cdn.test/" + id + "-1.jpg", null),
                         new InstagramMediaResponse.Child("VIDEO", "https://cdn.test/" + id + "-2.mp4",
-                                "https://cdn.test/" + id + "-2-thumb.jpg"))));
+                                "https://cdn.test/" + id + "-2-thumb.jpg"),
+                        new InstagramMediaResponse.Child("IMAGE", "https://cdn.test/" + id + "-3.jpg", null))));
     }
 }

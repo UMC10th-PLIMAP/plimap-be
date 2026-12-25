@@ -10,6 +10,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -56,6 +57,11 @@ public class MagazinePost extends BaseEntity {
     @Column(name = "image_urls", nullable = false)
     private List<String> imageUrls;
 
+    // 자체 스토리지에 저장한 캐러셀 사진(올린 순서). imageUrls와 장수가 다르면 아직 옮기지 못한 것이라 CDN 주소를 쓴다.
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "image_object_keys", nullable = false)
+    private List<String> imageObjectKeys;
+
     @Column(name = "permalink", nullable = false)
     private String permalink;
 
@@ -84,6 +90,7 @@ public class MagazinePost extends BaseEntity {
         this.imageUrls = imageUrls;
         this.permalink = permalink;
         this.postedAt = postedAt;
+        this.imageObjectKeys = List.of();
         this.visible = visible;
         this.likeCount = likeCount;
     }
@@ -127,6 +134,19 @@ public class MagazinePost extends BaseEntity {
 
     public void storeThumbnail(String objectKey) {
         this.thumbnailObjectKey = objectKey;
+    }
+
+    public boolean isCarousel() {
+        return "CAROUSEL_ALBUM".equals(mediaType);
+    }
+
+    public void storeImages(List<String> objectKeys) {
+        this.imageObjectKeys = List.copyOf(objectKeys);
+    }
+
+    // 이 게시물이 쓰는 스토리지 파일 전체
+    public List<String> storedObjectKeys() {
+        return Stream.concat(Stream.ofNullable(thumbnailObjectKey), imageObjectKeys.stream()).toList();
     }
 
     public void revisitOn(LocalDate date) {

@@ -5,6 +5,7 @@ import com.example.plimap.domain.admin.dto.response.AdminResponse;
 import com.example.plimap.domain.admin.enums.AdminAction;
 import com.example.plimap.domain.auth.entity.AuthMember;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.member.enums.MemberStatus;
@@ -505,6 +506,30 @@ public interface AdminControllerDocsV2 {
             responseCode = "200",
             description = "요청 성공")
     ApiResponse<MagazineOverview> getMagazine();
+
+    @Operation(
+            summary = "매거진 게시물 상세 조회",
+            description = """
+                    매거진 게시물의 본문, 카드뉴스 사진 전체, 해시태그를 조회합니다(ADM-06). 응답은 앱의 게시물 상세(HM-05-01)와 같고, 숨긴 게시물도 조회합니다.
+                    인스타그램은 사진별 캡션을 제공하지 않으므로 글은 게시물 단위(body)입니다. 카드뉴스에 섞인 영상 칸은 뺍니다.
+                    """
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "게시물이 없는 경우",
+            content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(
+                            name = "HOME_MAGAZINE_POST_NOT_FOUND",
+                            summary = "게시물 없음",
+                            value = AdminSwaggerErrorExamples.MAGAZINE_POST_NOT_FOUND
+                    )
+            ))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "요청 성공")
+    ApiResponse<MagazineDetail> getMagazineDetail(@PathVariable Long postId);
 
     @Operation(
             summary = "매거진 노출 변경",

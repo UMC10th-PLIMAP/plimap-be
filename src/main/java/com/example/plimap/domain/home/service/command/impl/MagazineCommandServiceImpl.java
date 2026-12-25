@@ -11,7 +11,7 @@ import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository
 import com.example.plimap.domain.home.repository.magazine.MagazineSyncStateRepository;
 import com.example.plimap.domain.home.service.MagazineSlotPolicy;
 import com.example.plimap.domain.home.service.MagazineThumbnailStore;
-import com.example.plimap.domain.home.service.MagazineTitleParser;
+import com.example.plimap.domain.home.service.MagazineCaptionParser;
 import com.example.plimap.domain.home.service.command.MagazineCommandService;
 import com.example.plimap.global.external.instagram.InstagramMediaClient;
 import com.example.plimap.global.external.instagram.dto.InstagramMediaResponse;
@@ -22,15 +22,16 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -44,6 +45,8 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
 
     // Cloud Run 요청 제한(60초) 안에 끝나도록, 시작한 지 이 시간이 지나면 새 썸네일 저장은 다음 동기화로 미룬다.
     private static final Duration THUMBNAIL_DEADLINE = Duration.ofSeconds(35);
+    // 캐러셀 사진은 없어도 게시물을 등록할 수 있으므로, 저장하다 만 사진을 지울 시간까지 남기고 먼저 멈춘다.
+    private static final Duration IMAGE_DEADLINE = Duration.ofSeconds(25);
     private static final DateTimeFormatter GRAPH_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ");
 
     private final InstagramMediaClient instagramMediaClient;
@@ -65,9 +68,9 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
                 // id 없는 게시물은 기존 게시물과 맞춰 볼 수 없어, 지우는 대신 이번 동기화를 실패로 둔다.
                 throw new IllegalStateException("Instagram media without id");
             }
-            Map<String, String> newThumbnails = storeNewThumbnails(media, startedAt);
+            StoredFiles newFiles = storeNewFiles(media, startedAt);
             Instant syncedAt = Instant.now();
-            thumbnailStore.deleteAll(applyInTransaction(media, newThumbnails, generation, syncedAt));
+            thumbnailStore.deleteAll(applyInTransaction(media, newFiles, generation, syncedAt));
             return new MagazineOverview.Sync(syncedAt, MagazineSyncStatus.SUCCESS);
         } catch (RuntimeException exception) {
             log.warn("Magazine sync failed: {}", exception.getMessage());
@@ -128,19 +131,39 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         story.revisitOn(today);
     }
 
-    // 아직 저장하지 않은 게시물의 썸네일만 받아 저장한다(게시물 ID → 객체 키).
+    // 이번 동기화에서 새로 저장한 파일의 객체 키(게시물 ID별)
+    private record StoredFiles(Map<String, String> thumbnails, Map<String, List<String>> images) {
+
+        private List<String> objectKeys() {
+            return Stream.concat(thumbnails.values().stream(), images.values().stream().flatMap(List::stream)).toList();
+        }
+    }
+
+    // 아직 저장하지 않은 썸네일과 캐러셀 사진만 받아 저장한다. 새 게시물 등록에 필요한 썸네일을 먼저 모두 저장한다.
+    private StoredFiles storeNewFiles(List<InstagramMediaResponse.Media> media, long startedAt) {
+        Map<String, MagazinePost> existing = posts.findAll().stream()
+                .collect(Collectors.toMap(MagazinePost::getInstagramId, Function.identity()));
+        // 반영할 때와 같이 같은 게시물은 먼저 온 응답만 쓴다. 다르게 고르면 쓰지 않는 파일이 남는다.
+        Set<String> seen = new HashSet<>();
+        List<InstagramMediaResponse.Media> items = media.stream()
+                .filter(item -> seen.add(item.id()) && !isIncomplete(item))
+                .toList();
+        Map<String, String> thumbnails = storeNewThumbnails(items, existing, startedAt);
+        return new StoredFiles(thumbnails, storeNewImages(items, existing, thumbnails, startedAt));
+    }
+
     // ponytail: 한 번 저장한 썸네일은 다시 받지 않는다. 캐러셀 첫 장을 지워 대표 이미지가 바뀌는 경우가 잦으면 비교를 넣는다.
-    private Map<String, String> storeNewThumbnails(List<InstagramMediaResponse.Media> media, long startedAt) {
-        Set<String> done = new HashSet<>(posts.findInstagramIdsWithStoredThumbnail());
+    private Map<String, String> storeNewThumbnails(List<InstagramMediaResponse.Media> items,
+                                                   Map<String, MagazinePost> existing, long startedAt) {
         Map<String, String> stored = new HashMap<>();
         boolean attempted = false;
-        for (InstagramMediaResponse.Media item : media) {
-            // 반영할 때와 같이 같은 게시물은 먼저 온 응답만 쓴다. 다르게 고르면 쓰지 않는 파일이 남는다.
-            if (!done.add(item.id()) || isIncomplete(item)) {
+        for (InstagramMediaResponse.Media item : items) {
+            MagazinePost post = existing.get(item.id());
+            if (post != null && post.getThumbnailObjectKey() != null) {
                 continue;
             }
             // 목록 조회가 오래 걸려도 새 게시물이 계속 밀리지 않도록 한 건은 시도한다.
-            if (attempted && System.nanoTime() - startedAt > THUMBNAIL_DEADLINE.toNanos()) {
+            if (attempted && isPast(THUMBNAIL_DEADLINE, startedAt)) {
                 log.warn("Magazine thumbnail store stopped by deadline: stored={}", stored.size());
                 break;
             }
@@ -150,37 +173,77 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         return stored;
     }
 
-    // 반영에 실패하면 방금 저장한 썸네일을 지운다. 커밋 응답만 놓쳤을 수 있어 DB에 남은 키는 지우지 않는다.
+    // 캐러셀 사진은 한 게시물의 모든 장을 저장했을 때만 쓴다. 실패한 게시물은 CDN 주소로 보이다가 다음 동기화 때 다시 시도한다.
+    // ponytail: 장수로만 바뀐 것을 가린다. 인스타그램은 올린 뒤 사진을 빼는 것만 되므로 충분하다.
+    private Map<String, List<String>> storeNewImages(List<InstagramMediaResponse.Media> items,
+                                                     Map<String, MagazinePost> existing,
+                                                     Map<String, String> newThumbnails, long startedAt) {
+        Map<String, List<String>> stored = new HashMap<>();
+        for (InstagramMediaResponse.Media item : items) {
+            List<String> urls = childImageUrls(item);
+            MagazinePost post = existing.get(item.id());
+            boolean registered = post != null || newThumbnails.containsKey(item.id());
+            if (urls.isEmpty() || !registered || (post != null && post.getImageObjectKeys().size() == urls.size())) {
+                continue;
+            }
+            List<String> objectKeys = new ArrayList<>();
+            for (String url : urls) {
+                Optional<String> objectKey = isPast(IMAGE_DEADLINE, startedAt)
+                        ? Optional.empty() : thumbnailStore.store(item.id(), url);
+                if (objectKey.isEmpty()) {
+                    break;
+                }
+                objectKeys.add(objectKey.get());
+            }
+            if (objectKeys.size() == urls.size()) {
+                stored.put(item.id(), objectKeys);
+            } else {
+                thumbnailStore.deleteAll(objectKeys);
+            }
+            if (isPast(IMAGE_DEADLINE, startedAt)) {
+                log.warn("Magazine image store stopped by deadline: storedPosts={}", stored.size());
+                break;
+            }
+        }
+        return stored;
+    }
+
+    private static boolean isPast(Duration deadline, long startedAt) {
+        return System.nanoTime() - startedAt > deadline.toNanos();
+    }
+
+    // 반영에 실패하면 방금 저장한 파일을 지운다. 커밋 응답만 놓쳤을 수 있어 DB에 남은 키는 지우지 않는다.
     private List<String> applyInTransaction(List<InstagramMediaResponse.Media> media,
-                                            Map<String, String> newThumbnails, long generation, Instant syncedAt) {
+                                            StoredFiles newFiles, long generation, Instant syncedAt) {
         try {
-            return transactionTemplate.execute(status -> apply(media, newThumbnails, generation, syncedAt));
+            return transactionTemplate.execute(status -> apply(media, newFiles, generation, syncedAt));
         } catch (RuntimeException exception) {
-            deleteUnreferenced(newThumbnails.values());
+            deleteUnreferenced(newFiles.objectKeys());
             throw exception;
         }
     }
 
-    private void deleteUnreferenced(Collection<String> objectKeys) {
+    private void deleteUnreferenced(List<String> objectKeys) {
         if (objectKeys.isEmpty()) {
             return;
         }
         try {
-            Set<String> referenced = posts.findStoredThumbnailObjectKeys(objectKeys);
+            Set<String> referenced = posts.findAll().stream()
+                    .flatMap(post -> post.storedObjectKeys().stream()).collect(Collectors.toSet());
             thumbnailStore.deleteAll(objectKeys.stream().filter(key -> !referenced.contains(key)).toList());
         } catch (RuntimeException exception) {
-            log.warn("Magazine thumbnail cleanup skipped: objectKeys={}", objectKeys, exception);
+            log.warn("Magazine file cleanup skipped: objectKeys={}", objectKeys, exception);
         }
     }
 
-    // 게시물을 반영하고, 더는 쓰지 않는 썸네일의 객체 키를 돌려준다. 파일은 커밋한 뒤에 지운다.
-    private List<String> apply(List<InstagramMediaResponse.Media> media, Map<String, String> newThumbnails,
+    // 게시물을 반영하고, 더는 쓰지 않는 파일의 객체 키를 돌려준다. 파일은 커밋한 뒤에 지운다.
+    private List<String> apply(List<InstagramMediaResponse.Media> media, StoredFiles newFiles,
                                long generation, Instant syncedAt) {
         MagazineSyncState state = lockState();
         // 더 늦게 시작한 실행이 먼저 반영됐다면, 오래된 목록으로 게시물을 지우거나 되살리지 않는다.
         if (state.isSupersededBy(generation)) {
             log.info("Magazine sync skipped stale snapshot: generation={}", generation);
-            return List.copyOf(newThumbnails.values());
+            return newFiles.objectKeys();
         }
         // 좋아요 수가 바뀌기 전에 기록해, 오늘 이미 홈에 나간 STORY를 첫 동기화가 바꾸지 않게 한다.
         recordStory();
@@ -199,9 +262,11 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
                 log.warn("Magazine sync skipped incomplete media: id={}", item.id());
                 continue;
             }
-            String newObjectKey = newThumbnails.get(item.id());
+            String newObjectKey = newFiles.thumbnails().get(item.id());
             if (existing == null && newObjectKey == null) {
                 // 썸네일을 저장하지 못한 새 게시물은 등록하지 않고 다음 동기화 때 다시 시도한다(HM-05).
+                // 저장하는 사이 겹친 동기화가 지운 게시물이면 새로 저장한 사진도 쓰지 않는다.
+                unusedObjectKeys.addAll(newFiles.images().getOrDefault(item.id(), List.of()));
                 continue;
             }
             MagazinePost post = upsert(existing, item);
@@ -211,11 +276,15 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
                 // 겹쳐 실행된 동기화가 먼저 저장한 썸네일을 쓴다.
                 unusedObjectKeys.add(newObjectKey);
             }
+            List<String> newImageKeys = newFiles.images().get(item.id());
+            if (newImageKeys != null) {
+                unusedObjectKeys.addAll(post.getImageObjectKeys());
+                post.storeImages(newImageKeys);
+            }
         }
         // 인스타에서 지운 게시물은 매거진에서도 지운다(ADM-06 정책 2).
         posts.deleteAll(remaining.values());
-        remaining.values().stream().map(MagazinePost::getThumbnailObjectKey).filter(Objects::nonNull)
-                .forEach(unusedObjectKeys::add);
+        remaining.values().forEach(post -> unusedObjectKeys.addAll(post.storedObjectKeys()));
         recordStory();
         state.recordSuccess(generation, syncedAt);
         return unusedObjectKeys;
@@ -226,7 +295,7 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     }
 
     private MagazinePost upsert(MagazinePost existing, InstagramMediaResponse.Media item) {
-        String title = MagazineTitleParser.parse(item.caption());
+        String title = MagazineCaptionParser.title(item.caption());
         if (title == null && (existing == null || existing.getTitle() != null)) {
             // 홈에서 빠지는 게시물. 운영자는 관리자 매거진 목록의 캡션 경고로 확인한다.
             log.warn("Magazine post hidden from home, no title in caption: instagramId={}", item.id());
@@ -256,17 +325,30 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         return syncStates.findForUpdate(MagazineSyncState.SINGLE_ROW_ID).orElseThrow();
     }
 
-    // 영상은 media_url이 영상 파일이라 thumbnail_url을 쓴다. 캐러셀의 media_url은 첫 장 이미지다.
+    // 영상은 media_url이 영상 파일이라 thumbnail_url을 쓴다. 캐러셀은 영상을 뺀 첫 장을 쓴다.
     private static String thumbnailUrl(InstagramMediaResponse.Media item) {
-        return "VIDEO".equals(item.mediaType()) ? item.thumbnailUrl() : item.mediaUrl();
+        if ("VIDEO".equals(item.mediaType())) {
+            return item.thumbnailUrl();
+        }
+        return childImageUrls(item).stream().findFirst().orElse(item.mediaUrl());
     }
 
     private static List<String> imageUrls(InstagramMediaResponse.Media item, String thumbnailUrl) {
-        if (item.children() == null || item.children().data().isEmpty()) {
-            return thumbnailUrl == null ? List.of() : List.of(thumbnailUrl);
+        List<String> urls = childImageUrls(item);
+        if (!urls.isEmpty()) {
+            return urls;
+        }
+        return thumbnailUrl == null ? List.of() : List.of(thumbnailUrl);
+    }
+
+    // 캐러셀 사진(올린 순서). 영상 칸은 뺀다(HM-05-01). 캐러셀이 아니면 빈 목록
+    private static List<String> childImageUrls(InstagramMediaResponse.Media item) {
+        if (item.children() == null) {
+            return List.of();
         }
         return item.children().data().stream()
-                .map(child -> "VIDEO".equals(child.mediaType()) ? child.thumbnailUrl() : child.mediaUrl())
+                .filter(child -> !"VIDEO".equals(child.mediaType()))
+                .map(InstagramMediaResponse.Child::mediaUrl)
                 .filter(Objects::nonNull)
                 .toList();
     }

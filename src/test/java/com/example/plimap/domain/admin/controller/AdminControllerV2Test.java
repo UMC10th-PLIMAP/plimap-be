@@ -17,6 +17,7 @@ import com.example.plimap.domain.admin.enums.AdminActionTargetType;
 import com.example.plimap.domain.admin.service.command.AdminCommandService;
 import com.example.plimap.domain.admin.service.query.AdminQueryService;
 import com.example.plimap.domain.auth.enums.AuthProvider;
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.enums.MagazineSlot;
 import com.example.plimap.domain.home.enums.MagazineSyncStatus;
@@ -440,6 +441,23 @@ class AdminControllerV2Test {
                 .andExpect(jsonPath("$.result.posts[0].slot").value("NEW"))
                 .andExpect(jsonPath("$.result.posts[0].captionValid").value(false))
                 .andExpect(jsonPath("$.result.sync.status").value("FAILED"));
+    }
+
+    @Test
+    void 관리자는_매거진_게시물_상세를_조회한다() throws Exception {
+        // given
+        mockLoginAs(MemberRole.ADMIN);
+        when(adminQueryService.getMagazineDetail(3L)).thenReturn(new MagazineDetail(3L,
+                Instant.parse("2026-12-17T01:00:00Z"), "타이틀", "본문", List.of("https://storage.test/1.jpg"),
+                List.of("플리맵"), "https://www.instagram.com/p/abc/"));
+
+        // when & then
+        mockMvc.perform(get("/api/v2/admin/home/magazine/3")
+                        .header("Authorization", "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("ADMIN_MAGAZINE_DETAIL_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.body").value("본문"))
+                .andExpect(jsonPath("$.result.hashtags[0]").value("플리맵"));
     }
 
     @Test
