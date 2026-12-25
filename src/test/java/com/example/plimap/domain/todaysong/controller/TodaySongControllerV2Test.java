@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -188,18 +189,82 @@ class TodaySongControllerV2Test {
     @Test
     void 오늘의_곡_상세에_재생과_실패_보고에_필요한_값을_반환한다() throws Exception {
         // given
-        when(todaySongQueryService.getTodaySong(3L)).thenReturn(new TodaySongResponse.Detail(
+        when(todaySongQueryService.getTodaySong(1L, 3L)).thenReturn(new TodaySongResponse.Detail(
                 3L, new TodaySongResponse.Author(4L, "하루", null),
                 new TodaySongResponse.TrackInfo(2L, "video", "곡 제목", "가수", null),
-                10_000, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT
+                10_000, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                false, null, new TodaySongResponse.MyReaction(null)
         ));
 
         // when, then
         mockMvc.perform(get(ROOT + "/3").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isMine").value(false))
+                .andExpect(jsonPath("$.result.myReactionEmojiId").hasJsonPath())
+                .andExpect(jsonPath("$.result.myReactionEmojiId").doesNotExist())
+                .andExpect(jsonPath("$.result.reactionSummary").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.result.track.itunesTrackId").value(2))
                 .andExpect(jsonPath("$.result.track.youtubeVideoId").value("video"))
                 .andExpect(jsonPath("$.result.clipStartMs").value(10_000));
+    }
+
+    @Test
+    void 내_상세에는_반응_요약만_표시한다() throws Exception {
+        // given
+        when(todaySongQueryService.getTodaySong(1L, 3L)).thenReturn(new TodaySongResponse.Detail(
+                3L, new TodaySongResponse.Author(1L, "하루", null),
+                new TodaySongResponse.TrackInfo(2L, "video", "곡 제목", "가수", null),
+                10_000, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                true, new TodaySongResponse.ReactionSummary(0, List.of()), null
+        ));
+
+        // when, then
+        mockMvc.perform(get(ROOT + "/3").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isMine").value(true))
+                .andExpect(jsonPath("$.result.reactionSummary.count").value(0))
+                .andExpect(jsonPath("$.result.myReactionEmojiId").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void 반응을_전송하면_저장한_이모지를_응답한다() throws Exception {
+        // given
+        when(todaySongCommandService.react(1L, 3L, new TodaySongRequest.Reaction("heart")))
+                .thenReturn(new TodaySongResponse.MyReaction("heart"));
+
+        // when, then
+        mockMvc.perform(put(ROOT + "/3/reactions").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"emojiId\":\"heart\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.myReactionEmojiId").value("heart"));
+    }
+
+    @Test
+    void 반응자_목록은_기본_20명으로_조회한다() throws Exception {
+        // given
+        when(todaySongQueryService.getReactions(1L, 3L, null, 20))
+                .thenReturn(new TodaySongResponse.ReactionList(0, List.of(), new TodaySongResponse.Pagination(null, false, 20)));
+
+        // when, then
+        mockMvc.perform(get(ROOT + "/3/reactions").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.pagination.pageSize").value(20))
+                .andExpect(jsonPath("$.result.reactions").isEmpty());
+    }
+
+    @Test
+    void 반응_API는_인증과_입력값을_검증한다() throws Exception {
+        // when, then
+        mockMvc.perform(get(ROOT + "/3/reactions")).andExpect(status().isUnauthorized());
+        mockMvc.perform(put(ROOT + "/3/reactions")).andExpect(status().isForbidden());
+        mockMvc.perform(put(ROOT + "/3/reactions").header(HttpHeaders.AUTHORIZATION, "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get(ROOT + "/3/reactions?pageSize=101").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(ROOT + "/3/reactions").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"emojiId\":\"\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(todaySongCommandService, todaySongQueryService);
     }
 
     @Test

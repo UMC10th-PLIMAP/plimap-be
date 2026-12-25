@@ -11,6 +11,14 @@ public final class TodaySongRequest {
     private TodaySongRequest() {
     }
 
+    public record Reaction(
+            @NotBlank(message = "반응 이모지를 선택해 주세요.")
+            @Schema(example = "heart", allowableValues = {
+                    "hot_face", "hundred", "fire", "heart", "thumbs_up", "partying_face", "slightly_smiling_face"
+            })
+            String emojiId
+    ) {}
+
     public record Create(
             @NotNull(message = "iTunes 곡 ID를 입력해 주세요.")
             @Positive(message = "iTunes 곡 ID는 양수여야 합니다.")

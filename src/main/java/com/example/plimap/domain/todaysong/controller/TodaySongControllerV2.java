@@ -9,6 +9,8 @@ import com.example.plimap.domain.todaysong.service.command.TodaySongCommandServi
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -18,8 +20,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -58,9 +62,36 @@ public class TodaySongControllerV2 implements TodaySongControllerDocsV2 {
     @Override
     @GetMapping("/{todaySongId}")
     public ApiResponse<TodaySongResponse.Detail> getTodaySong(
+            @AuthenticationPrincipal AuthMember authMember,
             @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") @PathVariable("todaySongId") Long todaySongId
     ) {
-        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_RETRIEVED, todaySongQueryService.getTodaySong(todaySongId));
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_RETRIEVED,
+                todaySongQueryService.getTodaySong(authMember.getMember().getId(), todaySongId));
+    }
+
+    @Override
+    @PutMapping("/{todaySongId}/reactions")
+    public ApiResponse<TodaySongResponse.MyReaction> react(
+            @AuthenticationPrincipal AuthMember authMember,
+            @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") @PathVariable("todaySongId") Long todaySongId,
+            @Valid @RequestBody TodaySongRequest.Reaction request
+    ) {
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_REACTED,
+                todaySongCommandService.react(authMember.getMember().getId(), todaySongId, request));
+    }
+
+    @Override
+    @GetMapping("/{todaySongId}/reactions")
+    public ApiResponse<TodaySongResponse.ReactionList> getReactions(
+            @AuthenticationPrincipal AuthMember authMember,
+            @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") @PathVariable("todaySongId") Long todaySongId,
+            @RequestParam(required = false) String cursor,
+            @Min(value = 1, message = "조회 개수는 1 이상이어야 합니다.")
+            @Max(value = 100, message = "조회 개수는 100 이하여야 합니다.")
+            @RequestParam(defaultValue = "20") int pageSize
+    ) {
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_REACTIONS_RETRIEVED,
+                todaySongQueryService.getReactions(authMember.getMember().getId(), todaySongId, cursor, pageSize));
     }
 
     @Override

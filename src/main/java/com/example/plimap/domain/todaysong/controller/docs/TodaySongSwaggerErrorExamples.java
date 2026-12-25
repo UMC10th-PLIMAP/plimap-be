@@ -6,6 +6,26 @@ import static com.example.plimap.global.swagger.CommonSwaggerErrorExamples.JSON_
 
 final class TodaySongSwaggerErrorExamples {
 
+    static final String TODAY_SONG_INVALID_REACTION_EMOJI =
+            JSON_PREFIX + "TODAY_SONG_INVALID_REACTION_EMOJI"
+                    + JSON_MESSAGE_SEPARATOR + "유효한 반응 이모지를 선택해 주세요." + JSON_SUFFIX;
+
+    static final String TODAY_SONG_INVALID_CURSOR =
+            JSON_PREFIX + "TODAY_SONG_INVALID_CURSOR"
+                    + JSON_MESSAGE_SEPARATOR + "반응 목록 커서가 올바르지 않습니다." + JSON_SUFFIX;
+
+    static final String TODAY_SONG_SELF_REACTION_FORBIDDEN =
+            JSON_PREFIX + "TODAY_SONG_SELF_REACTION_FORBIDDEN"
+                    + JSON_MESSAGE_SEPARATOR + "내 오늘의 곡에는 반응할 수 없습니다." + JSON_SUFFIX;
+
+    static final String TODAY_SONG_REACTIONS_FORBIDDEN =
+            JSON_PREFIX + "TODAY_SONG_REACTIONS_FORBIDDEN"
+                    + JSON_MESSAGE_SEPARATOR + "작성자만 반응 목록을 조회할 수 있습니다." + JSON_SUFFIX;
+
+    static final String TODAY_SONG_EXPIRED =
+            JSON_PREFIX + "TODAY_SONG_EXPIRED"
+                    + JSON_MESSAGE_SEPARATOR + "기간이 지난 오늘의 곡이에요." + JSON_SUFFIX;
+
     static final String CREATE_VALIDATION_FAILED =
             JSON_PREFIX + "COMMON_400_VALIDATION_FAILED"
                     + JSON_MESSAGE_SEPARATOR + "재생 시작 위치는 0밀리초 이상이어야 합니다." + JSON_SUFFIX;
