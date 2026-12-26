@@ -17,9 +17,9 @@ public final class MagazineCaptionParser {
     private static final Pattern LEADING_EMOJI =
             Pattern.compile("^(?:[0-9#*]\\x{FE0F}?\\x{20E3}|[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}\\s])+");
 
-    // '#존박#맥날랩'처럼 붙여 쓴 태그도 한 번에 잡는다. 인스타그램처럼 숫자만 있는 '#1'은 태그로 보지 않고, 링크의 '/#abc'도 뺀다.
+    // '#존박#맥날랩'처럼 붙여 쓴 태그도 한 번에 잡는다. 인스타그램처럼 숫자만 있는 '#1'은 태그로 보지 않고, 링크에 든 '#abc'도 뺀다.
     private static final Pattern HASHTAGS =
-            Pattern.compile("[ \\t]*(?<![\\p{L}\\p{N}_&/])(?:#(?=\\p{N}*[\\p{L}_])[\\p{L}\\p{M}\\p{N}_]+)+");
+            Pattern.compile("[ \\t]*(?=#)(?<![\\p{L}\\p{N}_&/])(?<!https?://\\S{0,500})(?:#(?=\\p{N}*[\\p{L}_])[\\p{L}\\p{M}\\p{N}_]+)+");
 
     private MagazineCaptionParser() {
     }

@@ -45,7 +45,7 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
 
     // Cloud Run 요청 제한(60초) 안에 끝나도록, 시작한 지 이 시간이 지나면 새 썸네일 저장은 다음 동기화로 미룬다.
     private static final Duration THUMBNAIL_DEADLINE = Duration.ofSeconds(35);
-    // 캐러셀 사진은 없어도 게시물을 등록할 수 있으므로, 저장하다 만 사진을 지울 시간까지 남기고 먼저 멈춘다.
+    // 캐러셀 사진은 없어도 게시물을 등록할 수 있으므로 먼저 멈추고, 남은 장은 다음 동기화에서 이어서 저장한다.
     private static final Duration IMAGE_DEADLINE = Duration.ofSeconds(25);
     private static final DateTimeFormatter GRAPH_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ");
 
@@ -132,10 +132,19 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
     }
 
     // 이번 동기화에서 새로 저장한 파일의 객체 키(게시물 ID별)
-    private record StoredFiles(Map<String, String> thumbnails, Map<String, List<String>> images) {
+    private record StoredFiles(Map<String, String> thumbnails, Map<String, NewImages> images) {
 
         private List<String> objectKeys() {
-            return Stream.concat(thumbnails.values().stream(), images.values().stream().flatMap(List::stream)).toList();
+            return Stream.concat(thumbnails.values().stream(),
+                    images.values().stream().flatMap(image -> image.added().stream())).toList();
+        }
+    }
+
+    // 이미 저장돼 있던 앞쪽 사진(base)과 그 뒤에 이번에 이어서 저장한 사진(added)의 객체 키
+    private record NewImages(List<String> base, List<String> added) {
+
+        private List<String> all() {
+            return Stream.concat(base.stream(), added.stream()).toList();
         }
     }
 
@@ -173,35 +182,36 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
         return stored;
     }
 
-    // 캐러셀 사진은 한 게시물의 모든 장을 저장했을 때만 쓴다. 실패한 게시물은 CDN 주소로 보이다가 다음 동기화 때 다시 시도한다.
+    // 캐러셀 사진은 한 게시물의 모든 장을 저장했을 때만 보여 주고, 그 전에는 CDN 주소를 쓴다.
+    // 도중에 멈춰도 저장한 앞쪽 사진은 남겨 다음 동기화에서 이어 간다. 매번 처음부터 하면 사진이 많은 게시물은 끝나지 않는다.
     // ponytail: 장수로만 바뀐 것을 가린다. 인스타그램은 올린 뒤 사진을 빼는 것만 되므로 충분하다.
-    private Map<String, List<String>> storeNewImages(List<InstagramMediaResponse.Media> items,
-                                                     Map<String, MagazinePost> existing,
-                                                     Map<String, String> newThumbnails, long startedAt) {
-        Map<String, List<String>> stored = new HashMap<>();
+    private Map<String, NewImages> storeNewImages(List<InstagramMediaResponse.Media> items,
+                                                  Map<String, MagazinePost> existing,
+                                                  Map<String, String> newThumbnails, long startedAt) {
+        Map<String, NewImages> stored = new HashMap<>();
         for (InstagramMediaResponse.Media item : items) {
             List<String> urls = childImageUrls(item);
             MagazinePost post = existing.get(item.id());
             boolean registered = post != null || newThumbnails.containsKey(item.id());
-            if (urls.isEmpty() || !registered || (post != null && post.getImageObjectKeys().size() == urls.size())) {
+            List<String> base = post == null || post.getImageUrls().size() != urls.size()
+                    ? List.of() : post.getImageObjectKeys();
+            if (!registered || base.size() >= urls.size()) {
                 continue;
             }
-            List<String> objectKeys = new ArrayList<>();
-            for (String url : urls) {
+            List<String> added = new ArrayList<>();
+            for (String url : urls.subList(base.size(), urls.size())) {
                 Optional<String> objectKey = isPast(IMAGE_DEADLINE, startedAt)
                         ? Optional.empty() : thumbnailStore.store(item.id(), url);
                 if (objectKey.isEmpty()) {
                     break;
                 }
-                objectKeys.add(objectKey.get());
+                added.add(objectKey.get());
             }
-            if (objectKeys.size() == urls.size()) {
-                stored.put(item.id(), objectKeys);
-            } else {
-                thumbnailStore.deleteAll(objectKeys);
+            if (!added.isEmpty()) {
+                stored.put(item.id(), new NewImages(base, added));
             }
             if (isPast(IMAGE_DEADLINE, startedAt)) {
-                log.warn("Magazine image store stopped by deadline: storedPosts={}", stored.size());
+                log.warn("Magazine image store stopped by deadline: posts={}", stored.size());
                 break;
             }
         }
@@ -263,23 +273,35 @@ public class MagazineCommandServiceImpl implements MagazineCommandService {
                 continue;
             }
             String newObjectKey = newFiles.thumbnails().get(item.id());
+            NewImages newImages = newFiles.images().get(item.id());
             if (existing == null && newObjectKey == null) {
                 // 썸네일을 저장하지 못한 새 게시물은 등록하지 않고 다음 동기화 때 다시 시도한다(HM-05).
                 // 저장하는 사이 겹친 동기화가 지운 게시물이면 새로 저장한 사진도 쓰지 않는다.
-                unusedObjectKeys.addAll(newFiles.images().getOrDefault(item.id(), List.of()));
+                if (newImages != null) {
+                    unusedObjectKeys.addAll(newImages.added());
+                }
                 continue;
             }
+            int previousImageCount = existing == null ? 0 : existing.getImageUrls().size();
             MagazinePost post = upsert(existing, item);
+            if (post.getImageUrls().size() != previousImageCount) {
+                // 장수가 바뀌면 저장해 둔 사진이 몇 번째 장인지 알 수 없어 처음부터 다시 저장한다.
+                unusedObjectKeys.addAll(post.getImageObjectKeys());
+                post.storeImages(List.of());
+            }
             if (post.getThumbnailObjectKey() == null) {
                 post.storeThumbnail(newObjectKey);
             } else if (newObjectKey != null) {
                 // 겹쳐 실행된 동기화가 먼저 저장한 썸네일을 쓴다.
                 unusedObjectKeys.add(newObjectKey);
             }
-            List<String> newImageKeys = newFiles.images().get(item.id());
-            if (newImageKeys != null) {
-                unusedObjectKeys.addAll(post.getImageObjectKeys());
-                post.storeImages(newImageKeys);
+            if (newImages != null) {
+                if (post.getImageObjectKeys().equals(newImages.base())) {
+                    post.storeImages(newImages.all());
+                } else {
+                    // 겹쳐 실행된 동기화가 먼저 이어서 저장한 사진을 쓴다.
+                    unusedObjectKeys.addAll(newImages.added());
+                }
             }
         }
         // 인스타에서 지운 게시물은 매거진에서도 지운다(ADM-06 정책 2).

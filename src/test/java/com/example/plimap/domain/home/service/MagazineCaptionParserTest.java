@@ -83,6 +83,10 @@ class MagazineCaptionParserTest {
 
         assertThat(MagazineCaptionParser.body(caption)).isEqualTo("링크 https://x.kr/#abc 끝");
         assertThat(MagazineCaptionParser.hashtags(caption)).containsExactly("플리맵");
+
+        String symbolBeforeHash = "- 제목\nhttps://x.kr/album_(live)#tracks #플리맵#존박";
+        assertThat(MagazineCaptionParser.body(symbolBeforeHash)).isEqualTo("https://x.kr/album_(live)#tracks");
+        assertThat(MagazineCaptionParser.hashtags(symbolBeforeHash)).containsExactly("플리맵", "존박");
     }
 
     @Test

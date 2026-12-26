@@ -1022,7 +1022,7 @@ CREATE TABLE ranking_excluded_track
 
 홈 매거진(HM-05)에 쓰는 plimap_magazine 인스타그램 게시물이다(ADM-06).
 게시물은 동기화로만 만들고 고치며, 관리자는 `visible`만 바꾼다. 새 게시물은 노출 ON으로 들어오고, 인스타그램에서 지운 게시물은 다음 동기화에서 지운다.
-인스타그램 CDN 이미지 주소는 만료되므로 `thumbnail_url`·`image_urls`는 동기화할 때마다 덮어쓴다. 썸네일은 프로필 이미지와 같은 버킷의 `magazine/{uuid}`에 한 번 저장하고 `thumbnail_object_key`에 키를 남긴다. 저장에 실패한 새 게시물은 등록하지 않고, 키가 없는 기존 게시물은 `thumbnail_url`을 쓰다가 다음 동기화 때 저장한다. 캐러셀 사진은 영상을 빼고 올린 순서대로 저장해 `image_object_keys`에 키를 남기며, `image_urls`와 장수가 다르면 아직 옮기지 못한 것이라 `image_urls`를 쓴다. 게시물 상세(HM-05-01)의 본문과 해시태그는 저장하지 않고 `caption`에서 조회할 때 뽑는다.
+인스타그램 CDN 이미지 주소는 만료되므로 `thumbnail_url`·`image_urls`는 동기화할 때마다 덮어쓴다. 썸네일은 프로필 이미지와 같은 버킷의 `magazine/{uuid}`에 한 번 저장하고 `thumbnail_object_key`에 키를 남긴다. 저장에 실패한 새 게시물은 등록하지 않고, 키가 없는 기존 게시물은 `thumbnail_url`을 쓰다가 다음 동기화 때 저장한다. 캐러셀 사진은 영상을 빼고 올린 순서대로 저장해 `image_object_keys`에 키를 남기며, `image_urls`보다 적으면 앞쪽 일부만 옮긴 것이라 `image_urls`를 쓰고, 다음 동기화에서 이어서 저장한다. 게시물 상세(HM-05-01)의 본문과 해시태그는 저장하지 않고 `caption`에서 조회할 때 뽑는다.
 `title`은 캡션에서 빈 줄·구분선·이모지만 있는 줄을 건너뛴 첫 문구이며 맨 앞 이모지는 뺀다. 문구가 없으면 null이고 `visible`과 관계없이 홈에서 제외한다. 슬롯은 저장하지 않고 조회 시 계산한다. 영상이 아닌 노출 게시물 중 NEW는 7일 이내 최신, POPULAR는 30일 이내 `like_count` 1위, STORY는 30일이 지난 게시물 중 `last_revisited_on`이 비었거나 가장 오래된 것이며, PICK은 나머지 중에서 조회할 때마다 랜덤으로 고른다(경과일은 KST 날짜 기준).
 `last_revisited_on`은 STORY로 마지막에 재추천한 KST 날짜다. 그날 첫 홈 조회, 동기화, 노출 변경 때 오늘의 STORY에 기록하며, 오늘 날짜가 기록된 게시물을 하루 동안 유지한다.
 `magazine_sync_state`는 마지막 동기화 결과를 담는 행 하나(`id = 1`)이며, 여러 인스턴스의 동기화를 이 행 잠금으로 순서대로 반영한다.

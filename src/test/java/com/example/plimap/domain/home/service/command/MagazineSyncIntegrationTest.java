@@ -33,6 +33,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -302,7 +303,7 @@ class MagazineSyncIntegrationTest {
     }
 
     @Test
-    void 사진을_다_저장하지_못하면_CDN_주소로_보여_주고_다음_동기화_때_옮긴다() {
+    void 사진을_다_저장하지_못하면_CDN_주소로_보여_주고_다음_동기화_때_이어서_저장한다() {
         // given: 첫 장은 되고 마지막 장만 실패한다
         when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(carousel("2", "- 2", "2026-12-16T10:00:00+0000")));
         when(instagramMediaClient.downloadImage("https://cdn.test/2-3.jpg"))
@@ -312,18 +313,66 @@ class MagazineSyncIntegrationTest {
         // when
         magazineCommandService.sync();
 
-        // then: 게시물은 등록되고, 먼저 저장한 첫 장은 지운다
-        Long id = magazinePostRepository.findAll().getFirst().getId();
+        // then: 게시물은 등록되고, 먼저 저장한 첫 장은 남긴다
+        MagazinePost partial = magazinePostRepository.findAll().getFirst();
+        Long id = partial.getId();
+        assertThat(partial.getImageObjectKeys()).hasSize(1);
         assertThat(magazineQueryService.getDetail(id).imageUrls())
                 .containsExactly("https://cdn.test/2-1.jpg", "https://cdn.test/2-3.jpg");
-        verify(storage, times(1)).delete(startsWith("magazine/"));
+        verify(storage, never()).delete(anyString());
+
+        // when
+        magazineCommandService.sync();
+
+        // then: 첫 장은 다시 받지 않고(썸네일 1번, 사진 1번) 마지막 장만 이어서 저장한다
+        verify(instagramMediaClient, times(2)).downloadImage("https://cdn.test/2-1.jpg");
+        assertThat(magazinePostRepository.findAll().getFirst().getImageObjectKeys()).hasSize(2)
+                .startsWith(partial.getImageObjectKeys().getFirst());
+        assertThat(magazineQueryService.getDetail(id).imageUrls()).hasSize(2)
+                .allMatch(url -> url.startsWith("https://storage.test/magazine/"));
+        verify(storage, never()).delete(anyString());
+    }
+
+    @Test
+    void 저장하다_만_게시물의_장수가_바뀌면_저장해_둔_사진을_버리고_처음부터_저장한다() {
+        // given: 사진 3장 중 첫 장만 저장된 뒤, 그 첫 장이 인스타그램에서 빠진다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(photos("a", "b", "c")), List.of(photos("b", "c")));
+        when(instagramMediaClient.downloadImage("https://cdn.test/b.jpg")).thenThrow(new IllegalStateException("오류"));
+        magazineCommandService.sync();
+        String stale = magazinePostRepository.findAll().getFirst().getImageObjectKeys().getFirst();
+
+        // when & then: 다시 실패해도 예전 첫 장을 새 첫 장으로 착각하지 않는다
+        magazineCommandService.sync();
+        assertThat(magazinePostRepository.findAll().getFirst().getImageObjectKeys()).isEmpty();
+        verify(storage).delete(stale);
+    }
+
+    @Test
+    void 겹친_동기화가_먼저_이어서_저장했으면_나중_실행이_저장한_사진만_지운다() {
+        // given: 첫 장만 저장된 상태에서, A가 남은 장을 받는 사이 B가 먼저 끝낸다
+        when(instagramMediaClient.fetchAllMedia()).thenReturn(List.of(photos("a", "b")));
+        InstagramImage downloaded = new InstagramImage(new byte[]{1}, MediaType.IMAGE_JPEG);
+        AtomicInteger calls = new AtomicInteger();
+        when(instagramMediaClient.downloadImage("https://cdn.test/b.jpg")).thenAnswer(invocation -> {
+            int call = calls.getAndIncrement();
+            if (call == 0) {
+                throw new IllegalStateException("일시 오류");
+            }
+            if (call == 1) {
+                magazineCommandService.sync();
+            }
+            return downloaded;
+        });
+        magazineCommandService.sync();
 
         // when
         magazineCommandService.sync();
 
         // then
-        assertThat(magazineQueryService.getDetail(id).imageUrls()).hasSize(2)
-                .allMatch(url -> url.startsWith("https://storage.test/magazine/"));
+        List<String> objectKeys = magazinePostRepository.findAll().getFirst().getImageObjectKeys();
+        assertThat(objectKeys).hasSize(2);
+        objectKeys.forEach(key -> verify(storage, never()).delete(key));
+        verify(storage, times(1)).delete(anyString());
     }
 
     @Test
@@ -703,6 +752,14 @@ class MagazineSyncIntegrationTest {
     private static InstagramMediaResponse.Media video(String id, String caption, String timestamp) {
         return new InstagramMediaResponse.Media(id, caption, "VIDEO", "https://cdn.test/" + id + ".mp4",
                 "https://cdn.test/" + id + "-thumb.jpg", "https://www.instagram.com/p/" + id + "/", timestamp, 0, null);
+    }
+
+    private static InstagramMediaResponse.Media photos(String... names) {
+        return new InstagramMediaResponse.Media("2", "- 2", "CAROUSEL_ALBUM", null, null,
+                "https://www.instagram.com/p/2/", "2026-12-16T10:00:00+0000", 0,
+                new InstagramMediaResponse.Children(Arrays.stream(names)
+                        .map(name -> new InstagramMediaResponse.Child("IMAGE", "https://cdn.test/" + name + ".jpg", null))
+                        .toList()));
     }
 
     private static InstagramMediaResponse.Media carousel(String id, String caption, String timestamp) {
