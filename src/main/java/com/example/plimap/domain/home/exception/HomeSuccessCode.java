@@ -19,6 +19,11 @@ public enum HomeSuccessCode implements BaseSuccessCode {
             "HOME_MAGAZINE_FETCHED_SUCCESS",
             "홈 매거진을 조회했습니다."),
 
+    MAGAZINE_DETAIL_FETCHED(
+            HttpStatus.OK,
+            "HOME_MAGAZINE_DETAIL_FETCHED_SUCCESS",
+            "매거진 게시물 상세를 조회했습니다."),
+
     CONTEXT_FETCHED(
             HttpStatus.OK,
             "HOME_CONTEXT_FETCHED_SUCCESS",

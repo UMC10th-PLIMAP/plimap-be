@@ -1,6 +1,7 @@
 package com.example.plimap.domain.home.controller.docs;
 
 import com.example.plimap.domain.auth.entity.AuthMember;
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.response.HomeResponse;
 import com.example.plimap.global.apiPayload.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,7 +24,8 @@ public interface MagazineControllerDocs {
             - 새로고침할 때 직전 PICK의 curationId를 excludeCurationId로 보내면 다른 후보가 있을 때 그 게시물을 빼고 고릅니다. 최초 진입 때는 보내지 않습니다.
             - posts가 비어 있으면 매거진 섹션을 숨깁니다.
             - thumbnailUrl은 자체 스토리지 주소입니다. 단, 아직 옮기지 못한 기존 게시물은 인스타그램 CDN 주소가 내려갑니다.
-            - 인스타그램 CDN 주소(imageUrls와 위의 thumbnailUrl)는 시간이 지나면 만료되므로 앱에 오래 캐시하지 마세요.
+            - imageUrls도 자체 스토리지 주소이며, 아직 옮기지 못한 게시물은 인스타그램 CDN 주소가 내려갑니다. 영상 칸은 뺍니다.
+            - 인스타그램 CDN 주소는 시간이 지나면 만료되므로 앱에 오래 캐시하지 마세요.
             """)
     @ApiResponses({@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "HOME_MAGAZINE_FETCHED_SUCCESS"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "excludeCurationId가 숫자가 아님"),
@@ -31,4 +33,18 @@ public interface MagazineControllerDocs {
     ResponseEntity<ApiResponse<HomeResponse.Magazine>> getMagazine(
             @AuthenticationPrincipal @Parameter(hidden = true) AuthMember currentMember,
             @Parameter(description = "직전에 보여 준 PICK의 curationId", example = "12") Long excludeCurationId);
+
+    @Operation(summary = "홈 매거진 게시물 상세 조회", description = """
+            홈 매거진 카드를 누르면 여는 게시물 상세입니다(HM-05-01).
+            - body는 줄바꿈과 이모지를 그대로 담고, 맨 위 '-' 줄과 타이틀 줄, 해시태그는 뺍니다.
+            - imageUrls는 카드뉴스 사진 전체이며 올린 순서입니다. 영상 칸은 뺍니다.
+            - 숨김, 영상, 타이틀 없음으로 홈에 나오지 않는 게시물은 404입니다.
+            """)
+    @ApiResponses({@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "HOME_MAGAZINE_DETAIL_FETCHED_SUCCESS"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "curationId가 숫자가 아님"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증 필요"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "HOME_MAGAZINE_POST_NOT_FOUND")})
+    ResponseEntity<ApiResponse<MagazineDetail>> getMagazineDetail(
+            @AuthenticationPrincipal @Parameter(hidden = true) AuthMember currentMember,
+            @Parameter(description = "홈 매거진 조회의 curationId", example = "12") Long curationId);
 }

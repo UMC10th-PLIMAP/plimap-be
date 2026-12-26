@@ -4,9 +4,12 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.example.plimap.domain.home.exception.HomeErrorCode;
+import com.example.plimap.domain.home.exception.HomeException;
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
 import com.example.plimap.domain.auth.service.command.impl.OAuthSuccessHandler;
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.response.HomeResponse;
 import com.example.plimap.domain.home.enums.MagazineSlot;
 import com.example.plimap.domain.home.service.command.MagazineCommandService;
@@ -97,6 +100,28 @@ class MagazineControllerTest {
         InOrder inOrder = inOrder(commands, service);
         inOrder.verify(commands).confirmTodayStory();
         inOrder.verify(service).getHomeMagazine(7L);
+    }
+
+    @Test
+    void 매거진_게시물_상세를_조회한다() throws Exception {
+        when(service.getHomeMagazineDetail(7L)).thenReturn(new MagazineDetail(7L,
+                Instant.parse("2026-12-17T01:00:00Z"), "겨울 플레이리스트", "첫 줄\n둘째 줄",
+                List.of("https://storage.test/1.jpg", "https://storage.test/2.jpg"), List.of("플리맵", "plimap"),
+                "https://www.instagram.com/p/abc/"));
+        mvc.perform(get(URL + "/7").header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("HOME_MAGAZINE_DETAIL_FETCHED_SUCCESS"))
+                .andExpect(jsonPath("$.result.postedAt").value("2026-12-17T01:00:00Z"))
+                .andExpect(jsonPath("$.result.body").value("첫 줄\n둘째 줄"))
+                .andExpect(jsonPath("$.result.imageUrls[1]").value("https://storage.test/2.jpg"))
+                .andExpect(jsonPath("$.result.hashtags[0]").value("플리맵"));
+    }
+
+    @Test
+    void 홈에_없는_게시물_상세는_404를_반환한다() throws Exception {
+        when(service.getHomeMagazineDetail(7L)).thenThrow(new HomeException(HomeErrorCode.MAGAZINE_POST_NOT_FOUND));
+        mvc.perform(get(URL + "/7").header(HttpHeaders.AUTHORIZATION, "Bearer valid-token"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

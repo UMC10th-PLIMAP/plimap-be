@@ -13,6 +13,7 @@ import com.example.plimap.domain.auth.dto.SocialAccountSummary;
 import com.example.plimap.domain.auth.enums.AuthProvider;
 import com.example.plimap.domain.auth.enums.WithdrawnBanReason;
 import com.example.plimap.domain.auth.service.query.AuthQueryService;
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.WeeklyRankingOverview;
 import com.example.plimap.domain.home.service.query.MagazineQueryService;
@@ -234,6 +235,11 @@ public class AdminQueryServiceImpl implements AdminQueryService {
     @Override
     public MagazineOverview getMagazine() {
         return magazineQueryService.getOverview();
+    }
+
+    @Override
+    public MagazineDetail getMagazineDetail(Long postId) {
+        return magazineQueryService.getDetail(postId);
     }
 
     @Override
