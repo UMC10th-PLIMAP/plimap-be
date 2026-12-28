@@ -43,9 +43,7 @@ public class HotPlaceSnapshotQueryService {
                     return new HotPlaceResponse.Item(
                             candidate.placeId(), candidate.placeName(),
                             pin == null ? null : pin.coverImageUrl(),
-                            pin == null ? null : pin.comment(),
-                            candidate.activePinCount(), Math.round(candidate.distanceMeters()),
-                            candidate.latestPinAt());
+                            pin == null ? null : pin.comment());
                 })
                 .toList();
         return new HotPlaceResponse.ListResult(selection.level(), selection.name(), places);

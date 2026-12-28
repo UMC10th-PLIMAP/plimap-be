@@ -2,7 +2,6 @@ package com.example.plimap.domain.place.dto.response;
 
 import com.example.plimap.domain.place.enums.PopularPlaceScopeLevel;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.time.Instant;
 import java.util.List;
 
 public final class HotPlaceResponse {
@@ -28,10 +27,7 @@ public final class HotPlaceResponse {
             Long placeId,
             String placeName,
             @Schema(nullable = true) String albumImageUrl,
-            @Schema(nullable = true) String representativeComment,
-            long activePinCount,
-            @Schema(description = "현재 위치에서 장소까지의 거리(미터)", example = "1200") long distanceMeters,
-            Instant latestPinAt
+            @Schema(nullable = true) String representativeComment
     ) {
     }
 }
