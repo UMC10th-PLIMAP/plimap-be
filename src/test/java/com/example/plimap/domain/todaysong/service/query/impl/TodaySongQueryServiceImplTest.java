@@ -10,8 +10,10 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
+import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
+import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
 import java.time.Clock;
@@ -42,12 +44,19 @@ class TodaySongQueryServiceImplTest {
     @Mock
     private ProfileImageStorage profileImageStorage;
 
+    @Mock
+    private TodaySongReactionRepository reactionRepository;
+
+    @Mock
+    private TodaySongReactionQueryRepository reactionQueryRepository;
+
     private TodaySongQueryServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new TodaySongQueryServiceImpl(
-                todaySongRepository, slotQueryRepository, profileImageStorage, Clock.fixed(NOW, ZoneOffset.UTC)
+                todaySongRepository, slotQueryRepository, profileImageStorage, Clock.fixed(NOW, ZoneOffset.UTC),
+                reactionRepository, reactionQueryRepository
         );
     }
 
@@ -108,6 +117,22 @@ class TodaySongQueryServiceImplTest {
         // then
         assertThat(response.slots()).extracting(Slot::source).containsExactly(SlotSource.FOLLOWING, SlotSource.RECENT);
         assertThat(response.slots()).extracting(slot -> slot.author().memberId()).containsExactly(2L, 3L);
+    }
+
+    @Test
+    void 내_곡에_반응이_없으면_빈_요약만_내려준다() {
+        // given
+        when(slotQueryRepository.findVisibleById(3L, VIEWER, NOW)).thenReturn(java.util.Optional.of(songBy(VIEWER)));
+
+        // when
+        var detail = service.getTodaySong(VIEWER, 3L);
+
+        // then
+        assertThat(detail.isMine()).isTrue();
+        assertThat(detail.reactionSummary().count()).isZero();
+        assertThat(detail.reactionSummary().recentReactors()).isEmpty();
+        assertThat(detail.myReaction()).isNull();
+        verifyNoMoreInteractions(reactionRepository);
     }
 
     private TodaySong songBy(Long memberId) {

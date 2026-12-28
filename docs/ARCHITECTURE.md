@@ -56,7 +56,7 @@ com.example.plimap/
 │   ├── home/                       # 홈 화면 복합 조회
 │   ├── place/                      # 장소·위치·검색 기록·북마크
 │   ├── track/                      # 음악·장소별 곡·좋아요
-│   ├── todaysong/                  # 오늘의 곡 등록·상세·홈 슬롯·보관·삭제
+│   ├── todaysong/                  # 오늘의 곡 등록·상세·홈 슬롯·보관·삭제·반응
 │   ├── notification/               # 알림·SSE
 │   ├── report/                     # 회원·PIN 신고 접수
 │   ├── admin/                      # 관리자 전용 API
@@ -110,10 +110,6 @@ com.example.plimap/
 
 장소, 위치, 검색 기록과 북마크 관련 기능을 담당합니다.
 
-`PlaceQueryService`는 Controller와 PIN·Track·Place Command가 사용하는 공개 조회 계약입니다.
-구현체는 이 계약을 유지하면서 장소 검색을 `PlaceSearchQueryService`, 인기 장소 조회를
-`PopularPlaceQueryService`에 위임합니다. 상세·북마크·최근 검색 조회는 기존 구현체에 남겨 둡니다.
-
 ### 4. Track
 
 음악과 장소별 곡 관련 기능을 담당합니다.
@@ -149,24 +145,6 @@ PLIMAP의 PIN 핵심 도메인을 담당합니다.
 ## Domain Event and Notification
 
 `member`와 `pin` 도메인의 Command Service는 알림 도메인에 직접 의존하지 않고 Spring의 애플리케이션 이벤트를 발행합니다.
-
-- `MemberFollowedEvent`: 회원 팔로우 알림
-- `PinCreatedEvent`: 팔로워 대상 PIN 등록 알림
-- `PinLikedEvent`: PIN 작성자 대상 좋아요 알림
-
-`NotificationEventListener`는 원본 상태 변경이 성공적으로 커밋된 후 `AFTER_COMMIT` 단계에서 이벤트를 처리합니다. PIN 등록 알림은 `notificationTaskExecutor`를 사용해 비동기로 처리합니다.
-
-알림 생성은 `NotificationCommandService`의 새로운 트랜잭션에서 실행되며, 알림 저장 트랜잭션이 커밋된 후 연결된 클라이언트에 SSE 이벤트를 전송합니다.
-
-```text
-Member/Pin Command Service
-    → Domain Event 발행
-    → 원본 트랜잭션 커밋
-    → NotificationEventListener
-    → NotificationCommandService
-    → Notification 저장
-    → SSE 실시간 전송
-```
 
 ## Partial CQRS
 
