@@ -28,6 +28,7 @@ public interface TodaySongControllerDocsV2 {
             summary = "오늘의 곡 홈 슬롯 조회",
             description = """
                     내 활성 곡, 등록 가능 여부, 타인 슬롯 최대 9개를 조회합니다.
+                    타인 슬롯에는 양방향 차단 관계이거나 신고 누적으로 숨겨진 작성자의 곡이 표시되지 않습니다.
                     """
     )
     @ApiResponses({
@@ -287,6 +288,7 @@ public interface TodaySongControllerDocsV2 {
     @Operation(summary = "오늘의 곡 반응 전송", description = """
             타인의 활성 곡에 최종 선택한 반응 하나를 저장합니다. 다른 이모지로 교체해도 최초 반응 순서는 유지됩니다.
             같은 이모지를 다시 보내면 변경 없이 성공합니다. 기분 이모지와 별도 목록을 사용합니다.
+            성공 시 응답 코드는 TODAY_SONG_REACTED_SUCCESS입니다.
             """)
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "성공"),
@@ -333,6 +335,7 @@ public interface TodaySongControllerDocsV2 {
     @Operation(summary = "오늘의 곡 반응자 목록 조회", description = """
             작성자만 활성 곡의 반응자를 최초 반응이 오래된 순서로 조회합니다. count는 전체 유효 반응자 수입니다.
             첫 요청은 cursor를 생략하고 다음 요청부터 pagination.nextCursor를 전달합니다. 기본 20명, 최대 100명입니다.
+            성공 시 응답 코드는 TODAY_SONG_REACTIONS_RETRIEVED_SUCCESS입니다.
             """)
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "성공"),

@@ -28,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,6 +91,7 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TodaySongResponse.Detail getTodaySong(Long memberId, Long todaySongId) {
         TodaySong song = getVisibleSong(memberId, todaySongId);
         String profileImageUrl = profileUrl(song.getMember());
@@ -110,6 +112,7 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TodaySongResponse.ReactionList getReactions(Long memberId, Long todaySongId, String cursor, int pageSize) {
         TodaySong song = getVisibleSong(memberId, todaySongId);
         if (!memberId.equals(song.getMember().getId())) {

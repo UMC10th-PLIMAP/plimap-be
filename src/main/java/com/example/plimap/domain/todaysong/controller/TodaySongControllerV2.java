@@ -76,7 +76,7 @@ public class TodaySongControllerV2 implements TodaySongControllerDocsV2 {
             @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") @PathVariable("todaySongId") Long todaySongId,
             @Valid @RequestBody TodaySongRequest.Reaction request
     ) {
-        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_REACTED,
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_REACTED_SUCCESS,
                 todaySongCommandService.react(authMember.getMember().getId(), todaySongId, request));
     }
 
@@ -90,7 +90,7 @@ public class TodaySongControllerV2 implements TodaySongControllerDocsV2 {
             @Max(value = 100, message = "조회 개수는 100 이하여야 합니다.")
             @RequestParam(defaultValue = "20") int pageSize
     ) {
-        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_REACTIONS_RETRIEVED,
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_REACTIONS_RETRIEVED_SUCCESS,
                 todaySongQueryService.getReactions(authMember.getMember().getId(), todaySongId, cursor, pageSize));
     }
 

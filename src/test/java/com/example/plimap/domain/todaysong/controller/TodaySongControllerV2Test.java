@@ -236,6 +236,7 @@ class TodaySongControllerV2Test {
         mockMvc.perform(put(ROOT + "/3/reactions").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"emojiId\":\"heart\"}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("TODAY_SONG_REACTED_SUCCESS"))
                 .andExpect(jsonPath("$.result.myReactionEmojiId").value("heart"));
     }
 
@@ -248,6 +249,7 @@ class TodaySongControllerV2Test {
         // when, then
         mockMvc.perform(get(ROOT + "/3/reactions").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("TODAY_SONG_REACTIONS_RETRIEVED_SUCCESS"))
                 .andExpect(jsonPath("$.result.pagination.pageSize").value(20))
                 .andExpect(jsonPath("$.result.reactions").isEmpty());
     }

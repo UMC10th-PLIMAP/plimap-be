@@ -2,6 +2,7 @@ package com.example.plimap.domain.todaysong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.member.entity.Member;
@@ -12,6 +13,7 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.domain.track.dto.SelectedTrackCache;
@@ -42,6 +44,10 @@ import org.springframework.data.auditing.CurrentDateTimeProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout = '10s'")
 @ActiveProfiles("test")
@@ -75,8 +81,14 @@ class TodaySongIntegrationTest {
     @Autowired
     private AuditingHandler auditingHandler;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @MockitoBean
     private Clock clock;
+
+    @MockitoSpyBean
+    private TodaySongReactionQueryRepository reactionQueryRepository;
 
     @BeforeEach
     void freezeTime() {
@@ -297,6 +309,36 @@ class TodaySongIntegrationTest {
     }
 
     @Test
+    void 차단되거나_신고로_숨겨진_작성자는_모든_홈_슬롯에서_제외한다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        Long following = createMemberForSongFixture();
+        Long recommended = createMemberForSongFixture();
+        Long recent = createMemberForSongFixture();
+        Long visible = createMemberForSongFixture();
+        var request = prepareTrack(387_002L, "home-slot-visibility");
+        for (Long author : List.of(following, recommended, recent, visible)) {
+            createSlot(author, request, HOME_SLOT_TIME.minusSeconds(1));
+        }
+        jdbcTemplate.update("INSERT INTO member_follow (follower_id, following_id) VALUES (?, ?)", viewer, following);
+        addGenre(viewer, "K-POP");
+        addGenre(recommended, "K-POP");
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')",
+                viewer, following);
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')",
+                recommended, viewer);
+        jdbcTemplate.update("UPDATE member SET report_count = 10 WHERE id = ?", recent);
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+
+        // when
+        var home = queryService.getHomeSlots(viewer);
+
+        // then
+        assertThat(home.slots()).extracting(slot -> slot.author().memberId()).containsExactly(visible);
+        assertThat(home.slots().getFirst().source()).isEqualTo(SlotSource.RECENT);
+    }
+
+    @Test
     void 반응_교체와_재전송은_최초_순서를_바꾸지_않고_같은_시각에도_커서가_이어진다() {
         // given
         Long owner = createMemberForSongFixture();
@@ -339,6 +381,74 @@ class TodaySongIntegrationTest {
         assertThat(viewer.isMine()).isFalse();
         assertThat(viewer.reactionSummary()).isNull();
         assertThat(viewer.myReaction().myReactionEmojiId()).isEqualTo("fire");
+    }
+
+    @Test
+    void 이전_시각의_요청이_뒤늦게_저장되어도_반응_수정_시각은_줄지_않는다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_006L, "reaction-timestamps")).todaySongId();
+        Instant firstSavedAt = BEFORE_KST_MIDNIGHT.plusSeconds(2);
+        when(clock.instant()).thenReturn(firstSavedAt);
+        commandService.react(viewer, songId, new TodaySongRequest.Reaction("heart"));
+
+        // when
+        when(clock.instant()).thenReturn(firstSavedAt.minusSeconds(1));
+        commandService.react(viewer, songId, new TodaySongRequest.Reaction("fire"));
+
+        // then
+        assertThat(queryService.getReactions(owner, songId, null, 20).reactions()).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.emojiId()).isEqualTo("fire");
+                    assertThat(item.updatedAt()).isEqualTo(firstSavedAt);
+                });
+    }
+
+    @Test
+    void 상세_반응_집계_직후_저장된_반응은_다음_상세_조회에_반영한다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_007L, "reaction-summary")).todaySongId();
+        doAnswer(invocation -> {
+            long count = (long) invocation.callRealMethod();
+            saveReactionInNewTransaction(viewer, songId);
+            return count;
+        }).doCallRealMethod().when(reactionQueryRepository).countVisible(songId, owner);
+
+        // when
+        var first = queryService.getTodaySong(owner, songId).reactionSummary();
+        var next = queryService.getTodaySong(owner, songId).reactionSummary();
+
+        // then
+        assertThat(first.count()).isZero();
+        assertThat(first.recentReactors()).isEmpty();
+        assertThat(next.count()).isOne();
+        assertThat(next.recentReactors()).extracting(item -> item.memberId()).containsExactly(viewer);
+    }
+
+    @Test
+    void 반응자_목록_조회_직후_저장된_반응은_다음_목록_조회에_반영한다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(389_008L, "reaction-list")).todaySongId();
+        doAnswer(invocation -> {
+            var reactions = invocation.callRealMethod();
+            saveReactionInNewTransaction(viewer, songId);
+            return reactions;
+        }).doCallRealMethod().when(reactionQueryRepository).findVisible(songId, owner, null, 21);
+
+        // when
+        var first = queryService.getReactions(owner, songId, null, 20);
+        var next = queryService.getReactions(owner, songId, null, 20);
+
+        // then
+        assertThat(first.count()).isZero();
+        assertThat(first.reactions()).isEmpty();
+        assertThat(next.count()).isOne();
+        assertThat(next.reactions()).extracting(item -> item.memberId()).containsExactly(viewer);
     }
 
     @Test
@@ -438,6 +548,13 @@ class TodaySongIntegrationTest {
         var list = queryService.getReactions(owner, songId, null, 20);
         assertThat(list.count()).isOne();
         assertThat(list.reactions()).singleElement().satisfies(item -> assertThat(item.emojiId()).isIn("heart", "fire"));
+    }
+
+    private void saveReactionInNewTransaction(Long viewer, Long songId) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.executeWithoutResult(status ->
+                commandService.react(viewer, songId, new TodaySongRequest.Reaction("heart")));
     }
 
     private void assertSongError(Runnable action, TodaySongErrorCode expected) {

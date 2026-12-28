@@ -16,7 +16,8 @@ public interface TodaySongReactionRepository extends JpaRepository<TodaySongReac
             INSERT INTO today_song_reaction (today_song_id, member_id, reaction_emoji_id, created_at, updated_at)
             VALUES (:songId, :memberId, :emoji, :now, :now)
             ON CONFLICT (today_song_id, member_id) DO UPDATE
-            SET reaction_emoji_id = EXCLUDED.reaction_emoji_id, updated_at = EXCLUDED.updated_at
+            SET reaction_emoji_id = EXCLUDED.reaction_emoji_id,
+                updated_at = GREATEST(today_song_reaction.updated_at, EXCLUDED.updated_at)
             WHERE today_song_reaction.reaction_emoji_id <> EXCLUDED.reaction_emoji_id
             """, nativeQuery = true)
     void upsert(@Param("songId") Long songId, @Param("memberId") Long memberId,

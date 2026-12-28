@@ -102,6 +102,7 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
                 .join(song.track).fetchJoin()
                 .where(
                         author.id.ne(memberId), author.status.eq(MemberStatus.ACTIVE), author.deletedAt.isNull(),
+                        Visibility.memberVisibleTo(author, memberId),
                         excludedMemberIds.isEmpty() ? null : author.id.notIn(excludedMemberIds),
                         song.status.eq(TodaySongStatus.ACTIVE), song.expiresAt.gt(now),
                         JPAExpressions.selectOne().from(newer)
