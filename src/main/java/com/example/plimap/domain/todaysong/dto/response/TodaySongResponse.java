@@ -4,7 +4,9 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.track.entity.Track;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
@@ -51,6 +53,20 @@ public final class TodaySongResponse {
         }
     }
 
+    public record MyReaction(@Schema(nullable = true, example = "heart") String myReactionEmojiId) {}
+
+    public record RecentReactor(Long memberId, String profileImageUrl) {}
+
+    public record ReactionSummary(long count, List<RecentReactor> recentReactors) {}
+
+    public record ReactionItem(
+            Long memberId, String nickname, String profileImageUrl, String emojiId, Instant updatedAt
+    ) {}
+
+    public record Pagination(String nextCursor, boolean hasNext, int pageSize) {}
+
+    public record ReactionList(long count, List<ReactionItem> reactions, Pagination pagination) {}
+
     public record Detail(
             Long todaySongId,
             Author author,
@@ -59,9 +75,12 @@ public final class TodaySongResponse {
             String emojiId,
             String moodLabel,
             Instant createdAt,
-            Instant expiresAt
+            Instant expiresAt,
+            @JsonProperty("isMine") boolean isMine,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ReactionSummary reactionSummary,
+            @JsonUnwrapped MyReaction myReaction
     ) {
-        public static Detail from(TodaySong song, String profileImageUrl) {
+        public static Detail from(TodaySong song, String profileImageUrl, ReactionSummary summary, MyReaction reaction) {
             Member member = song.getMember();
             Track track = song.getTrack();
             return new Detail(
@@ -78,7 +97,10 @@ public final class TodaySongResponse {
                     song.getMoodEmoji().getEmojiId(),
                     song.getMoodEmoji().getLabel(),
                     song.getCreatedAt(),
-                    song.getExpiresAt()
+                    song.getExpiresAt(),
+                    summary != null,
+                    summary,
+                    reaction
             );
         }
     }
