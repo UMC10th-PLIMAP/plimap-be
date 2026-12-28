@@ -2,7 +2,7 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.31.0 | 2026-12-26
+> v0.32.0 | 2026-12-28
 
 ---
 
@@ -1313,6 +1313,7 @@ CREATE TABLE magazine_post
     thumbnail_url TEXT,
     thumbnail_object_key VARCHAR(500),
     image_urls    TEXT[]      NOT NULL DEFAULT '{}',
+    image_object_keys TEXT[]  NOT NULL DEFAULT '{}',
     permalink     TEXT        NOT NULL,
     posted_at     TIMESTAMPTZ NOT NULL,
     visible       BOOLEAN     NOT NULL DEFAULT TRUE,

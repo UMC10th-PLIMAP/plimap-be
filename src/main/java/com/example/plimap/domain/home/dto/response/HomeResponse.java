@@ -55,14 +55,14 @@ public final class HomeResponse {
             @Schema(description = "슬롯", example = "NEW") MagazineSlot slot,
             @Schema(description = "카드 타이틀. 캡션의 첫 문구이며 맨 앞 이모지는 뺍니다.") String title,
             @Schema(description = "썸네일 이미지 URL(자체 스토리지). 아직 옮기지 못한 기존 게시물은 만료되는 인스타 CDN 주소", nullable = true) String thumbnailUrl,
-            @Schema(description = "슬라이드 이미지 URL. 캐러셀이면 전체, 아니면 대표 이미지 하나. 인스타 CDN 주소라 만료됩니다.") List<String> imageUrls,
+            @Schema(description = "슬라이드 이미지 URL. 캐러셀이면 전체, 아니면 대표 이미지 하나(영상 제외). 아직 자체 스토리지로 옮기지 못한 게시물은 만료되는 인스타 CDN 주소") List<String> imageUrls,
             @Schema(description = "인스타그램 게시물 링크") String permalink,
             @Schema(description = "인스타그램 게시 시각") Instant postedAt
     ) {
         public static MagazinePost of(com.example.plimap.domain.home.entity.MagazinePost post, MagazineSlot slot,
-                                      String thumbnailUrl) {
+                                      String thumbnailUrl, List<String> imageUrls) {
             return new MagazinePost(post.getId(), slot, post.getTitle(), thumbnailUrl,
-                    List.copyOf(post.getImageUrls()), post.getPermalink(), post.getPostedAt());
+                    List.copyOf(imageUrls), post.getPermalink(), post.getPostedAt());
         }
     }
 

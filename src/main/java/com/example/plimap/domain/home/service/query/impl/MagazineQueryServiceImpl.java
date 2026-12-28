@@ -1,10 +1,13 @@
 package com.example.plimap.domain.home.service.query.impl;
 
+import com.example.plimap.domain.home.dto.MagazineDetail;
 import com.example.plimap.domain.home.dto.MagazineOverview;
 import com.example.plimap.domain.home.dto.response.HomeResponse;
 import com.example.plimap.domain.home.entity.MagazinePost;
 import com.example.plimap.domain.home.entity.MagazineSyncState;
 import com.example.plimap.domain.home.enums.MagazineSlot;
+import com.example.plimap.domain.home.exception.HomeErrorCode;
+import com.example.plimap.domain.home.exception.HomeException;
 import com.example.plimap.domain.home.repository.magazine.MagazinePostRepository;
 import com.example.plimap.domain.home.repository.magazine.MagazineSyncStateRepository;
 import com.example.plimap.domain.home.service.MagazineSlotPolicy;
@@ -14,6 +17,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -48,8 +52,24 @@ public class MagazineQueryServiceImpl implements MagazineQueryService {
         }
         return new HomeResponse.Magazine(slots.entrySet().stream()
                 .map(entry -> HomeResponse.MagazinePost.of(
-                        entry.getValue(), entry.getKey(), thumbnailUrl(entry.getValue())))
+                        entry.getValue(), entry.getKey(), thumbnailUrl(entry.getValue()),
+                        imageUrls(entry.getValue())))
                 .toList());
+    }
+
+    @Override
+    public MagazineDetail getHomeMagazineDetail(Long curationId) {
+        return detail(posts.findById(curationId).filter(MagazinePost::isAssignable));
+    }
+
+    @Override
+    public MagazineDetail getDetail(Long postId) {
+        return detail(posts.findById(postId));
+    }
+
+    private MagazineDetail detail(Optional<MagazinePost> found) {
+        MagazinePost post = found.orElseThrow(() -> new HomeException(HomeErrorCode.MAGAZINE_POST_NOT_FOUND));
+        return MagazineDetail.of(post, imageUrls(post));
     }
 
     @Override
@@ -64,6 +84,16 @@ public class MagazineQueryServiceImpl implements MagazineQueryService {
                 .toList();
         MagazineSyncState state = syncStates.findById(MagazineSyncState.SINGLE_ROW_ID).orElseThrow();
         return new MagazineOverview(result, MagazineOverview.Sync.from(state));
+    }
+
+    // 캐러셀은 모든 장을 자체 스토리지로 옮겼을 때만 그 주소를 쓴다. 캐러셀이 아니면 대표 이미지가 곧 썸네일이다.
+    private List<String> imageUrls(MagazinePost post) {
+        List<String> objectKeys = post.getImageObjectKeys();
+        if (!objectKeys.isEmpty() && objectKeys.size() == post.getImageUrls().size()) {
+            return objectKeys.stream().map(storage::getPublicUrlOrNull).toList();
+        }
+        return post.isCarousel() || post.getImageUrls().isEmpty()
+                ? post.getImageUrls() : List.of(thumbnailUrl(post));
     }
 
     private String thumbnailUrl(MagazinePost post) {
