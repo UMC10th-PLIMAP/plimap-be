@@ -28,6 +28,9 @@ public interface TodaySongControllerDocsV2 {
             summary = "오늘의 곡 홈 슬롯 조회",
             description = """
                     내 활성 곡, 등록 가능 여부, 타인 슬롯 최대 9개를 조회합니다.
+                    타인 슬롯은 팔로잉 최신순, 공통 장르 수가 많은 순(1개 이상, 동점은 무작위), 나머지 최신순으로 채웁니다.
+                    추천 조회가 실패하면 남은 칸을 최근 등록순으로 채웁니다.
+                    본인 및 타인 슬롯의 isViewed는 읽음 표시용이며 슬롯 순서에 영향을 주지 않습니다.
                     타인 슬롯에는 양방향 차단 관계이거나 신고 누적으로 숨겨진 작성자의 곡이 표시되지 않습니다.
                     """
     )
@@ -281,6 +284,45 @@ public interface TodaySongControllerDocsV2 {
                     ))
     })
     ApiResponse<TodaySongResponse.Detail> getTodaySong(
+            @Parameter(hidden = true) AuthMember authMember,
+            @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") Long todaySongId
+    );
+
+    @Operation(summary = "오늘의 곡 읽음 기록", description = """
+            본인 또는 타인의 곡 상세가 실제로 화면에 표시되면 호출합니다. 상세를 미리 불러올 때는 호출하지 않습니다.
+            같은 곡의 읽음 요청을 반복해도 최초 기록을 유지합니다.
+            곡이 만료됐거나 현재 볼 수 없으면 기록 없이 같은 성공 응답을 반환합니다.
+            성공 시 응답 코드는 TODAY_SONG_VIEW_SUCCESS입니다.
+            """)
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "읽음 요청 처리"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400", description = "잘못된 곡 ID",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = {
+                                    @ExampleObject(name = "COMMON_400_VALIDATION_FAILED",
+                                            value = TodaySongSwaggerErrorExamples.ID_VALIDATION_FAILED),
+                                    @ExampleObject(name = "COMMON_400_TYPE_MISMATCH",
+                                            value = CommonSwaggerErrorExamples.TYPE_MISMATCH)
+                            })),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "401", description = "인증 필요",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = @ExampleObject(name = "COMMON_401_UNAUTHORIZED",
+                                    value = CommonSwaggerErrorExamples.UNAUTHORIZED))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403", description = "정지 계정, 탈퇴 계정 또는 CSRF 검증 실패",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ErrorApiResponse.class),
+                            examples = {
+                                    @ExampleObject(name = "MEMBER_SUSPENDED", value = TodaySongSwaggerErrorExamples.MEMBER_SUSPENDED),
+                                    @ExampleObject(name = "MEMBER_WITHDRAWN", value = TodaySongSwaggerErrorExamples.MEMBER_WITHDRAWN),
+                                    @ExampleObject(name = "COMMON_403_FORBIDDEN", value = CommonSwaggerErrorExamples.FORBIDDEN)
+                            }))
+    })
+    ApiResponse<Void> recordView(
             @Parameter(hidden = true) AuthMember authMember,
             @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") Long todaySongId
     );

@@ -11,6 +11,8 @@ public interface TodaySongQueryRepository {
 
     Optional<TodaySong> findReactionTargetForShare(Long todaySongId, Long viewerId);
 
+    Optional<TodaySong> findViewTargetForShare(Long todaySongId, Long viewerId);
+
     List<TodaySong> findFollowingSlots(Long memberId, Instant now, int limit);
 
     List<TodaySong> findGenreRecommendedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit);

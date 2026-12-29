@@ -2,7 +2,7 @@
 
 > 위치 기반 음악 공유 서비스 데이터베이스 설계서
 >
-> v0.32.0 | 2026-12-28
+> v0.33.0 | 2026-12-30
 
 ---
 
@@ -34,6 +34,7 @@
 |  | magazine_sync_state | 매거진 동기화 시각·결과 |
 | **todaysong** | today_song | 회원별 오늘의 곡·재생 구간·기분·게시 상태 |
 |  | today_song_reaction | 회원별 오늘의 곡 반응과 최초 반응·변경 시각 |
+|  | today_song_view | 조회자별 오늘의 곡 최초 읽음 시각 |
 | **pin** | pin | 장소별 곡에 등록한 PIN과 공개 여부 |
 |  | tag | PIN 소개 태그 목록 |
 |  | pin_tag | PIN과 태그 연결 |
@@ -76,6 +77,7 @@ member
    ├── 1:N ─ place_bookmark ─── N:1 ─ place
    ├── 1:N ─ today_song ─── N:1 ─ track
    ├── 1:N ─ today_song_reaction ─── N:1 ─ today_song
+   ├── 1:N ─ today_song_view (viewer_id) ─── N:1 ─ today_song
    ├── 1:N ─ report (reporter_member_id, reported_member_id 선택)
    ├── 1:N ─ inquiry (member_id, 선택)
    └── 1:N ─ penalty_history
@@ -1250,6 +1252,18 @@ CREATE TABLE today_song_reaction
 );
 
 CREATE INDEX idx_today_song_reaction_created ON today_song_reaction (today_song_id, created_at, member_id);
+
+CREATE TABLE today_song_view
+(
+    today_song_id BIGINT      NOT NULL,
+    viewer_id     BIGINT      NOT NULL,
+    viewed_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_today_song_view PRIMARY KEY (today_song_id, viewer_id),
+    CONSTRAINT fk_today_song_view_song FOREIGN KEY (today_song_id) REFERENCES today_song (id) ON DELETE CASCADE,
+    CONSTRAINT fk_today_song_view_viewer FOREIGN KEY (viewer_id) REFERENCES member (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_today_song_view_viewer ON today_song_view (viewer_id, today_song_id);
 
 -- ============================================
 -- 9. HOME

@@ -14,6 +14,7 @@ import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
@@ -23,6 +24,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -47,6 +49,7 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     private final Clock clock;
     private final TodaySongReactionRepository reactionRepository;
     private final TodaySongReactionQueryRepository reactionQueryRepository;
+    private final TodaySongViewRepository viewRepository;
 
     @Override
     public TodaySongResponse.EmojiList getMoodEmojis(Long memberId) {
@@ -66,16 +69,15 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TodaySongResponse.HomeSlots getHomeSlots(Long memberId) {
         Instant now = clock.instant();
-        TodaySongResponse.Created myTodaySong = todaySongRepository
+        TodaySong myTodaySong = todaySongRepository
                 .findFirstByMember_IdAndStatusAndExpiresAtAfterOrderByCreatedAtDescIdDesc(memberId, TodaySongStatus.ACTIVE, now)
-                .map(TodaySongResponse.Created::from)
                 .orElse(null);
         boolean canRegister = myTodaySong == null && !todaySongRepository
                 .existsByMember_IdAndStatusAndArchivedAtGreaterThanEqual(
                         memberId, TodaySongStatus.ARCHIVED, TodaySong.registrationDayStart(now)
                 );
 
-        List<Slot> slots = new ArrayList<>(SLOT_LIMIT);
+        List<SelectedSlot> slots = new ArrayList<>(SLOT_LIMIT);
         appendSlots(slots, slotQueryRepository.findFollowingSlots(memberId, now, SLOT_LIMIT), SlotSource.FOLLOWING);
         if (slots.size() < SLOT_LIMIT) {
             List<TodaySong> recommendations = findRecommendations(memberId, now, slots);
@@ -87,7 +89,14 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
             );
             appendSlots(slots, recent, SlotSource.RECENT);
         }
-        return new TodaySongResponse.HomeSlots(myTodaySong, canRegister, slots);
+        Set<Long> viewedSongIds = findViewedSongIds(memberId, myTodaySong, slots);
+        TodaySongResponse.MySlot mySlot = myTodaySong == null ? null
+                : TodaySongResponse.MySlot.from(myTodaySong, viewedSongIds.contains(myTodaySong.getId()));
+        List<Slot> responseSlots = slots.stream()
+                .map(slot -> Slot.from(slot.song(), profileUrl(slot.song().getMember()), slot.source(),
+                        viewedSongIds.contains(slot.song().getId())))
+                .toList();
+        return new TodaySongResponse.HomeSlots(mySlot, canRegister, responseSlots);
     }
 
     @Override
@@ -148,7 +157,7 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
         return profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey());
     }
 
-    private List<TodaySong> findRecommendations(Long memberId, Instant now, List<Slot> slots) {
+    private List<TodaySong> findRecommendations(Long memberId, Instant now, List<SelectedSlot> slots) {
         try {
             return slotQueryRepository.findGenreRecommendedSlots(
                     memberId, now, selectedMemberIds(slots), SLOT_LIMIT - slots.size()
@@ -159,14 +168,26 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
         }
     }
 
-    private void appendSlots(List<Slot> slots, List<TodaySong> songs, SlotSource source) {
+    private void appendSlots(List<SelectedSlot> slots, List<TodaySong> songs, SlotSource source) {
         for (TodaySong song : songs) {
-            String profileImageUrl = profileImageStorage.getPublicUrlOrNull(song.getMember().getProfileImageObjectKey());
-            slots.add(Slot.from(song, profileImageUrl, source));
+            slots.add(new SelectedSlot(song, source));
         }
     }
 
-    private List<Long> selectedMemberIds(List<Slot> slots) {
-        return slots.stream().map(slot -> slot.author().memberId()).toList();
+    private List<Long> selectedMemberIds(List<SelectedSlot> slots) {
+        return slots.stream().map(slot -> slot.song().getMember().getId()).toList();
     }
+
+    private Set<Long> findViewedSongIds(Long viewerId, TodaySong myTodaySong, List<SelectedSlot> slots) {
+        List<Long> songIds = new ArrayList<>(slots.size() + 1);
+        if (myTodaySong != null) {
+            songIds.add(myTodaySong.getId());
+        }
+        for (SelectedSlot slot : slots) {
+            songIds.add(slot.song().getId());
+        }
+        return songIds.isEmpty() ? Set.of() : viewRepository.findViewedSongIds(viewerId, songIds);
+    }
+
+    private record SelectedSlot(TodaySong song, SlotSource source) {}
 }

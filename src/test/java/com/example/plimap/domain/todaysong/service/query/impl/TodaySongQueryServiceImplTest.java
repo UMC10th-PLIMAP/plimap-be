@@ -1,6 +1,8 @@
 package com.example.plimap.domain.todaysong.service.query.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -10,8 +12,10 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
+import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.track.entity.Track;
@@ -20,6 +24,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,13 +56,16 @@ class TodaySongQueryServiceImplTest {
     @Mock
     private TodaySongReactionQueryRepository reactionQueryRepository;
 
+    @Mock
+    private TodaySongViewRepository viewRepository;
+
     private TodaySongQueryServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new TodaySongQueryServiceImpl(
                 todaySongRepository, slotQueryRepository, profileImageStorage, Clock.fixed(NOW, ZoneOffset.UTC),
-                reactionRepository, reactionQueryRepository
+                reactionRepository, reactionQueryRepository, viewRepository
         );
     }
 
@@ -87,6 +96,28 @@ class TodaySongQueryServiceImplTest {
         assertThat(response.myTodaySong()).isNull();
         assertThat(response.canRegister()).isTrue();
         assertThat(response.slots()).isEmpty();
+        verifyNoInteractions(viewRepository);
+    }
+
+    @Test
+    void 내_곡과_타인_슬롯의_읽음_기록은_한_번에_조회한다() {
+        // given
+        when(todaySongRepository.findFirstByMember_IdAndStatusAndExpiresAtAfterOrderByCreatedAtDescIdDesc(
+                VIEWER, TodaySongStatus.ACTIVE, NOW
+        )).thenReturn(Optional.of(songBy(VIEWER)));
+        when(slotQueryRepository.findFollowingSlots(VIEWER, NOW, 9)).thenReturn(List.of(songBy(2L)));
+        when(slotQueryRepository.findRecentSlots(VIEWER, NOW, List.of(2L), 8)).thenReturn(List.of(songBy(3L)));
+        when(viewRepository.findViewedSongIds(VIEWER, List.of(1L, 2L, 3L))).thenReturn(Set.of(1L, 3L));
+
+        // when
+        var response = service.getHomeSlots(VIEWER);
+
+        // then
+        assertThat(response.myTodaySong().isViewed()).isTrue();
+        assertThat(response.slots()).extracting(Slot::todaySongId).containsExactly(2L, 3L);
+        assertThat(response.slots()).extracting(Slot::isViewed).containsExactly(false, true);
+        verify(viewRepository).findViewedSongIds(VIEWER, List.of(1L, 2L, 3L));
+        verifyNoMoreInteractions(viewRepository);
     }
 
     @Test
@@ -122,7 +153,7 @@ class TodaySongQueryServiceImplTest {
     @Test
     void 내_곡에_반응이_없으면_빈_요약만_내려준다() {
         // given
-        when(slotQueryRepository.findVisibleById(3L, VIEWER, NOW)).thenReturn(java.util.Optional.of(songBy(VIEWER)));
+        when(slotQueryRepository.findVisibleById(3L, VIEWER, NOW)).thenReturn(Optional.of(songBy(VIEWER)));
 
         // when
         var detail = service.getTodaySong(VIEWER, 3L);
@@ -139,6 +170,8 @@ class TodaySongQueryServiceImplTest {
         Member author = Member.builder().build();
         ReflectionTestUtils.setField(author, "id", memberId);
         Track track = Track.create("YOUTUBE", "video", "노래", "가수", null, null, null, 120_000);
-        return TodaySong.create(author, track, 1L, 0, MoodEmoji.findByEmojiId("sun").orElseThrow());
+        TodaySong song = TodaySong.create(author, track, 1L, 0, MoodEmoji.findByEmojiId("sun").orElseThrow());
+        ReflectionTestUtils.setField(song, "id", memberId);
+        return song;
     }
 }

@@ -70,6 +70,16 @@ public class TodaySongControllerV2 implements TodaySongControllerDocsV2 {
     }
 
     @Override
+    @PostMapping("/{todaySongId}/views")
+    public ApiResponse<Void> recordView(
+            @AuthenticationPrincipal AuthMember authMember,
+            @Positive(message = "오늘의 곡 ID는 양수여야 합니다.") @PathVariable("todaySongId") Long todaySongId
+    ) {
+        todaySongCommandService.recordView(authMember.getMember().getId(), todaySongId);
+        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_VIEW_SUCCESS, null);
+    }
+
+    @Override
     @PutMapping("/{todaySongId}/reactions")
     public ApiResponse<TodaySongResponse.MyReaction> react(
             @AuthenticationPrincipal AuthMember authMember,

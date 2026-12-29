@@ -51,12 +51,28 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
                 .fetchOne());
     }
 
+    @Override
+    public Optional<TodaySong> findViewTargetForShare(Long todaySongId, Long viewerId) {
+        // 작성자는 가시성 검사에만 사용하고 보관·삭제와 경합하는 곡 행만 잠근다.
+        return Optional.ofNullable(queryFactory.selectFrom(song)
+                .where(song.id.eq(todaySongId), song.status.eq(TodaySongStatus.ACTIVE),
+                        JPAExpressions.selectOne().from(author)
+                                .where(author.id.eq(song.member.id), visibleAuthor(viewerId))
+                                .exists())
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .fetchOne());
+    }
+
     private JPAQuery<TodaySong> visibleSong(Long todaySongId, Long viewerId) {
         return queryFactory.selectFrom(song)
                 .join(song.member, author).fetchJoin()
-                .where(song.id.eq(todaySongId), song.status.eq(TodaySongStatus.ACTIVE),
-                        author.status.eq(MemberStatus.ACTIVE), author.deletedAt.isNull(),
-                        author.id.eq(viewerId).or(Visibility.memberVisibleTo(author, viewerId)));
+                .where(song.id.eq(todaySongId), song.status.eq(TodaySongStatus.ACTIVE), visibleAuthor(viewerId));
+    }
+
+    private BooleanExpression visibleAuthor(Long viewerId) {
+        return author.status.eq(MemberStatus.ACTIVE)
+                .and(author.deletedAt.isNull())
+                .and(author.id.eq(viewerId).or(Visibility.memberVisibleTo(author, viewerId)));
     }
 
     @Override
@@ -80,6 +96,7 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
                         ))
         );
         return activeSlots(memberId, now, excludedMemberIds)
+                // 장르가 일치하지 않는 곡은 최근 등록순 단계에서 채운다.
                 .where(isFollowing(memberId).not(), matchedGenreCount.gt(0L))
                 .orderBy(matchedGenreCount.desc(), Expressions.numberTemplate(Double.class, "function('random')").asc())
                 .limit(limit)

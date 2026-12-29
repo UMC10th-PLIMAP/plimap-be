@@ -9,10 +9,13 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
+import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.MySlot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
+import com.example.plimap.domain.todaysong.entity.TodaySongViewId;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
@@ -83,6 +86,9 @@ class TodaySongIntegrationTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private TodaySongViewRepository viewRepository;
 
     @MockitoBean
     private Clock clock;
@@ -158,7 +164,8 @@ class TodaySongIntegrationTest {
         var archivedHome = queryService.getHomeSlots(memberId);
 
         // then
-        assertThat(activeHome.myTodaySong()).isEqualTo(created);
+        assertThat(activeHome.myTodaySong()).isEqualTo(new MySlot(created.todaySongId(), created.albumCoverUrl(),
+                created.emojiId(), created.moodLabel(), created.expiresAt(), false));
         assertThat(activeHome.canRegister()).isFalse();
         assertThat(deletedHome.myTodaySong()).isNull();
         assertThat(deletedHome.canRegister()).isTrue();
@@ -246,7 +253,7 @@ class TodaySongIntegrationTest {
     }
 
     @Test
-    void 활성_타인_곡을_팔로잉_장르_추천_최근_등록_순으로_중복_없이_아홉_개_반환한다() {
+    void 팔로잉과_장르가_일치하는_곡을_우선하고_장르가_일치하지_않는_곡은_최신순으로_채운다() {
         // given
         Long viewer = createMemberForSongFixture();
         Long olderFollowing = createMemberForSongFixture();
@@ -336,6 +343,111 @@ class TodaySongIntegrationTest {
         // then
         assertThat(home.slots()).extracting(slot -> slot.author().memberId()).containsExactly(visible);
         assertThat(home.slots().getFirst().source()).isEqualTo(SlotSource.RECENT);
+    }
+
+    @Test
+    void 상세_미리_조회로는_읽음이_되지_않고_기록한_내_곡과_타인_곡만_같은_순서에서_읽음이_된다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        Long newerAuthor = createMemberForSongFixture();
+        Long olderAuthor = createMemberForSongFixture();
+        Long otherViewer = createMemberForSongFixture();
+        var request = prepareTrack(488_001L, "view-home-slots");
+        Long olderSongId = createSlot(olderAuthor, request, HOME_SLOT_TIME.minusSeconds(30));
+        Long newerSongId = createSlot(newerAuthor, request, HOME_SLOT_TIME.minusSeconds(20));
+        Long ownSongId = createSlot(viewer, request, HOME_SLOT_TIME.minusSeconds(10));
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+
+        // when
+        queryService.getTodaySong(viewer, newerSongId);
+        queryService.getTodaySong(viewer, ownSongId);
+        var before = queryService.getHomeSlots(viewer);
+        commandService.recordView(viewer, newerSongId);
+        commandService.recordView(viewer, ownSongId);
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plusSeconds(1));
+        commandService.recordView(viewer, newerSongId);
+        var after = queryService.getHomeSlots(viewer);
+
+        // then
+        assertThat(before.myTodaySong().isViewed()).isFalse();
+        assertThat(before.slots()).extracting(Slot::todaySongId).containsExactly(newerSongId, olderSongId);
+        assertThat(before.slots()).extracting(Slot::source).containsOnly(SlotSource.RECENT);
+        assertThat(before.slots()).extracting(Slot::isViewed).containsExactly(false, false);
+        assertThat(after.myTodaySong().isViewed()).isTrue();
+        assertThat(after.slots()).extracting(Slot::todaySongId).containsExactly(newerSongId, olderSongId);
+        assertThat(after.slots()).extracting(Slot::isViewed).containsExactly(true, false);
+        assertThat(viewRepository.findById(new TodaySongViewId(newerSongId, viewer)))
+                .hasValueSatisfying(view -> assertThat(view.getViewedAt()).isEqualTo(HOME_SLOT_TIME));
+        assertThat(queryService.getHomeSlots(otherViewer).slots()).allMatch(slot -> !slot.isViewed());
+    }
+
+    @Test
+    void 접근할_수_없거나_비활성인_곡은_읽음으로_저장하지_않는다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        Long expiredAuthor = createMemberForSongFixture();
+        Long archivedAuthor = createMemberForSongFixture();
+        Long deletedAuthor = createMemberForSongFixture();
+        Long blockedAuthor = createMemberForSongFixture();
+        Long blockingAuthor = createMemberForSongFixture();
+        Long hiddenAuthor = createMemberForSongFixture();
+        var request = prepareTrack(488_002L, "view-inaccessible");
+        Instant createdAt = HOME_SLOT_TIME.minusSeconds(10);
+        Long expiredSong = createSlot(expiredAuthor, request, HOME_SLOT_TIME.minus(Duration.ofHours(24)));
+        Long archivedSong = createSlot(archivedAuthor, request, createdAt);
+        Long deletedSong = createSlot(deletedAuthor, request, createdAt);
+        Long blockedSong = createSlot(blockedAuthor, request, createdAt);
+        Long blockingSong = createSlot(blockingAuthor, request, createdAt);
+        Long hiddenSong = createSlot(hiddenAuthor, request, createdAt);
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+        commandService.archiveTodaySong(archivedAuthor, archivedSong);
+        commandService.deleteTodaySong(deletedAuthor, deletedSong);
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')",
+                viewer, blockedAuthor);
+        jdbcTemplate.update("INSERT INTO member_block (blocker_id, blocked_id, source) VALUES (?, ?, 'MANUAL')",
+                blockingAuthor, viewer);
+        jdbcTemplate.update("UPDATE member SET report_count = 10 WHERE id = ?", hiddenAuthor);
+        var unavailableSongs = List.of(expiredSong, archivedSong, deletedSong, blockedSong, blockingSong, hiddenSong, Long.MAX_VALUE);
+
+        // when
+        unavailableSongs.forEach(songId -> commandService.recordView(viewer, songId));
+
+        // then
+        assertThat(viewRepository.findViewedSongIds(viewer, unavailableSongs)).isEmpty();
+    }
+
+    @Test
+    void 같은_곡의_동시_읽음_요청도_한_건만_기록한다() throws Exception {
+        // given
+        Long viewer = createMemberForSongFixture();
+        Long author = createMemberForSongFixture();
+        Long songId = createSlot(author, prepareTrack(488_003L, "view-concurrent"), HOME_SLOT_TIME.minusSeconds(1));
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+        CountDownLatch start = new CountDownLatch(2);
+
+        // when
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            var first = workers.submit(() -> {
+                start.countDown();
+                start.await();
+                commandService.recordView(viewer, songId);
+                return null;
+            });
+            var second = workers.submit(() -> {
+                start.countDown();
+                start.await();
+                commandService.recordView(viewer, songId);
+                return null;
+            });
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        }
+
+        // then
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM today_song_view WHERE today_song_id = ? AND viewer_id = ?",
+                Long.class, songId, viewer)).isOne();
+        assertThat(queryService.getHomeSlots(viewer).slots()).singleElement().matches(Slot::isViewed);
     }
 
     @Test
@@ -568,9 +680,9 @@ class TodaySongIntegrationTest {
         return memberId;
     }
 
-    private void createSlot(Long memberId, TodaySongRequest.Create request, Instant createdAt) {
+    private Long createSlot(Long memberId, TodaySongRequest.Create request, Instant createdAt) {
         when(clock.instant()).thenReturn(createdAt);
-        commandService.createTodaySong(memberId, request);
+        return commandService.createTodaySong(memberId, request).todaySongId();
     }
 
     private void addGenre(Long memberId, String name) {

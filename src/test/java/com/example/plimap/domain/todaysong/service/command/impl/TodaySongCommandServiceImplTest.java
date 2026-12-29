@@ -16,6 +16,7 @@ import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.track.dto.request.TrackCommand;
 import com.example.plimap.domain.track.entity.Track;
@@ -58,6 +59,9 @@ class TodaySongCommandServiceImplTest {
     @Mock
     private TodaySongReactionRepository reactionRepository;
 
+    @Mock
+    private TodaySongViewRepository viewRepository;
+
     private TodaySongCommandServiceImpl service;
     private Track track;
 
@@ -65,7 +69,7 @@ class TodaySongCommandServiceImplTest {
     void setUp() {
         service = new TodaySongCommandServiceImpl(
                 todaySongRepository, memberCommandService, trackCommandService, Clock.fixed(NOW, ZoneOffset.UTC),
-                songQueryRepository, reactionRepository
+                songQueryRepository, reactionRepository, viewRepository
         );
         track = Track.create("YOUTUBE", "video", "제목", "가수", null, "https://example.com/cover", null, 45_000);
     }
