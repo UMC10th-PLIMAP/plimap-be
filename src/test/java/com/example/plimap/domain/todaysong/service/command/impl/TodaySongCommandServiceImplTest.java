@@ -9,11 +9,12 @@ import static org.mockito.Mockito.when;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
+import com.example.plimap.domain.todaysong.entity.MoodEmoji;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.MoodEmojiRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
@@ -58,6 +59,12 @@ class TodaySongCommandServiceImplTest {
     @Mock
     private TodaySongReactionRepository reactionRepository;
 
+    @Mock
+    private MoodEmojiRepository moodEmojiRepository;
+
+    @Mock
+    private MoodEmoji mood;
+
     private TodaySongCommandServiceImpl service;
     private Track track;
 
@@ -65,7 +72,7 @@ class TodaySongCommandServiceImplTest {
     void setUp() {
         service = new TodaySongCommandServiceImpl(
                 todaySongRepository, memberCommandService, trackCommandService, Clock.fixed(NOW, ZoneOffset.UTC),
-                songQueryRepository, reactionRepository
+                songQueryRepository, reactionRepository, moodEmojiRepository
         );
         track = Track.create("YOUTUBE", "video", "제목", "가수", null, "https://example.com/cover", null, 45_000);
     }
@@ -73,7 +80,7 @@ class TodaySongCommandServiceImplTest {
     @Test
     void 등록용_기분_이모지를_반응으로_보낼_수_없다() {
         // given
-        var request = new TodaySongRequest.Reaction("sun");
+        var request = new TodaySongRequest.Reaction("happy");
 
         // when, then
         assertThatThrownBy(() -> service.react(MEMBER_ID, TODAY_SONG_ID, request))
@@ -85,12 +92,15 @@ class TodaySongCommandServiceImplTest {
     @Test
     void 재생_종점이_곡_길이와_같으면_등록한다() {
         // given
+        stubActiveMood();
+        when(mood.getLabel()).thenReturn("행복해");
         when(memberCommandService.getActiveMemberForUpdate(MEMBER_ID)).thenReturn(member);
         when(trackCommandService.getOrCreateTrack(new TrackCommand.Create(ITUNES_TRACK_ID))).thenReturn(track);
         when(todaySongRepository.save(any(TodaySong.class))).thenAnswer(invocation -> {
             TodaySong song = invocation.getArgument(0);
             assertThat(song.getItunesTrackId()).isEqualTo(ITUNES_TRACK_ID);
             assertThat(song.getClipStartMs()).isEqualTo(15_000);
+            assertThat(song.getMoodEmoji()).isSameAs(mood);
             ReflectionTestUtils.setField(song, "id", TODAY_SONG_ID);
             ReflectionTestUtils.setField(song, "createdAt", NOW);
             ReflectionTestUtils.invokeMethod(song, "setExpiryFromCreatedAt");
@@ -98,21 +108,23 @@ class TodaySongCommandServiceImplTest {
         });
 
         // when
-        var result = service.createTodaySong(MEMBER_ID, request(15_000, "sun"));
+        var result = service.createTodaySong(MEMBER_ID, request(15_000, "happy"));
 
         // then
         assertThat(result.todaySongId()).isEqualTo(TODAY_SONG_ID);
-        assertThat(result.moodLabel()).isEqualTo("행복");
+        assertThat(result.emojiId()).isEqualTo("happy");
+        assertThat(result.moodLabel()).isEqualTo("행복해");
         assertThat(result.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(24)));
     }
 
     @Test
     void 재생_종점이_곡_길이를_넘으면_등록할_수_없다() {
         // given
+        stubActiveMood();
         when(trackCommandService.getOrCreateTrack(new TrackCommand.Create(ITUNES_TRACK_ID))).thenReturn(track);
 
         // when, then
-        assertThatThrownBy(() -> service.createTodaySong(MEMBER_ID, request(15_001, "sun")))
+        assertThatThrownBy(() -> service.createTodaySong(MEMBER_ID, request(15_001, "happy")))
                 .isInstanceOfSatisfying(TodaySongException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_INVALID_CLIP));
     }
@@ -129,11 +141,12 @@ class TodaySongCommandServiceImplTest {
     @Test
     void 활성_곡이_있으면_다시_등록할_수_없다() {
         // given
+        stubActiveMood();
         when(todaySongRepository.existsByMember_IdAndStatusAndExpiresAtAfter(MEMBER_ID, TodaySongStatus.ACTIVE, NOW))
                 .thenReturn(true);
 
         // when, then
-        assertThatThrownBy(() -> service.createTodaySong(MEMBER_ID, request(0, "sun")))
+        assertThatThrownBy(() -> service.createTodaySong(MEMBER_ID, request(0, "happy")))
                 .isInstanceOfSatisfying(TodaySongException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_REGISTRATION_CONFLICT));
         verifyNoInteractions(trackCommandService);
@@ -142,12 +155,13 @@ class TodaySongCommandServiceImplTest {
     @Test
     void 한국_시간_자정에_보관한_곡도_당일_재등록을_제한한다() {
         // given
+        stubActiveMood();
         when(todaySongRepository.existsByMember_IdAndStatusAndArchivedAtGreaterThanEqual(
                 MEMBER_ID, TodaySongStatus.ARCHIVED, NOW
         )).thenReturn(true);
 
         // when, then
-        assertThatThrownBy(() -> service.createTodaySong(MEMBER_ID, request(0, "sun")))
+        assertThatThrownBy(() -> service.createTodaySong(MEMBER_ID, request(0, "happy")))
                 .isInstanceOfSatisfying(TodaySongException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(TodaySongErrorCode.TODAY_SONG_REGISTRATION_CONFLICT));
         verifyNoInteractions(trackCommandService);
@@ -197,8 +211,13 @@ class TodaySongCommandServiceImplTest {
         return new TodaySongRequest.Create(ITUNES_TRACK_ID, clipStartMs, emojiId);
     }
 
+    private void stubActiveMood() {
+        when(moodEmojiRepository.findByIdAndActiveTrue("HAPPY")).thenReturn(Optional.of(mood));
+        when(mood.getEmojiId()).thenReturn("happy");
+    }
+
     private TodaySong songExpiringAt(Instant expiresAt) {
-        TodaySong song = TodaySong.create(member, track, ITUNES_TRACK_ID, 0, MoodEmoji.SUN);
+        TodaySong song = TodaySong.create(member, track, ITUNES_TRACK_ID, 0, mood);
         ReflectionTestUtils.setField(song, "expiresAt", expiresAt);
         return song;
     }

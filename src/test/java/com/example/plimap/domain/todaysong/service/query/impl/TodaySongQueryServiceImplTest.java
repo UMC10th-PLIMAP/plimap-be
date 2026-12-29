@@ -1,15 +1,16 @@
 package com.example.plimap.domain.todaysong.service.query.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.member.entity.Member;
-import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.EmojiItem;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
+import com.example.plimap.domain.todaysong.entity.MoodEmoji;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
+import com.example.plimap.domain.todaysong.repository.MoodEmojiRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
@@ -28,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 class TodaySongQueryServiceImplTest {
@@ -50,32 +52,17 @@ class TodaySongQueryServiceImplTest {
     @Mock
     private TodaySongReactionQueryRepository reactionQueryRepository;
 
+    @Mock
+    private MoodEmojiRepository moodEmojiRepository;
+
     private TodaySongQueryServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new TodaySongQueryServiceImpl(
                 todaySongRepository, slotQueryRepository, profileImageStorage, Clock.fixed(NOW, ZoneOffset.UTC),
-                reactionRepository, reactionQueryRepository
+                reactionRepository, reactionQueryRepository, moodEmojiRepository, new ObjectMapper()
         );
-    }
-
-    @Test
-    void 등록할_수_있는_기분_이모지_열두_종을_표시_순서대로_반환한다() {
-        // when
-        var response = service.getMoodEmojis(VIEWER);
-
-        // then
-        assertThat(response.emojis()).extracting(EmojiItem::emojiId).containsExactly(
-                "sun", "butterfly", "lightning", "fire", "cloud", "leaf", "bubbles", "sleepy", "rain", "moon", "sunset", "storm"
-        );
-        assertThat(response.emojis()).extracting(EmojiItem::displayOrder).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
-        assertThat(response.emojis()).allSatisfy(emoji -> {
-            assertThat(MoodEmoji.findByEmojiId(emoji.emojiId())).isPresent();
-            assertThat(emoji.imageUrl()).startsWith("https://").endsWith(".png");
-            assertThat(emoji.keywords()).isNotEmpty();
-        });
-        assertThat(response.recentEmojiIds()).isEmpty();
     }
 
     @Test
@@ -139,6 +126,6 @@ class TodaySongQueryServiceImplTest {
         Member author = Member.builder().build();
         ReflectionTestUtils.setField(author, "id", memberId);
         Track track = Track.create("YOUTUBE", "video", "노래", "가수", null, null, null, 120_000);
-        return TodaySong.create(author, track, 1L, 0, MoodEmoji.findByEmojiId("sun").orElseThrow());
+        return TodaySong.create(author, track, 1L, 0, mock(MoodEmoji.class));
     }
 }

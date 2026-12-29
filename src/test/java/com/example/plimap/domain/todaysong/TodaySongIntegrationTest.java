@@ -9,6 +9,8 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
+import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.EmojiItem;
+import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.EmojiKeyword;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.Slot;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSource;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
@@ -216,33 +218,72 @@ class TodaySongIntegrationTest {
     }
 
     @Test
-    void 내_보관과_만료_기록을_포함해_삭제되지_않은_최근_이모지_네_개를_반환한다() {
-        // given
-        Long viewer = createMemberForSongFixture();
-        Long otherMember = createMemberForSongFixture();
-        long itunesTrackId = 388_001L;
-        prepareTrack(itunesTrackId, "mood-history");
-        List<String> previousEmojiIds = List.of("cloud", "sun", "leaf", "sun", "sun");
-        for (int day = 0; day < previousEmojiIds.size(); day++) {
-            when(clock.instant()).thenReturn(HOME_SLOT_TIME.plus(Duration.ofDays(day)));
-            commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, previousEmojiIds.get(day)));
-        }
-
-        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plus(Duration.ofDays(5)));
-        var archived = commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, "sleepy"));
-        commandService.archiveTodaySong(viewer, archived.todaySongId());
-
-        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plus(Duration.ofDays(6)));
-        var deleted = commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, "storm"));
-        commandService.deleteTodaySong(viewer, deleted.todaySongId());
-        commandService.createTodaySong(viewer, new TodaySongRequest.Create(itunesTrackId, 10_000, "moon"));
-        commandService.createTodaySong(otherMember, new TodaySongRequest.Create(itunesTrackId, 10_000, "fire"));
-
+    void 엑셀의_활성_기분_스물네_개의_표시_순서와_검색_매핑을_반환한다() {
         // when
-        var response = queryService.getMoodEmojis(viewer);
+        var response = queryService.getMoodEmojis();
 
         // then
-        assertThat(response.recentEmojiIds()).containsExactly("moon", "sleepy", "sun", "leaf");
+        assertThat(response.emojis()).extracting(EmojiItem::emojiId).containsExactly(
+                "happy", "excited_love", "excited", "obsessed", "confident", "proud", "hopeful", "grateful",
+                "neutral", "relaxed", "soft", "sleepy", "blank", "need_comfort", "relieved", "exhausted",
+                "sentimental", "lonely", "nostalgic", "frustrated", "sad", "hurt", "angry", "anxious"
+        );
+        assertThat(response.emojis().stream().mapToInt(emoji -> emoji.keywords().size()).sum()).isEqualTo(223);
+        assertThat(response.emojis().getFirst().keywords()).contains(new EmojiKeyword("행복", 3, "기분이 좋은"));
+        assertThat(response.emojis().stream()
+                .filter(emoji -> emoji.keywords().stream().anyMatch(keyword -> keyword.keyword().equals("피곤")))
+                .map(EmojiItem::emojiId).toList()).containsExactly("sleepy", "exhausted", "frustrated");
+        assertThat(queryService.getMoodEmojis().version()).isEqualTo(response.version());
+    }
+
+    @Test
+    void 키워드를_바꾸거나_기분을_비활성화하면_목록_버전이_바뀐다() {
+        // given
+        String initialVersion = queryService.getMoodEmojis().version();
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        // when, then
+        transaction.executeWithoutResult(status -> {
+            jdbcTemplate.update("UPDATE emotion_keyword SET weight = 2 WHERE emoji_id = 'HAPPY' AND keyword = '행복'");
+            assertThat(queryService.getMoodEmojis().version()).isNotEqualTo(initialVersion);
+            status.setRollbackOnly();
+        });
+        transaction.executeWithoutResult(status -> {
+            jdbcTemplate.update("UPDATE emotion_emoji SET is_active = FALSE WHERE emoji_id = 'HAPPY'");
+            var catalog = queryService.getMoodEmojis();
+            assertThat(catalog.version()).isNotEqualTo(initialVersion);
+            assertThat(catalog.emojis()).extracting(EmojiItem::emojiId).doesNotContain("happy");
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    void 신규_기분_ID로_등록하고_비활성_기분은_기존_곡에서만_조회할_수_있다() {
+        // given
+        Long author = createMemberForSongFixture();
+        Long viewer = createMemberForSongFixture();
+        var request = prepareTrack(489_001L, "mood-registration");
+
+        // when
+        var created = commandService.createTodaySong(author,
+                new TodaySongRequest.Create(request.itunesTrackId(), 10_000, "happy"));
+
+        // then
+        assertThat(created.emojiId()).isEqualTo("happy");
+        assertThat(jdbcTemplate.queryForObject("SELECT mood_emoji_id FROM today_song WHERE id = ?",
+                String.class, created.todaySongId())).isEqualTo("HAPPY");
+        jdbcTemplate.update("UPDATE today_song SET mood_emoji_id = 'SUN' WHERE id = ?", created.todaySongId());
+        var detail = queryService.getTodaySong(viewer, created.todaySongId());
+        assertThat(detail.emojiId()).isEqualTo("sun");
+        assertThat(detail.moodLabel()).isEqualTo("행복");
+        assertThat(queryService.getHomeSlots(author).myTodaySong().emojiId()).isEqualTo("sun");
+        assertThat(queryService.getHomeSlots(viewer).slots()).singleElement().satisfies(slot -> {
+            assertThat(slot.emojiId()).isEqualTo("sun");
+            assertThat(slot.moodLabel()).isEqualTo("행복");
+        });
+        assertSongError(() -> commandService.createTodaySong(viewer,
+                        new TodaySongRequest.Create(request.itunesTrackId(), 10_000, "sun")),
+                TodaySongErrorCode.TODAY_SONG_INVALID_MOOD);
     }
 
     @Test

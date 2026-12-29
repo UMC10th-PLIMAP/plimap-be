@@ -2,7 +2,7 @@ package com.example.plimap.domain.todaysong.dto.response;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
+import com.example.plimap.domain.todaysong.entity.MoodEmoji;
 import com.example.plimap.domain.track.entity.Track;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -17,23 +17,25 @@ public final class TodaySongResponse {
     }
 
     public record EmojiList(
-            @Schema(description = "표시 순서 오름차순으로 정렬된 기분 이모지 목록") List<EmojiItem> emojis,
-            @Schema(description = "회원의 최근 선택 이모지 ID. 등록 최신순으로 중복 없이 최대 4개") List<String> recentEmojiIds
+            @Schema(description = "이모지 목록과 검색 키워드의 버전") String version,
+            @Schema(description = "표시 순서 오름차순으로 정렬된 활성 기분 이모지 목록") List<EmojiItem> emojis
     ) {}
 
     public record EmojiItem(
-            @Schema(example = "sun") String emojiId,
-            @Schema(example = "행복") String label,
-            String imageUrl,
-            @Schema(description = "1부터 시작하는 표시 순서", example = "1") int displayOrder,
-            @Schema(description = "라벨과 함께 앱의 검색에 사용하는 유사 감정 단어") List<String> keywords
+            @Schema(example = "happy") String emojiId,
+            @Schema(example = "행복해") String label,
+            @Schema(description = "1부터 시작하는 표시 순서", example = "1") int sortOrder,
+            @Schema(description = "앱에서 입력값과 정확히 일치하는 항목을 찾는 데 사용하는 키워드") List<EmojiKeyword> keywords
     ) {
         public static EmojiItem from(MoodEmoji emoji) {
-            return new EmojiItem(
-                    emoji.getEmojiId(), emoji.getLabel(), emoji.getImageUrl(), emoji.getDisplayOrder(), emoji.getKeywords()
-            );
+            List<EmojiKeyword> keywords = emoji.getKeywords().stream()
+                    .map(keyword -> new EmojiKeyword(keyword.keyword(), keyword.weight(), keyword.hint()))
+                    .toList();
+            return new EmojiItem(emoji.getEmojiId(), emoji.getLabel(), emoji.getSortOrder(), keywords);
         }
     }
+
+    public record EmojiKeyword(String keyword, int weight, @Schema(nullable = true) String hint) {}
 
     public record Created(
             Long todaySongId,

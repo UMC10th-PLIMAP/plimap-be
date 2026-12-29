@@ -28,7 +28,7 @@ public final class TodaySongRequest {
             @Schema(description = "30초 재생 구간의 시작 위치(밀리초)", example = "15000")
             Integer clipStartMs,
             @NotBlank(message = "기분 이모지를 선택해 주세요.")
-            @Schema(example = "sun")
+            @Schema(example = "happy")
             String emojiId
     ) {}
 }

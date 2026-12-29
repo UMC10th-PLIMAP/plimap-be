@@ -8,29 +8,31 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSo
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.entity.TodaySongReaction;
 import com.example.plimap.domain.todaysong.entity.TodaySongReactionId;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.MoodEmojiRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Slf4j
 @Service
@@ -39,7 +41,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class TodaySongQueryServiceImpl implements TodaySongQueryService {
 
     private static final int SLOT_LIMIT = 9;
-    private static final int RECENT_MOOD_LIMIT = 4;
 
     private final TodaySongRepository todaySongRepository;
     private final TodaySongQueryRepository slotQueryRepository;
@@ -47,18 +48,25 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
     private final Clock clock;
     private final TodaySongReactionRepository reactionRepository;
     private final TodaySongReactionQueryRepository reactionQueryRepository;
+    private final MoodEmojiRepository moodEmojiRepository;
+    private final ObjectMapper objectMapper;
 
     @Override
-    public TodaySongResponse.EmojiList getMoodEmojis(Long memberId) {
-        List<TodaySongResponse.EmojiItem> emojis = Arrays.stream(MoodEmoji.values())
+    public TodaySongResponse.EmojiList getMoodEmojis() {
+        List<TodaySongResponse.EmojiItem> emojis = moodEmojiRepository.findAllByActiveTrueOrderBySortOrderAscIdAsc()
+                .stream()
                 .map(TodaySongResponse.EmojiItem::from)
                 .toList();
-        List<String> recentEmojiIds = todaySongRepository
-                .findRecentMoodEmojis(memberId, TodaySongStatus.DELETED, PageRequest.of(0, RECENT_MOOD_LIMIT))
-                .stream()
-                .map(MoodEmoji::getEmojiId)
-                .toList();
-        return new TodaySongResponse.EmojiList(emojis, recentEmojiIds);
+        return new TodaySongResponse.EmojiList(catalogVersion(emojis), emojis);
+    }
+
+    private String catalogVersion(List<TodaySongResponse.EmojiItem> emojis) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(objectMapper.writeValueAsBytes(emojis));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("기분 이모지 목록 버전을 계산할 수 없습니다.", exception);
+        }
     }
 
     // 추천 조회가 실패한 트랜잭션에 최신순 조회가 묶이지 않도록 한다.
