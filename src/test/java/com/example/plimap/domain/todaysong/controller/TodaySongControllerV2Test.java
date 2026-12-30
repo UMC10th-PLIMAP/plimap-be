@@ -1,5 +1,6 @@
 package com.example.plimap.domain.todaysong.controller;
 
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -97,30 +98,33 @@ class TodaySongControllerV2Test {
     }
 
     @Test
-    void 홈_슬롯의_순서와_노출_출처를_응답한다() throws Exception {
+    void 홈_슬롯의_순서와_노출_출처와_읽음_상태를_응답한다() throws Exception {
         // given
+        var mine = new TodaySongResponse.MySlot(2L, null, "sun", "행복", EXPIRES_AT, true);
         var follow = new TodaySongResponse.Slot(3L, new TodaySongResponse.Author(4L, "하루", null),
                 null, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
-                TodaySongResponse.SlotSource.FOLLOWING, true);
+                TodaySongResponse.SlotSource.FOLLOWING, true, false);
         var recent = new TodaySongResponse.Slot(5L, new TodaySongResponse.Author(6L, "이틀", null),
                 null, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
-                TodaySongResponse.SlotSource.RECENT, false);
+                TodaySongResponse.SlotSource.RECENT, false, true);
         when(todaySongQueryService.getHomeSlots(1L))
-                .thenReturn(new TodaySongResponse.HomeSlots(null, true, List.of(follow, recent)));
+                .thenReturn(new TodaySongResponse.HomeSlots(mine, false, List.of(follow, recent)));
 
         // when, then
         mockMvc.perform(get(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("TODAY_SONG_SLOTS_RETRIEVED"))
-                .andExpect(jsonPath("$.result.myTodaySong").hasJsonPath())
-                .andExpect(jsonPath("$.result.myTodaySong").isEmpty())
-                .andExpect(jsonPath("$.result.canRegister").value(true))
+                .andExpect(jsonPath("$.result.myTodaySong.todaySongId").value(2))
+                .andExpect(jsonPath("$.result.myTodaySong.isViewed").value(true))
+                .andExpect(jsonPath("$.result.canRegister").value(false))
                 .andExpect(jsonPath("$.result.slots[0].todaySongId").value(3))
                 .andExpect(jsonPath("$.result.slots[0].source").value("FOLLOWING"))
                 .andExpect(jsonPath("$.result.slots[0].isFollowing").value(true))
+                .andExpect(jsonPath("$.result.slots[0].isViewed").value(false))
                 .andExpect(jsonPath("$.result.slots[1].todaySongId").value(5))
                 .andExpect(jsonPath("$.result.slots[1].source").value("RECENT"))
-                .andExpect(jsonPath("$.result.slots[1].isFollowing").value(false));
+                .andExpect(jsonPath("$.result.slots[1].isFollowing").value(false))
+                .andExpect(jsonPath("$.result.slots[1].isViewed").value(true));
     }
 
     @Test
@@ -128,6 +132,28 @@ class TodaySongControllerV2Test {
         // when, then
         mockMvc.perform(get(ROOT)).andExpect(status().isUnauthorized());
         verifyNoInteractions(todaySongQueryService);
+    }
+
+    @Test
+    void 읽음_기록은_인증된_조회자로_처리하고_결과가_없는_200을_반환한다() throws Exception {
+        // when, then
+        mockMvc.perform(post(ROOT + "/3/views").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("TODAY_SONG_VIEW_SUCCESS"))
+                .andExpect(jsonPath("$.result").hasJsonPath())
+                .andExpect(jsonPath("$.result").isEmpty());
+        verify(todaySongCommandService).recordView(1L, 3L);
+    }
+
+    @Test
+    void 읽음_기록에는_인증과_양수인_곡_ID가_필요하다() throws Exception {
+        // when, then
+        mockMvc.perform(post(ROOT + "/3/views")).andExpect(status().isForbidden());
+        mockMvc.perform(post(ROOT + "/3/views").header(HttpHeaders.AUTHORIZATION, "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post(ROOT + "/0/views").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(todaySongCommandService);
     }
 
     @Test
