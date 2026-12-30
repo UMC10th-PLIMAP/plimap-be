@@ -56,7 +56,10 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
         if (duration == null || request.clipStartMs() + CLIP_DURATION_MS > duration) {
             throw new TodaySongException(TodaySongErrorCode.TODAY_SONG_INVALID_CLIP);
         }
-        TodaySong song = TodaySong.create(member, track, request.itunesTrackId(), request.clipStartMs(), mood);
+        TodaySong song = TodaySong.create(
+                member, track, request.itunesTrackId(), request.clipStartMs(), mood,
+                request.selectedVia(), request.searchKeyword()
+        );
         return TodaySongResponse.Created.from(todaySongRepository.save(song));
     }
 

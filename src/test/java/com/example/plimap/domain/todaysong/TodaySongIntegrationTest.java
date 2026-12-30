@@ -1,5 +1,7 @@
 package com.example.plimap.domain.todaysong;
 
+import static com.example.plimap.domain.todaysong.enums.MoodSelectionSource.GRID;
+import static com.example.plimap.domain.todaysong.enums.MoodSelectionSource.SEARCH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
@@ -102,6 +104,33 @@ class TodaySongIntegrationTest {
         for (Long memberId : songFixtureMemberIds) {
             jdbcTemplate.update("DELETE FROM today_song WHERE member_id = ?", memberId);
         }
+    }
+
+    @Test
+    void 기분_선택_정보를_오늘의_곡과_함께_저장한다() {
+        // given
+        Long searchMember = createMemberForSongFixture();
+        Long gridMember = createMemberForSongFixture();
+        Long legacyMember = createMemberForSongFixture();
+        var track = prepareTrack(490_001L, "mood-selection");
+
+        // when
+        var search = commandService.createTodaySong(searchMember, new TodaySongRequest.Create(
+                track.itunesTrackId(), track.clipStartMs(), SEARCH, "  오늘 피곤해  ", "sleepy"
+        ));
+        var grid = commandService.createTodaySong(gridMember, new TodaySongRequest.Create(
+                track.itunesTrackId(), track.clipStartMs(), GRID, null, "sleepy"
+        ));
+        var legacy = commandService.createTodaySong(legacyMember, track);
+
+        // then
+        String select = "SELECT selected_via, search_keyword FROM today_song WHERE id = ?";
+        assertThat(jdbcTemplate.queryForMap(select, search.todaySongId()))
+                .containsEntry("selected_via", "SEARCH").containsEntry("search_keyword", "오늘 피곤해");
+        assertThat(jdbcTemplate.queryForMap(select, grid.todaySongId()))
+                .containsEntry("selected_via", "GRID").containsEntry("search_keyword", null);
+        assertThat(jdbcTemplate.queryForMap(select, legacy.todaySongId()))
+                .containsEntry("selected_via", null).containsEntry("search_keyword", null);
     }
 
     @Test

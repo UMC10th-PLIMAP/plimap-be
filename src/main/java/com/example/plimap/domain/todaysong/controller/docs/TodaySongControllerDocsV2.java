@@ -97,7 +97,11 @@ public interface TodaySongControllerDocsV2 {
 
     @Operation(
             summary = "오늘의 곡 등록",
-            description = "곡의 시작 위치부터 30초 구간과 기분 이모지를 오늘의 곡으로 등록합니다."
+            description = """
+                    곡의 시작 위치부터 30초 구간과 기분 이모지를 오늘의 곡으로 등록합니다.
+                    selectedVia와 searchKeyword는 둘 다 생략할 수 있습니다.
+                    GRID는 검색어 없이 보내고, SEARCH는 앞뒤 공백을 제외한 1~20자의 검색어와 함께 보냅니다.
+                    """
     )
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -106,7 +110,7 @@ public interface TodaySongControllerDocsV2 {
             ),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "400",
-                    description = "요청 본문, 재생 구간, 기분 이모지 또는 선택 곡의 재생 정보가 올바르지 않음",
+                    description = "요청 본문, 재생 구간, 기분 이모지·선택 경로·검색어 또는 곡의 재생 정보가 올바르지 않음",
                     content = @Content(
                             mediaType = MediaType.APPLICATION_JSON_VALUE,
                             schema = @Schema(implementation = ErrorApiResponse.class),
