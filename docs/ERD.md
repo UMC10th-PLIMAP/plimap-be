@@ -148,6 +148,7 @@ notification_push_outbox
 | `TodaySongStatus` | `today_song.status` | ACTIVE, ARCHIVED, DELETED |
 | `ReactionEmoji` | `today_song_reaction.reaction_emoji_id` | HOT_FACE, HUNDRED, FIRE, HEART, THUMBS_UP, PARTYING_FACE, SLIGHTLY_SMILING_FACE |
 | `ReportCategory` | `report.category` | PERSONAL_INFORMATION_EXPOSURE, OBSCENE_OR_HARMFUL, ABUSE_OR_HATE_SPEECH, COMMERCIAL_OR_PROMOTIONAL, OTHER |
+| `MoodSelectionSource` | `today_song.selected_via` | GRID, SEARCH (선택 정보 생략 시 NULL) |
 | `NotificationType` | `notification.type` | FOLLOW, PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED |
 | `NotificationChannelPolicy` | `notification_push_outbox.type` | PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, FOLLOW, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED, SUSPENSION, NIGHT_DIGEST |
 | `PushOutboxStatus` | `notification_push_outbox.status` | PENDING, CANCELLED, COMPLETED, EXPIRED |
@@ -1252,7 +1253,16 @@ CREATE TABLE today_song
     expires_at      TIMESTAMPTZ  NOT NULL,
     archived_at     TIMESTAMPTZ,
     deleted_at      TIMESTAMPTZ,
+    selected_via    VARCHAR(6),
+    search_keyword  VARCHAR(20),
     CONSTRAINT pk_today_song PRIMARY KEY (id),
+    CONSTRAINT chk_today_song_mood_selection CHECK (
+        CASE selected_via
+            WHEN 'GRID' THEN search_keyword IS NULL
+            WHEN 'SEARCH' THEN search_keyword IS NOT NULL AND char_length(search_keyword) BETWEEN 1 AND 20
+            ELSE selected_via IS NULL AND search_keyword IS NULL
+        END
+    ),
     CONSTRAINT fk_today_song_member FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE,
     CONSTRAINT fk_today_song_track FOREIGN KEY (track_id) REFERENCES track (id) ON DELETE RESTRICT,
     CONSTRAINT fk_today_song_mood_emoji FOREIGN KEY (mood_emoji_id) REFERENCES emotion_emoji (emoji_id) ON DELETE RESTRICT,

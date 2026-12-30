@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static com.example.plimap.domain.todaysong.enums.MoodSelectionSource.GRID;
+import static com.example.plimap.domain.todaysong.enums.MoodSelectionSource.SEARCH;
 
 import com.example.plimap.domain.auth.service.command.impl.CustomOAuthService;
 import com.example.plimap.domain.auth.service.command.impl.OAuthFailureHandler;
@@ -35,6 +37,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -215,6 +219,61 @@ class TodaySongControllerV2Test {
                 .andExpect(jsonPath("$.result.todaySongId").value(3))
                 .andExpect(jsonPath("$.result.emojiId").value("happy"))
                 .andExpect(jsonPath("$.result.moodAssetUrl").value("https://example.com/happy.svg"));
+    }
+
+    @Test
+    void 전체_목록에서_기분을_고르면_검색어_없이_등록한다() throws Exception {
+        // when, then
+        mockMvc.perform(post(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"itunesTrackId":2,"clipStartMs":10000,"emojiId":"sun","selectedVia":"GRID"}
+                                """))
+                .andExpect(status().isCreated());
+        verify(todaySongCommandService).createTodaySong(1L, new TodaySongRequest.Create(2L, 10_000, GRID, null, "sun"));
+    }
+
+    @Test
+    void 검색어는_앞뒤_공백을_빼고_스무_글자까지_등록한다() throws Exception {
+        // given
+        String keyword = "가".repeat(19) + "🎵";
+
+        // when, then
+        mockMvc.perform(post(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"itunesTrackId":2,"clipStartMs":10000,"emojiId":"sun","selectedVia":"SEARCH",
+                                "searchKeyword":"  %s  "}
+                                """.formatted(keyword)))
+                .andExpect(status().isCreated());
+        verify(todaySongCommandService).createTodaySong(1L, new TodaySongRequest.Create(2L, 10_000, SEARCH, keyword, "sun"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"selectedVia\":\"SEARCH\"",
+            "\"selectedVia\":\"SEARCH\",\"searchKeyword\":null",
+            "\"selectedVia\":\"SEARCH\",\"searchKeyword\":\"\"",
+            "\"selectedVia\":\"SEARCH\",\"searchKeyword\":\" \\t　\"",
+            "\"selectedVia\":\"SEARCH\",\"searchKeyword\":\"123456789012345678901\"",
+            "\"selectedVia\":\"SEARCH\",\"searchKeyword\":\"\\u0000\"",
+            "\"selectedVia\":\"SEARCH\",\"searchKeyword\":123",
+            "\"selectedVia\":\"GRID\",\"searchKeyword\":\"설렌다\"",
+            "\"selectedVia\":\"GRID\",\"searchKeyword\":\"\"",
+            "\"searchKeyword\":\"설렌다\"",
+            "\"selectedVia\":\"UNKNOWN\"",
+            "\"selectedVia\":\"search\",\"searchKeyword\":\"설렌다\"",
+            "\"selectedVia\":0"
+    })
+    void 기분_선택_정보가_잘못되면_등록하지_않고_400을_반환한다(String selection) throws Exception {
+        // when, then
+        mockMvc.perform(post(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"itunesTrackId":2,"clipStartMs":10000,"emojiId":"sun",%s}
+                                """.formatted(selection)))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(todaySongCommandService);
     }
 
     @Test
