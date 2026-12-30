@@ -175,6 +175,8 @@ macOS/Linux에서는 `./gradlew`를 사용합니다. DB 및 Redis 통합 테스�
 - 이슈와 PR을 작성하기 전에 `.github/ISSUE_TEMPLATE/`의 해당 이슈 템플릿과 `.github/PULL_REQUEST_TEMPLATE.md`를 확인하고, 기존 섹션·체크리스트·필수 항목을 유지한 채 실제 작업 내용으로 작성합니다.
 - PR에는 실제 변경 범위와 PR 본문의 작업 도메인에 해당하는 저장소 라벨을 설정합니다. 변경 도메인이 여러 개면 해당 라벨을 모두 설정합니다.
   PR 생성 도구에서 라벨을 지정할 수 없으면 생성 후 `gh pr edit <번호> --add-label <라벨>`로 추가하고, `gh pr view <번호> --json labels`로 반영을 확인합니다.
+- 이슈를 생성할 때도 요청 범위에 해당하는 저장소 도메인 라벨과 담당자(Assignee)를 설정합니다. 라벨 선택과 담당자 지정은 위 PR 규칙과 같은 기준을 적용합니다.
+  이슈 생성 도구에서 설정할 수 없는 항목은 생성 후 `gh issue edit <번호> --add-label <라벨> --add-assignee <계정>`에서 해당 옵션으로 추가합니다. 이슈를 만든 뒤 `gh issue view <번호> --json labels,assignees`로 두 항목을 확인합니다.
 - 에이전트는 사용자의 명시적 요청 없이 브랜치 생성, 커밋, push, PR 생성 또는 기존 이력 변경을 수행하지 않습니다.
 
 ## 14. 완료 체크리스트
