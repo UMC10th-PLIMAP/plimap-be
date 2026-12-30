@@ -8,6 +8,8 @@ import com.example.plimap.global.swagger.CommonSwaggerErrorExamples;
 import com.example.plimap.global.swagger.ErrorApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -20,6 +22,7 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.context.request.WebRequest;
 
 @Tag(name = "Today Song V2", description = "오늘의 곡 API V2")
 public interface TodaySongControllerDocsV2 {
@@ -69,11 +72,19 @@ public interface TodaySongControllerDocsV2 {
     @Operation(
             summary = "오늘의 곡 기분 이모지 목록 조회",
             description = """
-                    등록에 사용할 수 있는 기분 이모지와 로그인 회원의 최근 선택 ID를 조회합니다.
-                    """
+                    활성 기분 이모지와 검색 키워드를 표시 순서대로 조회합니다.
+                    앱은 기분 이름과 키워드로 검색하고 assetUrl의 이미지를 표시합니다.
+                    이미지 URL과 키워드가 포함된 목록의 버전을 ETag로도 제공합니다.
+                    """,
+            parameters = @Parameter(name = "If-None-Match", in = ParameterIn.HEADER,
+                    description = "이전에 받은 ETag. 같은 버전이면 304를 반환합니다.",
+                    schema = @Schema(type = "string"))
     )
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "기분 이모지 목록 조회 성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "기분 이모지 목록 조회 성공",
+                    headers = @Header(name = "ETag", description = "목록 버전", schema = @Schema(type = "string"))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "304", description = "기분 이모지 목록 변경 없음",
+                    content = @Content, headers = @Header(name = "ETag", schema = @Schema(type = "string"))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "401",
                     description = "인증 정보가 없거나 유효하지 않음",
@@ -99,7 +110,7 @@ public interface TodaySongControllerDocsV2 {
                     )
             )
     })
-    ApiResponse<TodaySongResponse.EmojiList> getMoodEmojis(@Parameter(hidden = true) AuthMember authMember);
+    ResponseEntity<ApiResponse<TodaySongResponse.EmojiList>> getMoodEmojis(@Parameter(hidden = true) WebRequest request);
 
     @Operation(
             summary = "오늘의 곡 등록",

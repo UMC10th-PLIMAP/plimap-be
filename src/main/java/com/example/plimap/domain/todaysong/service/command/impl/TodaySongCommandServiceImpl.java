@@ -4,12 +4,13 @@ import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
+import com.example.plimap.domain.todaysong.entity.MoodEmoji;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.ReactionEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
 import com.example.plimap.domain.todaysong.exception.TodaySongException;
+import com.example.plimap.domain.todaysong.repository.MoodEmojiRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
@@ -20,6 +21,7 @@ import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.domain.track.service.command.TrackCommandService;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,11 +39,13 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
     private final Clock clock;
     private final TodaySongQueryRepository songQueryRepository;
     private final TodaySongReactionRepository reactionRepository;
+    private final MoodEmojiRepository moodEmojiRepository;
     private final TodaySongViewRepository viewRepository;
 
     @Override
     public TodaySongResponse.Created createTodaySong(Long memberId, TodaySongRequest.Create request) {
-        MoodEmoji mood = MoodEmoji.findByEmojiId(request.emojiId())
+        MoodEmoji mood = moodEmojiRepository.findByIdAndActiveTrue(request.emojiId().toUpperCase(Locale.ROOT))
+                .filter(emoji -> emoji.getEmojiId().equals(request.emojiId()))
                 .orElseThrow(() -> new TodaySongException(TodaySongErrorCode.TODAY_SONG_INVALID_MOOD));
         Member member = memberCommandService.getActiveMemberForUpdate(memberId);
         Instant now = clock.instant();

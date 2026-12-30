@@ -13,6 +13,8 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.WebRequest;
 
 @RestController
 @RequestMapping("/api/v2/today-songs")
@@ -54,9 +57,15 @@ public class TodaySongControllerV2 implements TodaySongControllerDocsV2 {
 
     @Override
     @GetMapping("/emojis")
-    public ApiResponse<TodaySongResponse.EmojiList> getMoodEmojis(@AuthenticationPrincipal AuthMember authMember) {
-        TodaySongResponse.EmojiList response = todaySongQueryService.getMoodEmojis(authMember.getMember().getId());
-        return ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_EMOJIS_RETRIEVED, response);
+    public ResponseEntity<ApiResponse<TodaySongResponse.EmojiList>> getMoodEmojis(WebRequest request) {
+        TodaySongResponse.EmojiList response = todaySongQueryService.getMoodEmojis();
+        String etag = "W/\"" + response.version() + "\"";
+        CacheControl cacheControl = CacheControl.noCache().cachePrivate();
+        if (request.checkNotModified(etag)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(cacheControl).build();
+        }
+        return ResponseEntity.ok().eTag(etag).cacheControl(cacheControl)
+                .body(ApiResponse.success(TodaySongSuccessCode.TODAY_SONG_EMOJIS_RETRIEVED, response));
     }
 
     @Override

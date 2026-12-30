@@ -1,7 +1,6 @@
 package com.example.plimap.domain.todaysong.entity;
 
 import com.example.plimap.domain.member.entity.Member;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.global.entity.BaseEntity;
@@ -51,8 +50,8 @@ public class TodaySong extends BaseEntity {
     @Column(name = "clip_start_ms", nullable = false)
     private int clipStartMs;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "mood_emoji_id", nullable = false, length = 32)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "mood_emoji_id", nullable = false)
     private MoodEmoji moodEmoji;
 
     @Enumerated(EnumType.STRING)

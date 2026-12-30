@@ -37,6 +37,7 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
     public Optional<TodaySong> findVisibleById(Long todaySongId, Long viewerId, Instant now) {
         return Optional.ofNullable(visibleSong(todaySongId, viewerId)
                 .join(song.track).fetchJoin()
+                .join(song.moodEmoji).fetchJoin()
                 .where(song.expiresAt.gt(now))
                 .fetchOne());
     }
@@ -128,6 +129,7 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
                 .from(song)
                 .join(song.member, author).fetchJoin()
                 .join(song.track).fetchJoin()
+                .join(song.moodEmoji).fetchJoin()
                 .leftJoin(view).on(view.id.todaySongId.eq(song.id), view.id.viewerId.eq(memberId))
                 .where(
                         author.id.ne(memberId), author.status.eq(MemberStatus.ACTIVE), author.deletedAt.isNull(),

@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,7 +21,6 @@ import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.global.apiPayload.exception.GlobalExceptionHandler;
@@ -100,12 +101,12 @@ class TodaySongControllerV2Test {
     @Test
     void 홈_슬롯의_순서와_노출_출처와_읽음_상태를_응답한다() throws Exception {
         // given
-        var mine = new TodaySongResponse.MySlot(2L, null, "sun", "행복", EXPIRES_AT, true);
+        var mine = new TodaySongResponse.MySlot(2L, null, "sun", "행복", "https://example.com/sun.svg", EXPIRES_AT, true);
         var follow = new TodaySongResponse.Slot(3L, new TodaySongResponse.Author(4L, "하루", null),
-                null, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                null, "sun", "행복", "https://example.com/sun.svg", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
                 TodaySongResponse.SlotSource.FOLLOWING, true, false);
         var recent = new TodaySongResponse.Slot(5L, new TodaySongResponse.Author(6L, "이틀", null),
-                null, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                null, "sun", "행복", "https://example.com/sun.svg", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
                 TodaySongResponse.SlotSource.RECENT, false, true);
         when(todaySongQueryService.getHomeSlots(1L))
                 .thenReturn(new TodaySongResponse.HomeSlots(mine, false, List.of(follow, recent)));
@@ -115,10 +116,12 @@ class TodaySongControllerV2Test {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("TODAY_SONG_SLOTS_RETRIEVED"))
                 .andExpect(jsonPath("$.result.myTodaySong.todaySongId").value(2))
+                .andExpect(jsonPath("$.result.myTodaySong.moodAssetUrl").value("https://example.com/sun.svg"))
                 .andExpect(jsonPath("$.result.myTodaySong.isViewed").value(true))
                 .andExpect(jsonPath("$.result.canRegister").value(false))
                 .andExpect(jsonPath("$.result.slots[0].todaySongId").value(3))
                 .andExpect(jsonPath("$.result.slots[0].source").value("FOLLOWING"))
+                .andExpect(jsonPath("$.result.slots[0].moodAssetUrl").value("https://example.com/sun.svg"))
                 .andExpect(jsonPath("$.result.slots[0].isFollowing").value(true))
                 .andExpect(jsonPath("$.result.slots[0].isViewed").value(false))
                 .andExpect(jsonPath("$.result.slots[1].todaySongId").value(5))
@@ -157,22 +160,34 @@ class TodaySongControllerV2Test {
     }
 
     @Test
-    void 기분_이모지의_표시_정보와_내_최근_선택을_응답한다() throws Exception {
+    void 기분_목록에_검색_매핑과_버전을_응답하고_같은_ETag에는_본문을_생략한다() throws Exception {
         // given
-        var sun = TodaySongResponse.EmojiItem.from(MoodEmoji.SUN);
-        when(todaySongQueryService.getMoodEmojis(1L))
-                .thenReturn(new TodaySongResponse.EmojiList(List.of(sun), List.of("sun")));
+        var happy = new TodaySongResponse.EmojiItem("happy", "행복해", "https://example.com/happy.svg", 1,
+                List.of(new TodaySongResponse.EmojiKeyword("행복", 3, "기분이 좋은")));
+        when(todaySongQueryService.getMoodEmojis())
+                .thenReturn(new TodaySongResponse.EmojiList("mood-version", List.of(happy)));
+        String etag = "W/\"mood-version\"";
 
         // when, then
-        mockMvc.perform(get(ROOT + "/emojis").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+        mockMvc.perform(get(ROOT + "/emojis").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .header(HttpHeaders.IF_NONE_MATCH, "W/\"old-version\""))
                 .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, etag))
                 .andExpect(jsonPath("$.code").value("TODAY_SONG_EMOJIS_RETRIEVED"))
-                .andExpect(jsonPath("$.result.emojis[0].emojiId").value("sun"))
-                .andExpect(jsonPath("$.result.emojis[0].label").value("행복"))
-                .andExpect(jsonPath("$.result.emojis[0].imageUrl").value(sun.imageUrl()))
-                .andExpect(jsonPath("$.result.emojis[0].displayOrder").value(1))
-                .andExpect(jsonPath("$.result.emojis[0].keywords[0]").value("기쁨"))
-                .andExpect(jsonPath("$.result.recentEmojiIds[0]").value("sun"));
+                .andExpect(jsonPath("$.result.version").value("mood-version"))
+                .andExpect(jsonPath("$.result.emojis[0].emojiId").value("happy"))
+                .andExpect(jsonPath("$.result.emojis[0].label").value("행복해"))
+                .andExpect(jsonPath("$.result.emojis[0].assetUrl").value("https://example.com/happy.svg"))
+                .andExpect(jsonPath("$.result.emojis[0].sortOrder").value(1))
+                .andExpect(jsonPath("$.result.emojis[0].keywords[0].keyword").value("행복"))
+                .andExpect(jsonPath("$.result.emojis[0].keywords[0].weight").value(3))
+                .andExpect(jsonPath("$.result.emojis[0].keywords[0].hint").value("기분이 좋은"))
+                .andExpect(jsonPath("$.result.recentEmojiIds").doesNotHaveJsonPath());
+        mockMvc.perform(get(ROOT + "/emojis").header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified())
+                .andExpect(header().string(HttpHeaders.ETAG, etag))
+                .andExpect(content().string(""));
     }
 
     @Test
@@ -185,19 +200,21 @@ class TodaySongControllerV2Test {
     @Test
     void 오늘의_곡_등록에_성공하면_201을_반환한다() throws Exception {
         // given
-        when(todaySongCommandService.createTodaySong(1L, new TodaySongRequest.Create(2L, 10_000, "sun")))
-                .thenReturn(new TodaySongResponse.Created(3L, null, "sun", "행복", EXPIRES_AT));
+        when(todaySongCommandService.createTodaySong(1L, new TodaySongRequest.Create(2L, 10_000, "happy")))
+                .thenReturn(new TodaySongResponse.Created(3L, null, "happy", "행복해",
+                        "https://example.com/happy.svg", EXPIRES_AT));
 
         // when, then
         mockMvc.perform(post(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"itunesTrackId":2,"clipStartMs":10000,"emojiId":"sun"}
+                                {"itunesTrackId":2,"clipStartMs":10000,"emojiId":"happy"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.code").value("TODAY_SONG_CREATED"))
                 .andExpect(jsonPath("$.result.todaySongId").value(3))
-                .andExpect(jsonPath("$.result.emojiId").value("sun"));
+                .andExpect(jsonPath("$.result.emojiId").value("happy"))
+                .andExpect(jsonPath("$.result.moodAssetUrl").value("https://example.com/happy.svg"));
     }
 
     @Test
@@ -206,7 +223,7 @@ class TodaySongControllerV2Test {
         mockMvc.perform(post(ROOT).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"itunesTrackId":2,"clipStartMs":-1,"emojiId":"sun"}
+                                {"itunesTrackId":2,"clipStartMs":-1,"emojiId":"happy"}
                                 """))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(todaySongCommandService);
@@ -218,7 +235,7 @@ class TodaySongControllerV2Test {
         when(todaySongQueryService.getTodaySong(1L, 3L)).thenReturn(new TodaySongResponse.Detail(
                 3L, new TodaySongResponse.Author(4L, "하루", null),
                 new TodaySongResponse.TrackInfo(2L, "video", "곡 제목", "가수", null),
-                10_000, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                10_000, "sun", "행복", "https://example.com/sun.svg", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
                 false, null, new TodaySongResponse.MyReaction(null)
         ));
 
@@ -229,6 +246,7 @@ class TodaySongControllerV2Test {
                 .andExpect(jsonPath("$.result.myReactionEmojiId").hasJsonPath())
                 .andExpect(jsonPath("$.result.myReactionEmojiId").doesNotExist())
                 .andExpect(jsonPath("$.result.reactionSummary").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.result.moodAssetUrl").value("https://example.com/sun.svg"))
                 .andExpect(jsonPath("$.result.track.itunesTrackId").value(2))
                 .andExpect(jsonPath("$.result.track.youtubeVideoId").value("video"))
                 .andExpect(jsonPath("$.result.clipStartMs").value(10_000));
@@ -240,7 +258,7 @@ class TodaySongControllerV2Test {
         when(todaySongQueryService.getTodaySong(1L, 3L)).thenReturn(new TodaySongResponse.Detail(
                 3L, new TodaySongResponse.Author(1L, "하루", null),
                 new TodaySongResponse.TrackInfo(2L, "video", "곡 제목", "가수", null),
-                10_000, "sun", "행복", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
+                10_000, "sun", "행복", "https://example.com/sun.svg", EXPIRES_AT.minusSeconds(86_400), EXPIRES_AT,
                 true, new TodaySongResponse.ReactionSummary(0, List.of()), null
         ));
 
