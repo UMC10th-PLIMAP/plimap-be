@@ -28,6 +28,9 @@ public class MoodEmoji extends BaseEntity {
     @Column(nullable = false, length = 20)
     private String label;
 
+    @Column(name = "asset_url", nullable = false, length = 255)
+    private String assetUrl;
+
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 

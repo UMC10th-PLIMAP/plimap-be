@@ -67,8 +67,8 @@ public interface TodaySongControllerDocsV2 {
             summary = "오늘의 곡 기분 이모지 목록 조회",
             description = """
                     활성 기분 이모지와 검색 키워드를 표시 순서대로 조회합니다.
-                    앱은 입력값과 정확히 일치하는 키워드의 기분 이모지를 표시하고, 이미지에는 emojiId를 사용합니다.
-                    목록과 키워드의 버전을 ETag로도 제공합니다.
+                    앱은 기분 이름과 키워드로 검색하고 assetUrl의 이미지를 표시합니다.
+                    이미지 URL과 키워드가 포함된 목록의 버전을 ETag로도 제공합니다.
                     """,
             parameters = @Parameter(name = "If-None-Match", in = ParameterIn.HEADER,
                     description = "이전에 받은 ETag. 같은 버전이면 304를 반환합니다.",

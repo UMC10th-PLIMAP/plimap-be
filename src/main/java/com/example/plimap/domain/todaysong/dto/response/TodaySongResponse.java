@@ -24,14 +24,17 @@ public final class TodaySongResponse {
     public record EmojiItem(
             @Schema(example = "happy") String emojiId,
             @Schema(example = "행복해") String label,
+            @Schema(description = "기분 이모지 이미지 URL") String assetUrl,
             @Schema(description = "1부터 시작하는 표시 순서", example = "1") int sortOrder,
-            @Schema(description = "앱에서 입력값과 정확히 일치하는 항목을 찾는 데 사용하는 키워드") List<EmojiKeyword> keywords
+            @Schema(description = "앱에서 기분을 검색하는 데 사용하는 키워드") List<EmojiKeyword> keywords
     ) {
         public static EmojiItem from(MoodEmoji emoji) {
             List<EmojiKeyword> keywords = emoji.getKeywords().stream()
                     .map(keyword -> new EmojiKeyword(keyword.keyword(), keyword.weight(), keyword.hint()))
                     .toList();
-            return new EmojiItem(emoji.getEmojiId(), emoji.getLabel(), emoji.getSortOrder(), keywords);
+            return new EmojiItem(
+                    emoji.getEmojiId(), emoji.getLabel(), emoji.getAssetUrl(), emoji.getSortOrder(), keywords
+            );
         }
     }
 
@@ -42,6 +45,7 @@ public final class TodaySongResponse {
             String albumCoverUrl,
             String emojiId,
             String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
             Instant expiresAt
     ) {
         public static Created from(TodaySong song) {
@@ -50,6 +54,7 @@ public final class TodaySongResponse {
                     song.getTrack().getAlbumImageUrl(),
                     song.getMoodEmoji().getEmojiId(),
                     song.getMoodEmoji().getLabel(),
+                    song.getMoodEmoji().getAssetUrl(),
                     song.getExpiresAt()
             );
         }
@@ -76,6 +81,7 @@ public final class TodaySongResponse {
             int clipStartMs,
             String emojiId,
             String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
             Instant createdAt,
             Instant expiresAt,
             @JsonProperty("isMine") boolean isMine,
@@ -98,6 +104,7 @@ public final class TodaySongResponse {
                     song.getClipStartMs(),
                     song.getMoodEmoji().getEmojiId(),
                     song.getMoodEmoji().getLabel(),
+                    song.getMoodEmoji().getAssetUrl(),
                     song.getCreatedAt(),
                     song.getExpiresAt(),
                     summary != null,
@@ -119,6 +126,7 @@ public final class TodaySongResponse {
             String albumCoverUrl,
             String emojiId,
             String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
             Instant createdAt,
             Instant expiresAt,
             SlotSource source,
@@ -128,7 +136,8 @@ public final class TodaySongResponse {
             Member member = song.getMember();
             return new Slot(
                     song.getId(), new Author(member.getId(), member.getNickname(), profileImageUrl),
-                    song.getTrack().getAlbumImageUrl(), song.getMoodEmoji().getEmojiId(), song.getMoodEmoji().getLabel(),
+                    song.getTrack().getAlbumImageUrl(), song.getMoodEmoji().getEmojiId(),
+                    song.getMoodEmoji().getLabel(), song.getMoodEmoji().getAssetUrl(),
                     song.getCreatedAt(), song.getExpiresAt(), source, source == SlotSource.FOLLOWING
             );
         }

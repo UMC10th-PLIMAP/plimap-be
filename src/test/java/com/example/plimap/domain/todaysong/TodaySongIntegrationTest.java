@@ -228,6 +228,9 @@ class TodaySongIntegrationTest {
                 "neutral", "relaxed", "soft", "sleepy", "blank", "need_comfort", "relieved", "exhausted",
                 "sentimental", "lonely", "nostalgic", "frustrated", "sad", "hurt", "angry", "anxious"
         );
+        assertThat(response.emojis()).allSatisfy(emoji -> assertThat(emoji.assetUrl()).isEqualTo(
+                "https://storage.googleapis.com/plimap-prod-profile-images/mood-emojis/v1/" + emoji.emojiId() + ".svg"
+        ));
         assertThat(response.emojis().stream().mapToInt(emoji -> emoji.keywords().size()).sum()).isEqualTo(223);
         assertThat(response.emojis().getFirst().keywords()).contains(new EmojiKeyword("행복", 3, "기분이 좋은"));
         assertThat(response.emojis().stream()
@@ -237,7 +240,7 @@ class TodaySongIntegrationTest {
     }
 
     @Test
-    void 키워드를_바꾸거나_기분을_비활성화하면_목록_버전이_바뀐다() {
+    void 키워드나_이미지_URL을_바꾸거나_기분을_비활성화하면_목록_버전이_바뀐다() {
         // given
         String initialVersion = queryService.getMoodEmojis().version();
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -245,6 +248,12 @@ class TodaySongIntegrationTest {
         // when, then
         transaction.executeWithoutResult(status -> {
             jdbcTemplate.update("UPDATE emotion_keyword SET weight = 2 WHERE emoji_id = 'HAPPY' AND keyword = '행복'");
+            assertThat(queryService.getMoodEmojis().version()).isNotEqualTo(initialVersion);
+            status.setRollbackOnly();
+        });
+        transaction.executeWithoutResult(status -> {
+            jdbcTemplate.update("UPDATE emotion_emoji SET asset_url = ? WHERE emoji_id = 'HAPPY'",
+                    "https://example.com/happy-v2.svg");
             assertThat(queryService.getMoodEmojis().version()).isNotEqualTo(initialVersion);
             status.setRollbackOnly();
         });
@@ -276,10 +285,14 @@ class TodaySongIntegrationTest {
         var detail = queryService.getTodaySong(viewer, created.todaySongId());
         assertThat(detail.emojiId()).isEqualTo("sun");
         assertThat(detail.moodLabel()).isEqualTo("행복");
-        assertThat(queryService.getHomeSlots(author).myTodaySong().emojiId()).isEqualTo("sun");
+        assertThat(detail.moodAssetUrl()).isEqualTo("https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.2/assets/72x72/2600.png");
+        var mySlot = queryService.getHomeSlots(author).myTodaySong();
+        assertThat(mySlot.emojiId()).isEqualTo("sun");
+        assertThat(mySlot.moodAssetUrl()).isEqualTo(detail.moodAssetUrl());
         assertThat(queryService.getHomeSlots(viewer).slots()).singleElement().satisfies(slot -> {
             assertThat(slot.emojiId()).isEqualTo("sun");
             assertThat(slot.moodLabel()).isEqualTo("행복");
+            assertThat(slot.moodAssetUrl()).isEqualTo(detail.moodAssetUrl());
         });
         assertSongError(() -> commandService.createTodaySong(viewer,
                         new TodaySongRequest.Create(request.itunesTrackId(), 10_000, "sun")),

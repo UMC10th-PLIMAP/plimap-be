@@ -34,7 +34,7 @@
 |  | magazine_sync_state | 매거진 동기화 시각·결과 |
 | **todaysong** | today_song | 회원별 오늘의 곡·재생 구간·기분·게시 상태 |
 |  | today_song_reaction | 회원별 오늘의 곡 반응과 최초 반응·변경 시각 |
-|  | emotion_emoji | 기분 이모지 ID·표시 이름·순서·활성 상태 |
+|  | emotion_emoji | 기분 이모지 ID·표시 이름·이미지 URL·순서·활성 상태 |
 |  | emotion_keyword | 기분 이모지별 검색 키워드·가중치·설명 |
 | **pin** | pin | 장소별 곡에 등록한 PIN과 공개 여부 |
 |  | tag | PIN 소개 태그 목록 |
@@ -1216,6 +1216,7 @@ CREATE TABLE emotion_emoji
 (
     emoji_id    VARCHAR(32) NOT NULL,
     label       VARCHAR(20) NOT NULL,
+    asset_url   VARCHAR(255) NOT NULL,
     sort_order  INTEGER     NOT NULL,
     is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
