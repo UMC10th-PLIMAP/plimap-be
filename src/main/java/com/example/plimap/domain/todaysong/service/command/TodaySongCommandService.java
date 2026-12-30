@@ -9,6 +9,8 @@ public interface TodaySongCommandService {
 
     TodaySongResponse.MyReaction react(Long memberId, Long todaySongId, TodaySongRequest.Reaction request);
 
+    void recordView(Long viewerId, Long todaySongId);
+
     void archiveTodaySong(Long memberId, Long todaySongId);
 
     void deleteTodaySong(Long memberId, Long todaySongId);

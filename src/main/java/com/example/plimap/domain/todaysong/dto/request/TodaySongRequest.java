@@ -43,7 +43,7 @@ public final class TodaySongRequest {
             @Pattern(regexp = "[^\\x00]*", message = "기분 검색어에 허용되지 않는 문자가 포함되어 있습니다.")
             String searchKeyword,
             @NotBlank(message = "기분 이모지를 선택해 주세요.")
-            @Schema(example = "sun")
+            @Schema(example = "happy")
             String emojiId
     ) {
         public Create {

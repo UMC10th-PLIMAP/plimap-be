@@ -4,7 +4,8 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse;
 
 public interface TodaySongQueryService {
 
-    TodaySongResponse.EmojiList getMoodEmojis(Long memberId);
+    TodaySongResponse.EmojiList getMoodEmojis();
+
     TodaySongResponse.HomeSlots getHomeSlots(Long memberId);
 
     TodaySongResponse.Detail getTodaySong(Long memberId, Long todaySongId);
