@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 저장소 전역의 공통 작업 지침은 루트 `AGENTS.md`를 기준으로 합니다. 이 문서는 Claude Code용 보충 안내이며, 내용이 충돌하면 `AGENTS.md`와 변경 범위에 해당하는 `docs/` 문서를 우선합니다.
 
+@AGENTS.md
+
 ## 프로젝트 개요
 
 PLIMAP은 음악과 장소를 연결해 지도 위에 기록하고 공유하는 서비스의 백엔드 API입니다. Java 21 + Spring Boot 4.1 기반이며, PostgreSQL + PostGIS(Hibernate Spatial), Redis, Supabase Storage를 사용합니다.

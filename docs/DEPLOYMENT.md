@@ -330,6 +330,12 @@ Bucket 생성·정책 변경 명령은 일상 배포 절차에 포함하지 않�
 
 Public Access Prevention 조직 정책이 강제되어 있다면 공개 URL 방식은 사용할 수 없습니다. 이 경우 정책을 임의로 우회하지 말고 signed URL 또는 프록시 제공 방식으로 별도 설계를 변경합니다.
 
+### 오늘의 곡 기분 이미지
+
+기분 24종의 Figma SVG는 PLIMAP 공개 이미지 버킷의 `mood-emojis/v1/`에 `emojiId`와 같은 이름으로 둡니다. 앱에 제공하는 공개 URL은 `emotion_emoji.asset_url`에 저장합니다. 기분 목록의 `assetUrl`과 등록·홈·상세의 `moodAssetUrl`에서 이 주소를 반환합니다.
+
+이미지를 교체할 때는 새 경로에 올리고 DB의 URL을 변경합니다. 목록의 이미지 URL이 바뀌면 ETag도 갱신됩니다.
+
 ### 승인 배포 흐름
 
 1. `main` push에 대한 `PLIMAP CI`가 Gradle build와 test, PowerShell 구문 검증을 수행합니다.

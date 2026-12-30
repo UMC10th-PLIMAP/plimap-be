@@ -1,8 +1,8 @@
 package com.example.plimap.domain.todaysong.dto.response;
 
 import com.example.plimap.domain.member.entity.Member;
+import com.example.plimap.domain.todaysong.entity.MoodEmoji;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
-import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.track.entity.Track;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -17,29 +17,35 @@ public final class TodaySongResponse {
     }
 
     public record EmojiList(
-            @Schema(description = "표시 순서 오름차순으로 정렬된 기분 이모지 목록") List<EmojiItem> emojis,
-            @Schema(description = "회원의 최근 선택 이모지 ID. 등록 최신순으로 중복 없이 최대 4개") List<String> recentEmojiIds
+            @Schema(description = "이모지 목록과 검색 키워드의 버전") String version,
+            @Schema(description = "표시 순서 오름차순으로 정렬된 활성 기분 이모지 목록") List<EmojiItem> emojis
     ) {}
 
     public record EmojiItem(
-            @Schema(example = "sun") String emojiId,
-            @Schema(example = "행복") String label,
-            String imageUrl,
-            @Schema(description = "1부터 시작하는 표시 순서", example = "1") int displayOrder,
-            @Schema(description = "라벨과 함께 앱의 검색에 사용하는 유사 감정 단어") List<String> keywords
+            @Schema(example = "happy") String emojiId,
+            @Schema(example = "행복해") String label,
+            @Schema(description = "기분 이모지 이미지 URL") String assetUrl,
+            @Schema(description = "1부터 시작하는 표시 순서", example = "1") int sortOrder,
+            @Schema(description = "앱에서 기분을 검색하는 데 사용하는 키워드") List<EmojiKeyword> keywords
     ) {
         public static EmojiItem from(MoodEmoji emoji) {
+            List<EmojiKeyword> keywords = emoji.getKeywords().stream()
+                    .map(keyword -> new EmojiKeyword(keyword.keyword(), keyword.weight(), keyword.hint()))
+                    .toList();
             return new EmojiItem(
-                    emoji.getEmojiId(), emoji.getLabel(), emoji.getImageUrl(), emoji.getDisplayOrder(), emoji.getKeywords()
+                    emoji.getEmojiId(), emoji.getLabel(), emoji.getAssetUrl(), emoji.getSortOrder(), keywords
             );
         }
     }
+
+    public record EmojiKeyword(String keyword, int weight, @Schema(nullable = true) String hint) {}
 
     public record Created(
             Long todaySongId,
             String albumCoverUrl,
             String emojiId,
             String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
             Instant expiresAt
     ) {
         public static Created from(TodaySong song) {
@@ -48,6 +54,7 @@ public final class TodaySongResponse {
                     song.getTrack().getAlbumImageUrl(),
                     song.getMoodEmoji().getEmojiId(),
                     song.getMoodEmoji().getLabel(),
+                    song.getMoodEmoji().getAssetUrl(),
                     song.getExpiresAt()
             );
         }
@@ -74,6 +81,7 @@ public final class TodaySongResponse {
             int clipStartMs,
             String emojiId,
             String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
             Instant createdAt,
             Instant expiresAt,
             @JsonProperty("isMine") boolean isMine,
@@ -96,6 +104,7 @@ public final class TodaySongResponse {
                     song.getClipStartMs(),
                     song.getMoodEmoji().getEmojiId(),
                     song.getMoodEmoji().getLabel(),
+                    song.getMoodEmoji().getAssetUrl(),
                     song.getCreatedAt(),
                     song.getExpiresAt(),
                     summary != null,
@@ -106,10 +115,27 @@ public final class TodaySongResponse {
     }
 
     public record HomeSlots(
-            @Schema(description = "내 활성 오늘의 곡. 활성 곡이 없으면 null", nullable = true) Created myTodaySong,
+            @Schema(description = "내 활성 오늘의 곡. 활성 곡이 없으면 null", nullable = true) MySlot myTodaySong,
             @Schema(description = "오늘의 곡을 지금 등록할 수 있는지 여부") boolean canRegister,
-            @Schema(description = "화면 노출 및 상세 스와이프 순서로 정렬한 타인 슬롯. 최대 9개") List<Slot> slots
+            @Schema(description = "화면 노출 및 상세 스와이프 순서로 정렬한 타인 슬롯. 팔로잉은 모두 포함하며 9개 미만이면 최대 9개까지 채움")
+            List<Slot> slots
     ) {}
+
+    public record MySlot(
+            Long todaySongId,
+            String albumCoverUrl,
+            String emojiId,
+            String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
+            Instant expiresAt,
+            @JsonProperty("isViewed") @Schema(description = "조회자가 내 곡의 상세를 봤는지 여부") boolean isViewed
+    ) {
+        public static MySlot from(TodaySong song, boolean isViewed) {
+            return new MySlot(song.getId(), song.getTrack().getAlbumImageUrl(),
+                    song.getMoodEmoji().getEmojiId(), song.getMoodEmoji().getLabel(),
+                    song.getMoodEmoji().getAssetUrl(), song.getExpiresAt(), isViewed);
+        }
+    }
 
     public record Slot(
             Long todaySongId,
@@ -117,17 +143,20 @@ public final class TodaySongResponse {
             String albumCoverUrl,
             String emojiId,
             String moodLabel,
+            @Schema(description = "등록된 기분 이모지의 이미지 URL") String moodAssetUrl,
             Instant createdAt,
             Instant expiresAt,
             SlotSource source,
-            @JsonProperty("isFollowing") boolean isFollowing
+            @JsonProperty("isFollowing") boolean isFollowing,
+            @JsonProperty("isViewed") @Schema(description = "조회자가 이 곡의 상세를 봤는지 여부") boolean isViewed
     ) {
-        public static Slot from(TodaySong song, String profileImageUrl, SlotSource source) {
+        public static Slot from(TodaySong song, String profileImageUrl, SlotSource source, boolean isViewed) {
             Member member = song.getMember();
             return new Slot(
                     song.getId(), new Author(member.getId(), member.getNickname(), profileImageUrl),
-                    song.getTrack().getAlbumImageUrl(), song.getMoodEmoji().getEmojiId(), song.getMoodEmoji().getLabel(),
-                    song.getCreatedAt(), song.getExpiresAt(), source, source == SlotSource.FOLLOWING
+                    song.getTrack().getAlbumImageUrl(), song.getMoodEmoji().getEmojiId(),
+                    song.getMoodEmoji().getLabel(), song.getMoodEmoji().getAssetUrl(),
+                    song.getCreatedAt(), song.getExpiresAt(), source, source == SlotSource.FOLLOWING, isViewed
             );
         }
     }
