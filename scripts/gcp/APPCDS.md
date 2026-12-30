@@ -4,7 +4,7 @@
 
 서버가 처음 시작할 때 읽는 애플리케이션·라이브러리 클래스 정보 일부를 미리 정리한 archive로 재사용합니다. 첫 API 응답과 첫 화면 대기를 줄일 수 있는지 검증하기 위한 첫 개선 후보입니다. 설정 추가만으로 개선 효과가 입증되는 것은 아닙니다.
 
-첫 AppCDS 변경은 이미지 생성, 실제 archive 사용 검증과 동일 조건 비교를 준비했습니다. 후속 startup 검사·Spring AOT·최종 조합 실험은 [순차 실험 절차](STARTUP_EXPERIMENTS.md)를 따릅니다. 공통 이미지는 prod AOT 생성물도 포함하지만 기본 AOT OFF입니다. 명시적으로 선택한 AOT+AppCDS 조합에서는 같은 archive의 실제 사용을 검증하고 `-Xshare:on`으로 fallback을 막습니다. Java 21을 유지하며 Native Image·lazy initialization은 적용하지 않습니다.
+Dev와 Prod의 일상 배포는 `baseline` 타깃을 사용합니다. 아래 실험용 `runtime` 타깃은 AppCDS archive와 prod 전용 AOT 생성물을 포함합니다. AOT는 기본 OFF이며 두 기법을 함께 켜면 `-Xshare:on`으로 archive 사용을 요구합니다. 후속 조합은 [순차 실험 절차](STARTUP_EXPERIMENTS.md)를 따릅니다.
 
 ## 이미지 구성과 학습 격리
 
@@ -41,7 +41,7 @@ docker build --platform=linux/amd64 --tag plimap-appcds:local .
 
 기본 결과 폴더는 `build/appcds-validation-<임의값>`이며 `-ResultDirectory`로 다른 새 경로를 선택할 수 있습니다. `clean`은 `build` 결과를 지우므로 보존할 증거는 별도 연구 폴더로 복사합니다. 로그에는 클래스 이름과 가짜 검증 설정만 있고 응답 본문·쿠키·토큰은 저장하지 않습니다.
 
-로컬 READY 시간은 공유 개발 PC, 기능 검증용 설정과 클래스 로딩 진단 로그의 영향을 받습니다. 운영 개선 결과로 인용하지 않습니다. 외부 OAuth/GCS의 실제 쓰기 동작은 이 검증에 포함하지 않습니다. CI의 `AppCDS image and application archive` job도 같은 검증을 수행합니다.
+로컬 READY 시간은 공유 개발 PC, 기능 검증용 설정과 클래스 로딩 진단 로그의 영향을 받습니다. 운영 개선 결과로 인용하지 않습니다. 외부 OAuth/GCS의 실제 쓰기 동작은 이 검증에 포함하지 않습니다.
 
 ## 실행 모드와 실패 판별
 
@@ -58,22 +58,9 @@ docker build --platform=linux/amd64 --tag plimap-appcds:local .
 
 기본 entrypoint는 전체 class-load 로그를 켜지 않습니다. 운영 본 측정에서 상세 진단을 추가하면 시작 오버헤드가 달라질 수 있으므로 모든 비교군에서 같은 설정을 사용하거나 별도 진단 기동으로 분리합니다. 임의의 `JAVA_TOOL_OPTIONS`로 classpath·archive를 바꾸거나 추가 agent를 주입한 실행은 기본 실험 조건과 구분합니다.
 
-## Prod 배포 준비와 설정 유지
+## 실험 배포 준비
 
-기존 `main` CI 성공 → production Environment 승인 → 후보 revision 검증 → 트래픽 전환 절차를 유지합니다. PR 생성이나 브랜치 push만으로 Prod를 배포하지 않습니다.
-
-Prod 워크플로에서 다음 GitHub Variables를 읽습니다.
-
-| 변수 | 미설정 시 기본값 | 역할 |
-|---|---|---|
-| `PROD_APP_CDS_ENABLED` | `true` | 이미지에 포함된 애플리케이션 archive 선택 |
-| `PROD_STARTUP_MONITORING_ENABLED` | `true` | 기존 started/READY·단계 요약 계측 유지 |
-
-두 변수는 `true`/`false`만 허용됩니다. 수동 `deploy-prod.ps1`은 `-AppCdsEnabled true`가 기본이며, 시작 계측은 기존 동작을 유지해 `false`가 기본입니다. 수동 실험 배포에서는 `-StartupMonitoringEnabled true`를 명시합니다. 두 값은 env-vars-file과 배포 결과 JSON·Actions summary에 남습니다. 배포의 env-vars-file 교체로 이전 수동 계측 플래그가 사라지는 문제를 방지합니다.
-
-Dev도 기본 Docker 이미지를 빌드하므로 AppCDS를 사용합니다. Dev 시작 계측 기본값은 기존 애플리케이션 설정인 false를 유지합니다.
-
-배포 전에는 로컬/CI 성공과 실제 archive 로딩을 확인하고 배포 후에는 새 revision의 실제 환경변수·image digest·Java 버전·archive mapping을 확인합니다. GitHub Variable 변경만으로 실행 중인 revision이 바뀌지는 않습니다. 새 배포가 필요합니다.
+Cloud Run에서 재검증하려면 별도 `runtime` 이미지를 빌드하고 승인된 배포 절차를 따릅니다. 실험 배포 시 선택한 `-AppCdsEnabled` 값과 `-StartupMonitoringEnabled true`를 명시합니다. 배포 후에는 해당 revision의 실행 digest, 환경변수, Java 버전과 archive 사용 로그를 확인합니다.
 
 ## 비교 조건: 패키징 효과와 AppCDS 효과 분리
 
@@ -83,7 +70,7 @@ Dev도 기본 Docker 이미지를 빌드하므로 AppCDS를 사용합니다. Dev
 | 같은 신규 이미지 + AppCDS OFF | 추출 실행 구조의 대조군 |
 | 같은 신규 이미지 + AppCDS ON | OFF 대비 애플리케이션 archive의 효과 |
 
-기존 fat JAR 대조 이미지가 더 필요하면 같은 commit과 고정 JRE에서 `docker build --target baseline --tag plimap-fatjar:local .`로 만들 수 있습니다. 기본 빌드는 마지막 `runtime` stage입니다. baseline stage는 추가 JVM 로그와 AppCDS entrypoint가 없으므로 이 차이를 기록합니다.
+같은 commit과 고정 JRE에서 `docker build --target baseline --tag plimap-fatjar:local .`로 fat JAR 대조 이미지를 만듭니다. 로컬에서 `--target`을 생략하면 마지막 `runtime` 타깃을 빌드합니다. 패키징을 비교할 때는 JVM 로그와 실행 방식의 차이도 기록합니다.
 
 순수 AppCDS 효과는 **동일 신규 이미지의 OFF 대 ON**으로 비교합니다. 기존 기준선과 신규 ON을 바로 비교한 결과에는 패키징 효과 등이 함께 포함될 수 있습니다. 기존 표본을 삭제하거나 새 표본으로 덮어쓰지 않습니다. DB 데이터나 외부 의존성 상태 차이도 보존합니다.
 
@@ -102,7 +89,7 @@ Dev도 기본 Docker 이미지를 빌드하므로 AppCDS를 사용합니다. Dev
 
 ## 복구
 
-같은 이미지에서 애플리케이션 archive만 끄려면 승인된 다음 배포의 `PROD_APP_CDS_ENABLED=false`를 사용합니다. 시작 계측은 비교를 위해 true를 유지할 수 있습니다. 이는 추출 구조 대조군이며 기존 fat JAR 구조로 돌아가는 것은 아닙니다. 즉시 운영 복구가 필요하면 기존 승인 절차로 이전 정상 revision을 복구합니다. 프로브·인증·스키마 검증을 약하게 만드는 복구는 하지 않습니다.
+실험용 `runtime` 이미지에서 archive만 끄고 비교할 때는 승인된 배포에서 `-AppCdsEnabled false`를 사용합니다. 일상 배포로 돌아갈 때는 `baseline` 이미지를 사용하고, 즉시 복구가 필요하면 기존 승인 절차로 이전 정상 revision을 복구합니다.
 
 ## 공식 근거
 
