@@ -8,6 +8,7 @@ import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.SlotSo
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.entity.TodaySongReaction;
 import com.example.plimap.domain.todaysong.entity.TodaySongReactionId;
+import com.example.plimap.domain.todaysong.entity.TodaySongViewId;
 import com.example.plimap.domain.todaysong.enums.MoodEmoji;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.exception.TodaySongErrorCode;
@@ -16,6 +17,7 @@ import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepositor
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
+import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository.SlotRow;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongReactionQueryRepository;
 import com.example.plimap.domain.todaysong.service.query.TodaySongQueryService;
 import com.example.plimap.global.external.storage.ProfileImageStorage;
@@ -23,8 +25,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -40,8 +42,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class TodaySongQueryServiceImpl implements TodaySongQueryService {
 
-    private static final int SLOT_LIMIT = 9;
+    private static final int SLOT_FILL_TARGET = 9;
     private static final int RECENT_MOOD_LIMIT = 4;
+    private static final Comparator<SelectedSlot> SLOT_DISPLAY_ORDER = Comparator
+            .comparingInt(SelectedSlot::displayGroup)
+            .thenComparing(SelectedSlot::viewedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(slot -> slot.song().getCreatedAt(), Comparator.reverseOrder())
+            .thenComparing(slot -> slot.song().getId(), Comparator.reverseOrder());
 
     private final TodaySongRepository todaySongRepository;
     private final TodaySongQueryRepository slotQueryRepository;
@@ -77,24 +84,30 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
                         memberId, TodaySongStatus.ARCHIVED, TodaySong.registrationDayStart(now)
                 );
 
-        List<SelectedSlot> slots = new ArrayList<>(SLOT_LIMIT);
-        appendSlots(slots, slotQueryRepository.findFollowingSlots(memberId, now, SLOT_LIMIT), SlotSource.FOLLOWING);
-        if (slots.size() < SLOT_LIMIT) {
-            List<TodaySong> recommendations = findRecommendations(memberId, now, slots);
-            appendSlots(slots, recommendations, SlotSource.GENRE_RECOMMENDATION);
+        List<SelectedSlot> slots = new ArrayList<>(SLOT_FILL_TARGET);
+        appendSlots(slots, slotQueryRepository.findFollowingSlots(memberId, now), SlotSource.FOLLOWING);
+        if (slots.size() < SLOT_FILL_TARGET) {
+            appendSlots(slots, findUnreadRecommendations(memberId, now, slots), SlotSource.GENRE_RECOMMENDATION);
         }
-        if (slots.size() < SLOT_LIMIT) {
-            List<TodaySong> recent = slotQueryRepository.findRecentSlots(
-                    memberId, now, selectedMemberIds(slots), SLOT_LIMIT - slots.size()
+        if (slots.size() < SLOT_FILL_TARGET) {
+            List<SlotRow> recent = slotQueryRepository.findUnreadRecentSlots(
+                    memberId, now, selectedMemberIds(slots), SLOT_FILL_TARGET - slots.size()
             );
             appendSlots(slots, recent, SlotSource.RECENT);
         }
-        Set<Long> viewedSongIds = findViewedSongIds(memberId, myTodaySong, slots);
+        if (slots.size() < SLOT_FILL_TARGET) {
+            List<SlotRow> viewed = slotQueryRepository.findRecentlyViewedSlots(
+                    memberId, now, selectedMemberIds(slots), SLOT_FILL_TARGET - slots.size()
+            );
+            appendSlots(slots, viewed, SlotSource.RECENT);
+        }
         TodaySongResponse.MySlot mySlot = myTodaySong == null ? null
-                : TodaySongResponse.MySlot.from(myTodaySong, viewedSongIds.contains(myTodaySong.getId()));
+                : TodaySongResponse.MySlot.from(myTodaySong,
+                        viewRepository.existsById(new TodaySongViewId(myTodaySong.getId(), memberId)));
         List<Slot> responseSlots = slots.stream()
+                .sorted(SLOT_DISPLAY_ORDER)
                 .map(slot -> Slot.from(slot.song(), profileUrl(slot.song().getMember()), slot.source(),
-                        viewedSongIds.contains(slot.song().getId())))
+                        slot.viewedAt() != null))
                 .toList();
         return new TodaySongResponse.HomeSlots(mySlot, canRegister, responseSlots);
     }
@@ -157,10 +170,10 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
         return profileImageStorage.getPublicUrlOrNull(member.getProfileImageObjectKey());
     }
 
-    private List<TodaySong> findRecommendations(Long memberId, Instant now, List<SelectedSlot> slots) {
+    private List<SlotRow> findUnreadRecommendations(Long memberId, Instant now, List<SelectedSlot> slots) {
         try {
-            return slotQueryRepository.findGenreRecommendedSlots(
-                    memberId, now, selectedMemberIds(slots), SLOT_LIMIT - slots.size()
+            return slotQueryRepository.findUnreadGenreRecommendedSlots(
+                    memberId, now, selectedMemberIds(slots), SLOT_FILL_TARGET - slots.size()
             );
         } catch (DataAccessException exception) {
             log.warn("오늘의 곡 장르 추천 조회에 실패해 최근 등록순으로 채웁니다.", exception);
@@ -168,9 +181,9 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
         }
     }
 
-    private void appendSlots(List<SelectedSlot> slots, List<TodaySong> songs, SlotSource source) {
-        for (TodaySong song : songs) {
-            slots.add(new SelectedSlot(song, source));
+    private void appendSlots(List<SelectedSlot> slots, List<SlotRow> rows, SlotSource source) {
+        for (SlotRow row : rows) {
+            slots.add(new SelectedSlot(row.song(), source, row.viewedAt()));
         }
     }
 
@@ -178,16 +191,12 @@ public class TodaySongQueryServiceImpl implements TodaySongQueryService {
         return slots.stream().map(slot -> slot.song().getMember().getId()).toList();
     }
 
-    private Set<Long> findViewedSongIds(Long viewerId, TodaySong myTodaySong, List<SelectedSlot> slots) {
-        List<Long> songIds = new ArrayList<>(slots.size() + 1);
-        if (myTodaySong != null) {
-            songIds.add(myTodaySong.getId());
+    private record SelectedSlot(TodaySong song, SlotSource source, Instant viewedAt) {
+        private int displayGroup() {
+            if (viewedAt != null) {
+                return 2;
+            }
+            return source == SlotSource.FOLLOWING ? 0 : 1;
         }
-        for (SelectedSlot slot : slots) {
-            songIds.add(slot.song().getId());
-        }
-        return songIds.isEmpty() ? Set.of() : viewRepository.findViewedSongIds(viewerId, songIds);
     }
-
-    private record SelectedSlot(TodaySong song, SlotSource source) {}
 }

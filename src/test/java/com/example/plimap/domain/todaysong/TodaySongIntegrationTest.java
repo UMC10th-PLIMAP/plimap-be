@@ -253,7 +253,7 @@ class TodaySongIntegrationTest {
     }
 
     @Test
-    void 팔로잉과_장르가_일치하는_곡을_우선하고_장르가_일치하지_않는_곡은_최신순으로_채운다() {
+    void 장르_추천을_먼저_뽑고_선정된_안_읽은_비팔로잉_곡은_합쳐서_등록_최신순으로_표시한다() {
         // given
         Long viewer = createMemberForSongFixture();
         Long olderFollowing = createMemberForSongFixture();
@@ -304,13 +304,14 @@ class TodaySongIntegrationTest {
         var home = queryService.getHomeSlots(viewer);
 
         // then
-        List<Long> expected = new ArrayList<>(List.of(newerFollowing, olderFollowing, twoGenres, oneGenre));
+        List<Long> expected = new ArrayList<>(List.of(newerFollowing, olderFollowing));
         expected.addAll(recentMembers.subList(0, 5));
+        expected.addAll(List.of(oneGenre, twoGenres));
         assertThat(home.slots()).extracting(slot -> slot.author().memberId()).containsExactlyElementsOf(expected);
         assertThat(home.slots()).extracting(Slot::source).containsExactly(
-                SlotSource.FOLLOWING, SlotSource.FOLLOWING, SlotSource.GENRE_RECOMMENDATION,
-                SlotSource.GENRE_RECOMMENDATION, SlotSource.RECENT, SlotSource.RECENT, SlotSource.RECENT,
-                SlotSource.RECENT, SlotSource.RECENT
+                SlotSource.FOLLOWING, SlotSource.FOLLOWING, SlotSource.RECENT, SlotSource.RECENT,
+                SlotSource.RECENT, SlotSource.RECENT, SlotSource.RECENT,
+                SlotSource.GENRE_RECOMMENDATION, SlotSource.GENRE_RECOMMENDATION
         );
         assertThat(home.slots().getFirst().todaySongId()).isEqualTo(duplicateId);
     }
@@ -346,7 +347,7 @@ class TodaySongIntegrationTest {
     }
 
     @Test
-    void 상세_미리_조회로는_읽음이_되지_않고_기록한_내_곡과_타인_곡만_같은_순서에서_읽음이_된다() {
+    void 상세_미리_조회는_읽음에서_제외하고_다시_본_시각은_다음_목록_조회부터_반영한다() {
         // given
         Long viewer = createMemberForSongFixture();
         Long newerAuthor = createMemberForSongFixture();
@@ -362,9 +363,14 @@ class TodaySongIntegrationTest {
         queryService.getTodaySong(viewer, newerSongId);
         queryService.getTodaySong(viewer, ownSongId);
         var before = queryService.getHomeSlots(viewer);
-        commandService.recordView(viewer, newerSongId);
         commandService.recordView(viewer, ownSongId);
+        commandService.recordView(viewer, newerSongId);
         when(clock.instant()).thenReturn(HOME_SLOT_TIME.plusSeconds(1));
+        var afterFirstView = queryService.getHomeSlots(viewer);
+        commandService.recordView(viewer, olderSongId);
+        assertThat(queryService.getHomeSlots(viewer).slots()).extracting(Slot::todaySongId)
+                .containsExactly(olderSongId, newerSongId);
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plusSeconds(2));
         commandService.recordView(viewer, newerSongId);
         var after = queryService.getHomeSlots(viewer);
 
@@ -373,12 +379,76 @@ class TodaySongIntegrationTest {
         assertThat(before.slots()).extracting(Slot::todaySongId).containsExactly(newerSongId, olderSongId);
         assertThat(before.slots()).extracting(Slot::source).containsOnly(SlotSource.RECENT);
         assertThat(before.slots()).extracting(Slot::isViewed).containsExactly(false, false);
+        assertThat(afterFirstView.slots()).extracting(Slot::todaySongId).containsExactly(olderSongId, newerSongId);
+        assertThat(afterFirstView.slots()).extracting(Slot::isViewed).containsExactly(false, true);
         assertThat(after.myTodaySong().isViewed()).isTrue();
         assertThat(after.slots()).extracting(Slot::todaySongId).containsExactly(newerSongId, olderSongId);
-        assertThat(after.slots()).extracting(Slot::isViewed).containsExactly(true, false);
+        assertThat(after.slots()).extracting(Slot::isViewed).containsExactly(true, true);
         assertThat(viewRepository.findById(new TodaySongViewId(newerSongId, viewer)))
-                .hasValueSatisfying(view -> assertThat(view.getViewedAt()).isEqualTo(HOME_SLOT_TIME));
+                .hasValueSatisfying(view -> assertThat(view.getViewedAt()).isEqualTo(HOME_SLOT_TIME.plusSeconds(2)));
         assertThat(queryService.getHomeSlots(otherViewer).slots()).allMatch(slot -> !slot.isViewed());
+    }
+
+    @Test
+    void 팔로잉이_아홉_곡을_넘어도_모두_표시하고_비팔로잉은_제외한다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        var request = prepareTrack(488_004L, "all-following-slots");
+        List<Long> followingSongs = new ArrayList<>();
+        for (int secondsAgo = 1; secondsAgo <= 10; secondsAgo++) {
+            Long following = createMemberForSongFixture();
+            jdbcTemplate.update("INSERT INTO member_follow (follower_id, following_id) VALUES (?, ?)", viewer, following);
+            followingSongs.add(createSlot(following, request, HOME_SLOT_TIME.minusSeconds(secondsAgo)));
+        }
+        createSlot(createMemberForSongFixture(), request, HOME_SLOT_TIME.minusSeconds(1));
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+        Long viewedSong = followingSongs.removeFirst();
+        commandService.recordView(viewer, viewedSong);
+        followingSongs.add(viewedSong);
+
+        // when
+        var home = queryService.getHomeSlots(viewer);
+
+        // then
+        assertThat(home.slots()).allMatch(Slot::isFollowing)
+                .extracting(Slot::todaySongId).containsExactlyElementsOf(followingSongs);
+        assertThat(home.slots().getLast().isViewed()).isTrue();
+    }
+
+    @Test
+    void 빈칸은_안_읽은_비팔로잉을_먼저_뽑고_모자라면_최근에_읽은_곡으로_채운다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        var request = prepareTrack(488_005L, "viewed-slot-fallback");
+        List<Long> followingSongs = new ArrayList<>();
+        for (int secondsAgo = 1; secondsAgo <= 7; secondsAgo++) {
+            Long following = createMemberForSongFixture();
+            jdbcTemplate.update("INSERT INTO member_follow (follower_id, following_id) VALUES (?, ?)", viewer, following);
+            followingSongs.add(createSlot(following, request, HOME_SLOT_TIME.minusSeconds(secondsAgo)));
+        }
+        Long matchingAuthor = createMemberForSongFixture();
+        addGenre(viewer, "K-POP");
+        addGenre(matchingAuthor, "K-POP");
+        Long earlierView = createSlot(matchingAuthor, request, HOME_SLOT_TIME.minusSeconds(2));
+        Long latestView = createSlot(createMemberForSongFixture(), request, HOME_SLOT_TIME.minusSeconds(3));
+        Long unread = createSlot(createMemberForSongFixture(), request, HOME_SLOT_TIME.minusSeconds(4));
+        Long viewedFollowing = followingSongs.removeFirst();
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+        commandService.recordView(viewer, earlierView);
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plusSeconds(1));
+        commandService.recordView(viewer, viewedFollowing);
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plusSeconds(2));
+        commandService.recordView(viewer, latestView);
+
+        // when
+        var home = queryService.getHomeSlots(viewer);
+
+        // then
+        followingSongs.addAll(List.of(unread, latestView, viewedFollowing));
+        assertThat(home.slots()).hasSize(9).extracting(Slot::todaySongId).containsExactlyElementsOf(followingSongs);
+        assertThat(home.slots().subList(6, 9)).extracting(Slot::source)
+                .containsExactly(SlotSource.RECENT, SlotSource.RECENT, SlotSource.FOLLOWING);
+        assertThat(home.slots().subList(6, 9)).extracting(Slot::isViewed).containsExactly(false, true, true);
     }
 
     @Test
@@ -413,7 +483,8 @@ class TodaySongIntegrationTest {
         unavailableSongs.forEach(songId -> commandService.recordView(viewer, songId));
 
         // then
-        assertThat(viewRepository.findViewedSongIds(viewer, unavailableSongs)).isEmpty();
+        assertThat(viewRepository.findAllById(
+                unavailableSongs.stream().map(songId -> new TodaySongViewId(songId, viewer)).toList())).isEmpty();
     }
 
     @Test
@@ -448,6 +519,24 @@ class TodaySongIntegrationTest {
                 "SELECT count(*) FROM today_song_view WHERE today_song_id = ? AND viewer_id = ?",
                 Long.class, songId, viewer)).isOne();
         assertThat(queryService.getHomeSlots(viewer).slots()).singleElement().matches(Slot::isViewed);
+    }
+
+    @Test
+    void 늦게_저장된_과거_요청은_최신_읽음_시각을_덮어쓰지_않는다() {
+        // given
+        Long viewer = createMemberForSongFixture();
+        Long author = createMemberForSongFixture();
+        Long songId = createSlot(author, prepareTrack(488_006L, "view-late-write"), HOME_SLOT_TIME.minusSeconds(10));
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME.plusSeconds(1));
+        commandService.recordView(viewer, songId);
+
+        // when
+        when(clock.instant()).thenReturn(HOME_SLOT_TIME);
+        commandService.recordView(viewer, songId);
+
+        // then
+        assertThat(viewRepository.findById(new TodaySongViewId(songId, viewer)))
+                .hasValueSatisfying(view -> assertThat(view.getViewedAt()).isEqualTo(HOME_SLOT_TIME.plusSeconds(1)));
     }
 
     @Test

@@ -84,7 +84,7 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
         var target = songQueryRepository.findViewTargetForShare(todaySongId, viewerId);
         Instant viewedAt = clock.instant();
         if (target.isPresent() && target.get().isActiveAt(viewedAt)) {
-            viewRepository.insertIfAbsent(todaySongId, viewerId, viewedAt);
+            viewRepository.upsertLatestView(todaySongId, viewerId, viewedAt);
         }
     }
 

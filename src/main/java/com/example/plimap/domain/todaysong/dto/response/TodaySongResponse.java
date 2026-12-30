@@ -108,7 +108,8 @@ public final class TodaySongResponse {
     public record HomeSlots(
             @Schema(description = "내 활성 오늘의 곡. 활성 곡이 없으면 null", nullable = true) MySlot myTodaySong,
             @Schema(description = "오늘의 곡을 지금 등록할 수 있는지 여부") boolean canRegister,
-            @Schema(description = "화면 노출 및 상세 스와이프 순서로 정렬한 타인 슬롯. 최대 9개") List<Slot> slots
+            @Schema(description = "화면 노출 및 상세 스와이프 순서로 정렬한 타인 슬롯. 팔로잉은 모두 포함하며 9개 미만이면 최대 9개까지 채움")
+            List<Slot> slots
     ) {}
 
     public record MySlot(

@@ -13,9 +13,13 @@ public interface TodaySongQueryRepository {
 
     Optional<TodaySong> findViewTargetForShare(Long todaySongId, Long viewerId);
 
-    List<TodaySong> findFollowingSlots(Long memberId, Instant now, int limit);
+    List<SlotRow> findFollowingSlots(Long memberId, Instant now);
 
-    List<TodaySong> findGenreRecommendedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit);
+    List<SlotRow> findUnreadGenreRecommendedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit);
 
-    List<TodaySong> findRecentSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit);
+    List<SlotRow> findUnreadRecentSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit);
+
+    List<SlotRow> findRecentlyViewedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit);
+
+    record SlotRow(TodaySong song, Instant viewedAt) {}
 }

@@ -18,6 +18,6 @@ public class TodaySongView {
     @EmbeddedId
     private TodaySongViewId id;
 
-    @Column(name = "viewed_at", nullable = false, updatable = false)
+    @Column(name = "viewed_at", nullable = false)
     private Instant viewedAt;
 }

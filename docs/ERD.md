@@ -34,7 +34,7 @@
 |  | magazine_sync_state | 매거진 동기화 시각·결과 |
 | **todaysong** | today_song | 회원별 오늘의 곡·재생 구간·기분·게시 상태 |
 |  | today_song_reaction | 회원별 오늘의 곡 반응과 최초 반응·변경 시각 |
-|  | today_song_view | 조회자별 오늘의 곡 최초 읽음 시각 |
+|  | today_song_view | 조회자별 오늘의 곡 최근 읽음 시각 |
 | **pin** | pin | 장소별 곡에 등록한 PIN과 공개 여부 |
 |  | tag | PIN 소개 태그 목록 |
 |  | pin_tag | PIN과 태그 연결 |

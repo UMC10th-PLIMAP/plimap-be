@@ -5,10 +5,12 @@ import com.example.plimap.domain.member.entity.QMemberFollow;
 import com.example.plimap.domain.member.entity.QMemberGenre;
 import com.example.plimap.domain.member.enums.MemberStatus;
 import com.example.plimap.domain.todaysong.entity.QTodaySong;
+import com.example.plimap.domain.todaysong.entity.QTodaySongView;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
 import com.example.plimap.domain.todaysong.enums.TodaySongStatus;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.global.visibility.Visibility;
+import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.core.types.dsl.NumberExpression;
@@ -29,6 +31,7 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
     private final JPAQueryFactory queryFactory;
     private final QTodaySong song = QTodaySong.todaySong;
     private final QMember author = QMember.member;
+    private final QTodaySongView view = QTodaySongView.todaySongView;
 
     @Override
     public Optional<TodaySong> findVisibleById(Long todaySongId, Long viewerId, Instant now) {
@@ -76,16 +79,14 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
     }
 
     @Override
-    public List<TodaySong> findFollowingSlots(Long memberId, Instant now, int limit) {
+    public List<SlotRow> findFollowingSlots(Long memberId, Instant now) {
         return activeSlots(memberId, now, List.of())
                 .where(isFollowing(memberId))
-                .orderBy(song.createdAt.desc(), song.id.desc())
-                .limit(limit)
                 .fetch();
     }
 
     @Override
-    public List<TodaySong> findGenreRecommendedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit) {
+    public List<SlotRow> findUnreadGenreRecommendedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit) {
         QMemberGenre targetGenre = new QMemberGenre("targetGenre");
         QMemberGenre viewerGenre = new QMemberGenre("viewerGenre");
         NumberExpression<Long> matchedGenreCount = Expressions.numberTemplate(Long.class, "({0})",
@@ -97,26 +98,37 @@ public class TodaySongQueryRepositoryImpl implements TodaySongQueryRepository {
         );
         return activeSlots(memberId, now, excludedMemberIds)
                 // 장르가 일치하지 않는 곡은 최근 등록순 단계에서 채운다.
-                .where(isFollowing(memberId).not(), matchedGenreCount.gt(0L))
+                .where(isFollowing(memberId).not(), view.viewedAt.isNull(), matchedGenreCount.gt(0L))
                 .orderBy(matchedGenreCount.desc(), Expressions.numberTemplate(Double.class, "function('random')").asc())
                 .limit(limit)
                 .fetch();
     }
 
     @Override
-    public List<TodaySong> findRecentSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit) {
+    public List<SlotRow> findUnreadRecentSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit) {
         return activeSlots(memberId, now, excludedMemberIds)
-                .where(isFollowing(memberId).not())
+                .where(isFollowing(memberId).not(), view.viewedAt.isNull())
                 .orderBy(song.createdAt.desc(), song.id.desc())
                 .limit(limit)
                 .fetch();
     }
 
-    private JPAQuery<TodaySong> activeSlots(Long memberId, Instant now, List<Long> excludedMemberIds) {
+    @Override
+    public List<SlotRow> findRecentlyViewedSlots(Long memberId, Instant now, List<Long> excludedMemberIds, int limit) {
+        return activeSlots(memberId, now, excludedMemberIds)
+                .where(isFollowing(memberId).not(), view.viewedAt.isNotNull())
+                .orderBy(view.viewedAt.desc(), song.createdAt.desc(), song.id.desc())
+                .limit(limit)
+                .fetch();
+    }
+
+    private JPAQuery<SlotRow> activeSlots(Long memberId, Instant now, List<Long> excludedMemberIds) {
         QTodaySong newer = new QTodaySong("newerSong");
-        return queryFactory.selectFrom(song)
+        return queryFactory.select(Projections.constructor(SlotRow.class, song, view.viewedAt))
+                .from(song)
                 .join(song.member, author).fetchJoin()
                 .join(song.track).fetchJoin()
+                .leftJoin(view).on(view.id.todaySongId.eq(song.id), view.id.viewerId.eq(memberId))
                 .where(
                         author.id.ne(memberId), author.status.eq(MemberStatus.ACTIVE), author.deletedAt.isNull(),
                         Visibility.memberVisibleTo(author, memberId),
