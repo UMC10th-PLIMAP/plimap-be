@@ -13,6 +13,7 @@ import com.example.plimap.domain.todaysong.exception.TodaySongException;
 import com.example.plimap.domain.todaysong.repository.MoodEmojiRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongReactionRepository;
 import com.example.plimap.domain.todaysong.repository.TodaySongRepository;
+import com.example.plimap.domain.todaysong.repository.TodaySongViewRepository;
 import com.example.plimap.domain.todaysong.repository.query.TodaySongQueryRepository;
 import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.track.dto.request.TrackCommand;
@@ -39,6 +40,7 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
     private final TodaySongQueryRepository songQueryRepository;
     private final TodaySongReactionRepository reactionRepository;
     private final MoodEmojiRepository moodEmojiRepository;
+    private final TodaySongViewRepository viewRepository;
 
     @Override
     public TodaySongResponse.Created createTodaySong(Long memberId, TodaySongRequest.Create request) {
@@ -79,6 +81,15 @@ public class TodaySongCommandServiceImpl implements TodaySongCommandService {
         }
         reactionRepository.upsert(todaySongId, memberId, emoji.name(), now);
         return new TodaySongResponse.MyReaction(emoji.getEmojiId());
+    }
+
+    @Override
+    public void recordView(Long viewerId, Long todaySongId) {
+        var target = songQueryRepository.findViewTargetForShare(todaySongId, viewerId);
+        Instant viewedAt = clock.instant();
+        if (target.isPresent() && target.get().isActiveAt(viewedAt)) {
+            viewRepository.upsertLatestView(todaySongId, viewerId, viewedAt);
+        }
     }
 
     @Override
