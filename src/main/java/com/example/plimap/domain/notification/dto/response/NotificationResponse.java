@@ -37,7 +37,7 @@ public class NotificationResponse {
             @Schema(description = "관련 PIN의 장소명. 관련 PIN이 없으면 null", nullable = true)
             String placeName,
 
-            @Schema(description = "관련 PIN의 앨범 이미지. 이미지나 관련 PIN이 없으면 null", nullable = true)
+            @Schema(description = "관련 PIN 또는 오늘의 곡의 앨범 이미지. 이미지가 없거나 해당 알림 유형에서 사용하지 않으면 null", nullable = true)
             String albumImageUrl,
 
             @Schema(description = "오늘의 곡 반응 알림의 대상 곡 ID", nullable = true)

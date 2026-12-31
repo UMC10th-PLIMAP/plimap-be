@@ -31,15 +31,18 @@ public class TodaySongReactionNoticeRepository {
     }
 
     public Summary summarize(Long songId, Long ownerId) {
-        return jdbc.sql("""
-                SELECT r.member_id, r.reaction_emoji_id, count(*) OVER () AS actor_count
-                FROM today_song_reaction r JOIN member m ON m.id = r.member_id
-                WHERE r.today_song_id = :song AND m.status = 'ACTIVE' AND m.deleted_at IS NULL
-                  AND m.report_count < :threshold
-                  AND NOT EXISTS (SELECT 1 FROM member_block b WHERE (b.blocker_id, b.blocked_id)
-                      IN ((:owner, r.member_id), (r.member_id, :owner)))
-                ORDER BY r.created_at DESC, r.member_id DESC LIMIT 1
-                """).param("song", songId).param("owner", ownerId).param("threshold", Visibility.REPORT_HIDE_THRESHOLD)
+        return summarize(songId, ownerId, null);
+    }
+
+    public Summary summarize(Long songId, Long ownerId, Long excludedReactor) {
+        String sql = TodaySongReactionSummarySql.visibleReactions(":song", ":owner");
+        var statement = jdbc.sql(sql + (excludedReactor == null ? "" : " AND r.member_id <> :excludedReactor")
+                        + TodaySongReactionSummarySql.LATEST_REACTOR)
+                .param("song", songId).param("owner", ownerId).param("threshold", Visibility.REPORT_HIDE_THRESHOLD);
+        if (excludedReactor != null) {
+            statement.param("excludedReactor", excludedReactor);
+        }
+        return statement
                 .query((rs, row) -> new Summary(rs.getLong("member_id"), rs.getString("reaction_emoji_id"),
                         rs.getInt("actor_count"))).optional().orElse(new Summary(null, null, 0));
     }
@@ -77,14 +80,36 @@ public class TodaySongReactionNoticeRepository {
                 .param("emoji", summary.emoji()).update();
     }
 
-    public List<Target> findBetween(Long first, Long second) {
+    public List<Target> lockBetween(Long first, Long second) {
         return jdbc.sql("""
                 SELECT n.today_song_id, n.recipient_id FROM notification n
+                JOIN today_song_reaction_notice notice ON notice.today_song_id = n.today_song_id
                 WHERE n.type = 'TODAY_SONG_REACTION' AND n.recipient_id IN (:first, :second)
                   AND EXISTS (SELECT 1 FROM today_song_reaction r WHERE r.today_song_id = n.today_song_id
                       AND (n.recipient_id, r.member_id) IN ((:first, :second), (:second, :first)))
+                ORDER BY n.today_song_id FOR UPDATE OF notice
                 """).param("first", first).param("second", second)
                 .query((rs, row) -> new Target(rs.getLong("today_song_id"), rs.getLong("recipient_id"))).list();
+    }
+
+    public List<Target> lockWithdrawalTargets(Long memberId) {
+        // 같은 곡에서 반응이나 다른 회원의 탈퇴와 경합해도 집계와 삭제 순서를 일치시킨다.
+        return jdbc.sql("""
+                SELECT n.today_song_id, s.member_id
+                FROM (
+                    SELECT id AS song_id FROM today_song WHERE member_id = :member
+                    UNION
+                    SELECT today_song_id FROM today_song_reaction WHERE member_id = :member
+                ) affected
+                JOIN today_song s ON s.id = affected.song_id
+                JOIN today_song_reaction_notice n ON n.today_song_id = s.id
+                ORDER BY n.today_song_id FOR UPDATE OF n
+                """).param("member", memberId)
+                .query((rs, row) -> new Target(rs.getLong("today_song_id"), rs.getLong("member_id"))).list();
+    }
+
+    public void removeNotification(Long songId) {
+        jdbc.sql("DELETE FROM notification WHERE today_song_id = :song").param("song", songId).update();
     }
 
     public void startWindow(Long songId, Instant dispatchAt) {
@@ -126,7 +151,7 @@ public class TodaySongReactionNoticeRepository {
                 UPDATE notification_push_outbox SET status = 'CANCELLED', updated_at = clock_timestamp()
                 WHERE status = 'PENDING' AND notification_id = (SELECT id FROM notification WHERE today_song_id = :song)
                 """).param("song", songId).update();
-        jdbc.sql("DELETE FROM notification WHERE today_song_id = :song").param("song", songId).update();
+        removeNotification(songId);
         jdbc.sql("DELETE FROM today_song_reaction_notice WHERE today_song_id = :song").param("song", songId).update();
     }
 

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.dto.request.MemberReqDTO;
@@ -49,6 +50,7 @@ import com.example.plimap.support.PostgisContainerConfiguration;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import jakarta.persistence.EntityManager;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.time.Clock;
@@ -210,6 +212,130 @@ class NotificationPushOutboxIntegrationTest {
             assertThat(push.reactionTier()).isEqualTo(5);
             assertThat(push.count()).isEqualTo(5L);
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 최근_반응자와_다른_반응자의_탈퇴를_곡별_알림에_반영한다(boolean latestWithdraws) {
+        // given
+        Long owner = createMember();
+        Long song = createTodaySong(owner);
+        Long first = createMember();
+        Long latest = createMember();
+        Instant reactionAt = Instant.now();
+
+        when(clock.instant()).thenReturn(reactionAt);
+        todaySongs.react(first, song, new TodaySongRequest.Reaction("heart"));
+        when(clock.instant()).thenReturn(reactionAt.plusSeconds(1));
+        todaySongs.react(latest, song, new TodaySongRequest.Reaction("fire"));
+        var original = queries.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data().getFirst();
+        assertThat(original.actorId()).isEqualTo(latest);
+        readService.markRead(owner, original.notificationId());
+
+        // when
+        withdrawals.withdrawByPenalty(latestWithdraws ? latest : first);
+
+        // then
+        assertThat(queries.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.notificationId()).isEqualTo(original.notificationId());
+                    assertThat(item.actorId()).isEqualTo(latestWithdraws ? first : latest);
+                    assertThat(item.actorCount()).isOne();
+                    assertThat(item.reactionEmojiId()).isEqualTo(latestWithdraws ? "heart" : "fire");
+                    assertThat(item.createdAt()).isEqualTo(original.createdAt());
+                    assertThat(item.read()).isTrue();
+                });
+
+        withdrawals.withdrawByPenalty(latestWithdraws ? first : latest);
+        assertThat(queries.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data()).isEmpty();
+    }
+
+    @Test
+    void 두_반응자의_동시_탈퇴를_모두_집계에서_제외한다() throws Exception {
+        // given
+        Long owner = createMember();
+        Long song = createTodaySong(owner);
+        Long remaining = createMember();
+        Long firstLeaving = createMember();
+        Long secondLeaving = createMember();
+        var reaction = new TodaySongRequest.Reaction("heart");
+        todaySongs.react(remaining, song, reaction);
+        todaySongs.react(firstLeaving, song, reaction);
+        todaySongs.react(secondLeaving, song, reaction);
+
+        // when
+        race(() -> withdrawals.withdrawByPenalty(firstLeaving), () -> withdrawals.withdrawByPenalty(secondLeaving));
+
+        // then
+        assertThat(queries.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.actorId()).isEqualTo(remaining);
+                    assertThat(item.actorCount()).isOne();
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 정지된_반응자를_발송_직전에_제외하고_단계와_문구를_같은_인원으로_판정한다(boolean night) {
+        // given
+        Long owner = createMember();
+        Long song = createTodaySong(owner);
+        Instant now = nextDayAt(night ? 22 : 12);
+        org.mockito.Mockito.doReturn(now).when(timeRepository).currentTime();
+        Instant reactionAt = Instant.now();
+        List<Long> reactors = new ArrayList<>();
+        for (int index = 0; index < 6; index++) {
+            Long reactor = createMember();
+            reactors.add(reactor);
+            jdbc.update("UPDATE member SET nickname = ? WHERE id = ?", "반응" + reactor, reactor);
+            when(clock.instant()).thenReturn(reactionAt.plusSeconds(index));
+            todaySongs.react(reactor, song, new TodaySongRequest.Reaction("heart"));
+        }
+        Instant dispatchAt = now.plusSeconds(120);
+        org.mockito.Mockito.doReturn(dispatchAt).when(timeRepository).currentTime();
+        reactionNotices.dispatch(new Target(song, owner));
+
+        Long stage = jdbc.queryForObject("""
+                SELECT id FROM notification_push_outbox WHERE recipient_id = ? AND reaction_tier = 5
+                """, Long.class, owner);
+        Long parent = jdbc.queryForObject(
+                "SELECT digest_parent_id FROM notification_push_outbox WHERE id = ?", Long.class, stage);
+        Instant release = night ? now.plus(Duration.ofHours(10)) : dispatchAt;
+        Long delivery = null;
+        if (!night) {
+            UUID session = sessions.create(owner, Duration.ofDays(1));
+            sessions.register(owner, session, "mock-reaction-" + UUID.randomUUID());
+            transactions.executeWithoutResult(status -> deliveries.createDeliveries(stage));
+            delivery = deliveries.dueDeliveries(stage).getFirst();
+        }
+
+        // when
+        memberCommands.applySanction(reactors.getLast(), SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "테스트");
+
+        // then
+        var content = night
+                ? deliveries.digestContent(parent, owner, release, release.minus(Duration.ofDays(30)))
+                : deliveries.findAttempt(stage, delivery).map(attempt -> attempt.getContent());
+        assertThat(content).hasValueSatisfying(push -> {
+            assertThat(push.actorId()).isEqualTo(reactors.get(4));
+            assertThat(push.nickname()).isEqualTo("반응" + reactors.get(4));
+            assertThat(push.count()).isEqualTo(5L);
+        });
+        if (!night) {
+            assertThat(deliveries.isEligible(stage, release)).isTrue();
+        }
+
+        memberCommands.applySanction(reactors.get(1), SuspensionPeriod.ONE_DAY, ReportCategory.OTHER, "테스트");
+        if (night) {
+            assertThat(deliveries.digestContent(parent, owner, release, release.minus(Duration.ofDays(30))))
+                    .hasValueSatisfying(push -> {
+                        assertThat(push.reactionTier()).isOne();
+                        assertThat(push.actorId()).isEqualTo(reactors.getFirst());
+                    });
+        } else {
+            assertThat(deliveries.isEligible(stage, release)).isFalse();
+            assertThat(deliveries.findAttempt(stage, delivery)).isEmpty();
+        }
     }
 
     private Instant nextDayAt(int hour) {

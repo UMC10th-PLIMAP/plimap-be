@@ -7,6 +7,7 @@ import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
 import com.example.plimap.domain.notification.repository.NotificationLifecycleRepository;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
+import com.example.plimap.domain.notification.service.command.TodaySongReactionNotificationService;
 import com.example.plimap.domain.pin.event.PinHiddenByReportsEvent;
 import com.example.plimap.domain.pin.event.PinLikeCancelledEvent;
 import java.util.List;
@@ -24,6 +25,7 @@ public class NotificationLifecycleListener {
     private final NotificationLifecycleRepository lifecycle;
     private final NotificationCommandService notifications;
     private final NotificationPushOutboxService outbox;
+    private final TodaySongReactionNotificationService reactionNotifications;
 
     // 취소 및 숨김은 원본 상태 변경과 함께 커밋되어야 이후 등록 이벤트를 잘못 취소하지 않는다.
     @EventListener
@@ -41,6 +43,8 @@ public class NotificationLifecycleListener {
     @EventListener
     public void handleBlocked(MembersBlockedEvent event) {
         lifecycle.block(event.blockerId(), event.blockedId());
+        // 반응 알림 집계를 먼저 잠가 탈퇴 정리와 같은 순서로 알림·발송 후보를 갱신한다.
+        reactionNotifications.onBlock(event);
         outbox.cancelBetween(event.blockerId(), event.blockedId());
     }
 

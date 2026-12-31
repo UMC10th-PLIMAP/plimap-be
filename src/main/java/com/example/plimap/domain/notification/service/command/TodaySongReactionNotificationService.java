@@ -47,6 +47,13 @@ public class TodaySongReactionNotificationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void onReaction(TodaySongReactionChangedEvent event) {
         Long songId = event.todaySongId();
+        if (event.newReactor()) {
+            notices.initialize(songId);
+        }
+        var notice = notices.lock(songId).orElse(null);
+        if (notice == null) {
+            return;
+        }
         var summary = notices.summarize(songId, event.ownerId());
         if (!event.newReactor()) {
             if (event.actorId().equals(summary.actorId())) {
@@ -57,8 +64,6 @@ public class TodaySongReactionNotificationService {
         if (summary.count() == 0) {
             return;
         }
-        notices.initialize(songId);
-        var notice = notices.lock(songId).orElseThrow();
         Long notificationId = notices.upsertNotification(songId, event.ownerId(), summary, true);
         Instant now = time.currentTime();
         if (notice.lastTier() == 0) {
@@ -90,10 +95,9 @@ public class TodaySongReactionNotificationService {
         });
     }
 
-    @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onBlock(MembersBlockedEvent event) {
-        for (Target target : notices.findBetween(event.blockerId(), event.blockedId())) {
+        for (Target target : notices.lockBetween(event.blockerId(), event.blockedId())) {
             notices.refreshNotification(target.songId(), notices.summarize(target.songId(), target.ownerId()));
         }
     }
@@ -101,11 +105,26 @@ public class TodaySongReactionNotificationService {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onDeletion(TodaySongDeletedEvent event) {
-        notices.remove(event.todaySongId());
+        notices.lock(event.todaySongId()).ifPresent(notice -> notices.remove(event.todaySongId()));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void removeMemberContributions(Long memberId) {
+        for (Target target : notices.lockWithdrawalTargets(memberId)) {
+            if (memberId.equals(target.ownerId())) {
+                // 탈퇴자가 받은 알림은 기존 회원 탈퇴 정리에서 삭제한다.
+                continue;
+            }
+            var summary = notices.summarize(target.songId(), target.ownerId(), memberId);
+            if (summary.count() == 0) {
+                notices.removeNotification(target.songId());
+            } else {
+                notices.refreshNotification(target.songId(), summary);
+            }
+        }
     }
 
     private int highestReached(int count) {
         return tiers.reversed().stream().filter(tier -> tier <= count).findFirst().orElse(0);
     }
-
 }
