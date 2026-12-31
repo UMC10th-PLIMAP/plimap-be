@@ -10,6 +10,7 @@ public enum NotificationChannelPolicy {
     PIN_LIKED(Channel.BOTH),
     PIN_SAVED(Channel.BOTH),
     PIN_SAVE_MILESTONE(Channel.BOTH),
+    TODAY_SONG_REACTION(Channel.BOTH),
     FOLLOW(Channel.BOTH),
     WELCOME(Channel.IN_APP),
     FIRST_PIN_REMINDER(Channel.IN_APP),
@@ -25,7 +26,8 @@ public enum NotificationChannelPolicy {
     }
 
     public boolean joinsNightDigest() {
-        return this == PIN_LIKED || this == FOLLOW || this == PIN_SAVED || this == PIN_SAVE_MILESTONE;
+        return this == PIN_LIKED || this == FOLLOW || this == PIN_SAVED || this == PIN_SAVE_MILESTONE
+                || this == TODAY_SONG_REACTION;
     }
 
     public static NotificationChannelPolicy forInAppType(NotificationType type) {
@@ -35,6 +37,7 @@ public enum NotificationChannelPolicy {
             case FOLLOW -> FOLLOW;
             case PIN_SAVED -> PIN_SAVED;
             case PIN_SAVE_MILESTONE -> PIN_SAVE_MILESTONE;
+            case TODAY_SONG_REACTION -> TODAY_SONG_REACTION;
             case WELCOME -> WELCOME;
             case FIRST_PIN_REMINDER -> FIRST_PIN_REMINDER;
             case REPORT_RESOLVED -> REPORT_RESOLVED;

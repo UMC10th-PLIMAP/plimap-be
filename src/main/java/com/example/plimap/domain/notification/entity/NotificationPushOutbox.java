@@ -33,6 +33,7 @@ public class NotificationPushOutbox extends BaseEntity {
     private Long actorId;
     private Long pinId;
     private Long notificationId;
+    private Integer reactionTier;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)

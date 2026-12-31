@@ -144,7 +144,9 @@ PLIMAP의 PIN 핵심 도메인을 담당합니다.
 
 ## Domain Event and Notification
 
-`member`와 `pin` 도메인의 Command Service는 알림 도메인에 직접 의존하지 않고 Spring의 애플리케이션 이벤트를 발행합니다.
+`member`, `pin`, `todaysong`의 Command Service는 Spring 애플리케이션 이벤트로 알림 도메인에 상태 변경을 전달합니다.
+
+오늘의 곡 반응은 곡별 인앱 항목과 푸시 후보를 반응 저장 트랜잭션에서 갱신합니다. 최초 반응 이후에는 `plimap.notification.today-song-reaction`의 고정 대기 시간과 단계 설정으로 발송 후보를 결정합니다. 실제 푸시는 기존 FCM Outbox와 워커가 설정, 야간 묶음, 일일 한도, 재시도를 적용해 전송합니다. 개별 푸시의 `TODAY_SONG_DETAIL` 랜딩에는 `todaySongId`가 포함되며, 여러 항목을 포함한 야간 묶음은 알림 목록으로 이동합니다.
 
 ## Partial CQRS
 

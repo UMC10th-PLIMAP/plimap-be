@@ -116,6 +116,9 @@ public class NotificationPushWorker {
             case "PIN_LIKED" -> content.nickname() + "님이 내 핀을 좋아해요. 🎵";
             case "PIN_SAVED" -> content.nickname() + "님이 내 핀을 저장했어요.";
             case "PIN_SAVE_MILESTONE" -> "내 핀을 " + content.saveCount() + "명이 저장했어요 📌";
+            case "TODAY_SONG_REACTION" -> content.reactionTier() == 1
+                    ? content.nickname() + "님이 내 오늘의 곡에 반응했어요."
+                    : content.nickname() + "님 외 " + (content.count() - 1) + "명이 내 오늘의 곡에 반응했어요.";
             case "NIGHT_DIGEST" -> "밤사이 새 소식 " + content.count() + "개가 도착했어요.";
             case "SUSPENSION" -> "계정 이용 제한 안내가 도착했어요.";
             default -> throw new IllegalStateException("지원하지 않는 푸시 유형");
@@ -132,6 +135,7 @@ public class NotificationPushWorker {
         data.put("landing", switch (content.type()) {
             case "FOLLOW" -> "MEMBER_FEED";
             case "PIN_LIKED", "PIN_SAVED", "PIN_SAVE_MILESTONE" -> "PIN_DETAIL";
+            case "TODAY_SONG_REACTION" -> "TODAY_SONG_DETAIL";
             case "NIGHT_DIGEST" -> "NOTIFICATION_LIST";
             case "SUSPENSION" -> "APP_HOME";
             default -> throw new IllegalStateException("지원하지 않는 푸시 유형");
@@ -141,6 +145,9 @@ public class NotificationPushWorker {
         }
         if (content.pinId() != null) {
             data.put("pinId", content.pinId().toString());
+        }
+        if (content.todaySongId() != null) {
+            data.put("todaySongId", content.todaySongId().toString());
         }
         if (content.type().equals("FOLLOW")) {
             data.put("actorId", content.actorId().toString());

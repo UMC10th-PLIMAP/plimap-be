@@ -14,6 +14,7 @@ import com.example.plimap.domain.notification.repository.query.NotificationVisib
 import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.pin.entity.QPin;
 import com.example.plimap.domain.place.entity.QPlace;
+import com.example.plimap.domain.todaysong.entity.QTodaySong;
 import com.example.plimap.domain.track.entity.QPlaceTrack;
 import com.example.plimap.domain.track.entity.QTrack;
 import com.example.plimap.global.apiPayload.code.GeneralErrorCode;
@@ -43,6 +44,8 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
     private final QPlace place = QPlace.place;
     private final QPlaceTrack placeTrack = QPlaceTrack.placeTrack;
     private final QTrack track = QTrack.track;
+    private final QTodaySong song = QTodaySong.todaySong;
+    private final QTrack songTrack = new QTrack("notificationSongTrack");
 
     @Override
     public Pagination<NotificationRow> findNotifications(Long memberId, String cursor, Integer pageSize, NotificationCategory category) {
@@ -61,6 +64,8 @@ public class NotificationQueryRepositoryImpl implements NotificationQueryReposit
                 .leftJoin(pin.place, place).fetchJoin()
                 .leftJoin(pin.placeTrack, placeTrack).fetchJoin()
                 .leftJoin(placeTrack.track, track).fetchJoin()
+                .leftJoin(notification.todaySong, song).fetchJoin()
+                .leftJoin(song.track, songTrack).fetchJoin()
                 .where(
                         NotificationVisibility.visibleTo(memberId, NotificationRetentionPolicy.cutoff(timeRepository.currentTime())),
                         notification.type.in(category.types()),

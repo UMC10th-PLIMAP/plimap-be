@@ -54,6 +54,8 @@ class NotificationOpenApiIntegrationTest {
         assertThat(item.path("properties").has("actorCount"))
                 .as("operation=%s", api.path("paths").path("/api/v1/notifications")).isTrue();
         assertThat(item.path("properties").path("actorCount").path("description").asText()).contains("단일", "null");
+        assertThat(item.path("properties").has("todaySongId")).isTrue();
+        assertThat(item.path("properties").has("reactionEmojiId")).isTrue();
 
         JsonNode example = content.path("example");
         if (example.isMissingNode()) {
@@ -63,10 +65,13 @@ class NotificationOpenApiIntegrationTest {
             example = mapper.readTree(example.asText());
         }
         JsonNode data = example.path("result").path("data");
-        assertThat(data.size()).isEqualTo(3);
+        assertThat(data.size()).isEqualTo(4);
         assertThat(data.get(0).path("actorCount").asInt()).isEqualTo(1);
         assertThat(data.get(1).path("actorCount").asInt()).isEqualTo(3);
         assertThat(data.get(2).path("actorCount").isNull()).isTrue();
+        assertThat(data.get(3).path("type").asText()).isEqualTo("TODAY_SONG_REACTION");
+        assertThat(data.get(3).path("todaySongId").asLong()).isEqualTo(123);
+        assertThat(data.get(3).path("reactionEmojiId").asText()).isEqualTo("heart");
         assertThat(api.path("paths").path("/api/v1/notifications/subscribe").path("get")
                 .path("description").asText()).contains("actorCount");
     }
@@ -238,7 +243,7 @@ class NotificationOpenApiIntegrationTest {
     }
 
     @Test
-    void 설정_요청과_응답_스키마는_공개된_두_항목만_노출한다() throws Exception {
+    void 설정_요청_스키마는_공개된_세_항목만_노출한다() throws Exception {
         // when
         JsonNode api = mapper.readTree(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
@@ -246,9 +251,10 @@ class NotificationOpenApiIntegrationTest {
         JsonNode request = resolve(api, operation.path("requestBody").path("content").path("application/json").path("schema"));
 
         // then
-        assertThat(request.path("properties").size()).isEqualTo(2);
+        assertThat(request.path("properties").size()).isEqualTo(3);
         assertThat(request.path("properties").has("likeAndSaveEnabled")).isTrue();
         assertThat(request.path("properties").has("followEnabled")).isTrue();
+        assertThat(request.path("properties").has("todaySongReactionEnabled")).isTrue();
     }
 
     @Test
@@ -301,7 +307,7 @@ class NotificationOpenApiIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"get", "patch"})
-    void 수신설정_조회와_변경_성공_스키마는_두_boolean_필드를_제공한다(String method) throws Exception {
+    void 수신설정_조회와_변경_성공_스키마는_세_boolean_필드를_제공한다(String method) throws Exception {
         // given
         JsonNode api = mapper.readTree(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
@@ -312,9 +318,10 @@ class NotificationOpenApiIntegrationTest {
         JsonNode result = resolve(api, root.path("properties").path("result"));
 
         // then
-        assertThat(result.path("properties").size()).as("%s settings result", method).isEqualTo(2);
+        assertThat(result.path("properties").size()).as("%s settings result", method).isEqualTo(3);
         assertThat(result.path("properties").path("likeAndSaveEnabled").path("type").asText()).isEqualTo("boolean");
         assertThat(result.path("properties").path("followEnabled").path("type").asText()).isEqualTo("boolean");
+        assertThat(result.path("properties").path("todaySongReactionEnabled").path("type").asText()).isEqualTo("boolean");
     }
 
     private record Fixture(String bearer, Long notificationId) {}

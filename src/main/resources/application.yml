@@ -88,6 +88,10 @@ plimap:
     service-enabled: ${SERVICE_NOTIFICATIONS_ENABLED:false}
     suspension-push-enabled: ${SUSPENSION_PUSH_ENABLED:false}
     suspension-lift-enabled: ${SUSPENSION_LIFT_NOTIFICATION_ENABLED:false}
+    today-song-reaction:
+      wait: 2m
+      tiers: 5,10,20
+      poll-interval: 30s
   fcm:
     enabled: ${FCM_ENABLED:false}
     outbox-enabled: ${FCM_OUTBOX_ENABLED:false}

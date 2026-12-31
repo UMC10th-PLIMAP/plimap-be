@@ -55,6 +55,20 @@ public class NotificationPushOutboxService {
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean enqueue(String key, UUID eventId, NotificationChannelPolicy policy,
                            Long recipientId, Long actorId, Long pinId, Instant occurredAt) {
+        return enqueue(key, eventId, policy, recipientId, actorId, pinId, occurredAt, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void enqueueTodaySongReaction(Long songId, Long recipientId, Long actorId,
+                                         Long notificationId, int tier, Instant occurredAt) {
+        enqueue("TODAY_SONG_REACTION:" + songId + ":" + tier, UUID.randomUUID(),
+                NotificationChannelPolicy.TODAY_SONG_REACTION, recipientId, actorId, null, occurredAt,
+                new ReactionCandidate(notificationId, tier));
+    }
+
+    private boolean enqueue(String key, UUID eventId, NotificationChannelPolicy policy,
+                            Long recipientId, Long actorId, Long pinId, Instant occurredAt,
+                            ReactionCandidate reaction) {
         if (!isCandidateEnabled(policy)) {
             return false;
         }
@@ -64,7 +78,7 @@ public class NotificationPushOutboxService {
         boolean digestType = policy.joinsNightDigest();
         var release = NotificationPushNightPolicy.releaseAt(digestType ? eventTime : now);
         boolean aggregate = digestType && release.isPresent();
-        if (!aggregate && !settings.allows(recipientId, policy, eventTime)) {
+        if ((!aggregate || reaction != null) && !settings.allows(recipientId, policy, eventTime)) {
             return false;
         }
 
@@ -72,8 +86,11 @@ public class NotificationPushOutboxService {
         Instant available = aggregate || mandatoryNight ? release.orElseThrow() : now;
         Instant expires = aggregate || mandatoryNight
                 ? NotificationPushNightPolicy.deadline(available, mandatoryNight) : now.plus(CANDIDATE_LIFETIME);
-        boolean inserted = repository.insertCandidate(recipientId, actorId, pinId, policy.name(), eventId,
-                key, available, expires, now) == 1;
+        boolean inserted = (reaction == null
+                ? repository.insertCandidate(recipientId, actorId, pinId, policy.name(), eventId,
+                        key, available, expires, now)
+                : repository.insertTodaySongCandidate(recipientId, actorId, reaction.notificationId(), reaction.tier(),
+                        eventId, key, available, expires, now)) == 1;
         if (inserted && aggregate) {
             Long source = nights.findByKey(key).orElseThrow();
             if (!now.isBefore(expires) || !nights.attach(source, recipientId, now, available, expires)) {
@@ -111,4 +128,6 @@ public class NotificationPushOutboxService {
     public void cancelOrdinaryForMember(Long memberId) {
         repository.cancelOrdinaryForMember(memberId);
     }
+
+    private record ReactionCandidate(Long notificationId, int tier) {}
 }

@@ -28,10 +28,13 @@ public class NotificationSettingsCommandServiceImpl implements NotificationSetti
         Settings current = repository.find(memberId);
         boolean likes = request.likeAndSaveEnabled() == null ? current.likeAndSaveEnabled() : request.likeAndSaveEnabled();
         boolean follow = request.followEnabled() == null ? current.followEnabled() : request.followEnabled();
+        boolean todaySong = request.todaySongReactionEnabled() == null
+                ? current.todaySongReactionEnabled() : request.todaySongReactionEnabled();
         Instant now = repository.currentTime();
         Settings next = new Settings(likes, follow,
                 !current.likeAndSaveEnabled() && likes ? now : current.likeAndSaveEnabledSince(),
-                !current.followEnabled() && follow ? now : current.followEnabledSince());
+                !current.followEnabled() && follow ? now : current.followEnabledSince(), todaySong,
+                !current.todaySongReactionEnabled() && todaySong ? now : current.todaySongReactionEnabledSince());
         repository.save(memberId, next);
         return NotificationSettingsResponse.from(next);
     }

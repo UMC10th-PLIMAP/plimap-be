@@ -20,6 +20,7 @@ import com.example.plimap.domain.member.repository.MemberRepository;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
 import com.example.plimap.domain.member.service.command.MemberWithdrawalCommandService;
 import com.example.plimap.domain.notification.enums.NotificationChannelPolicy;
+import com.example.plimap.domain.notification.enums.NotificationCategory;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
@@ -32,20 +33,28 @@ import com.example.plimap.domain.place.entity.Place;
 import com.example.plimap.domain.place.service.command.PlaceBookmarkCommandService;
 import com.example.plimap.domain.place.service.command.PlaceFirstPinCommandService;
 import com.example.plimap.domain.notification.repository.NotificationPushDeliveryRepository;
+import com.example.plimap.domain.notification.repository.TodaySongReactionNoticeRepository.Target;
 import com.example.plimap.domain.notification.service.command.FcmSendService;
 import com.example.plimap.domain.notification.service.command.FcmSessionCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushAdmissionCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushWorker;
+import com.example.plimap.domain.notification.service.command.TodaySongReactionNotificationService;
+import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
+import com.example.plimap.domain.todaysong.entity.TodaySong;
+import com.example.plimap.domain.todaysong.entity.MoodEmoji;
+import com.example.plimap.domain.todaysong.service.command.TodaySongCommandService;
 import com.example.plimap.domain.track.entity.PlaceTrack;
 import com.example.plimap.domain.track.entity.Track;
 import com.example.plimap.support.PostgisContainerConfiguration;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import java.util.UUID;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import com.example.plimap.domain.notification.dto.request.NotificationSettingsRequest;
 import com.example.plimap.domain.notification.dto.response.NotificationResponse;
@@ -79,6 +88,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ActiveProfiles("test")
 @Import(PostgisContainerConfiguration.class)
 class NotificationPushOutboxIntegrationTest {
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     @Autowired private TransactionTemplate transactions;
     @Autowired private MemberRepository members;
@@ -98,6 +108,8 @@ class NotificationPushOutboxIntegrationTest {
     @Autowired private PlaceFirstPinCommandService firstPins;
     @Autowired private NotificationPushDeliveryRepository deliveries;
     @Autowired private NotificationPushAdmissionCommandService admissions;
+    @Autowired private TodaySongCommandService todaySongs;
+    @Autowired private TodaySongReactionNotificationService reactionNotices;
     @Autowired private FcmSessionCommandService sessions;
     @Autowired private ServiceNotificationCommandService serviceNotifications;
     @Autowired private AdminCommandService adminCommands;
@@ -117,6 +129,111 @@ class NotificationPushOutboxIntegrationTest {
 
     @Autowired
     private com.example.plimap.domain.notification.service.command.NotificationReadCommandService readService;
+
+    @Test
+    void 오늘의_곡은_첫_반응과_고정_창의_가장_높은_단계를_한_번씩_등록한다() {
+        // given
+        Long owner = createMember();
+        Long song = createTodaySong(owner);
+        Instant now = nextDayAt(12);
+        org.mockito.Mockito.doReturn(now).when(timeRepository).currentTime();
+        Long first = createMember();
+        todaySongs.react(first, song, new TodaySongRequest.Reaction("heart"));
+        todaySongs.react(first, song, new TodaySongRequest.Reaction("fire"));
+        todaySongs.react(createMember(), song, new TodaySongRequest.Reaction("heart"));
+        java.sql.Timestamp firstDispatch = jdbc.queryForObject(
+                "SELECT dispatch_at FROM today_song_reaction_notice WHERE today_song_id = ?", java.sql.Timestamp.class, song);
+
+        // when
+        org.mockito.Mockito.doReturn(now.plusSeconds(30)).when(timeRepository).currentTime();
+        for (int count = 2; count < 10; count++) {
+            todaySongs.react(createMember(), song, new TodaySongRequest.Reaction("heart"));
+        }
+
+        // then
+        assertThat(jdbc.queryForObject("SELECT dispatch_at FROM today_song_reaction_notice WHERE today_song_id = ?",
+                java.sql.Timestamp.class, song)).isEqualTo(firstDispatch);
+        assertThat(todaySongPushTiers(owner)).containsExactly(1);
+
+        org.mockito.Mockito.doReturn(now.plusSeconds(120)).when(timeRepository).currentTime();
+        reactionNotices.dispatch(new Target(song, owner));
+        reactionNotices.dispatch(new Target(song, owner));
+        assertThat(todaySongPushTiers(owner)).containsExactly(1, 10);
+
+        todaySongs.deleteTodaySong(owner, song);
+        assertThat(queries.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data()).isEmpty();
+        assertThat(jdbc.queryForList("SELECT status FROM notification_push_outbox WHERE recipient_id = ? AND type = 'TODAY_SONG_REACTION'",
+                String.class, owner)).containsOnly("CANCELLED");
+    }
+
+    @Test
+    void 오늘의_곡_푸시를_꺼도_인앱_반응_알림은_생긴다() {
+        // given
+        Long owner = createMember();
+        Long song = createTodaySong(owner);
+        settings.updateSettings(owner, new NotificationSettingsRequest(null, null, false, false));
+
+        // when
+        todaySongs.react(createMember(), song, new TodaySongRequest.Reaction("heart"));
+
+        // then
+        assertThat(todaySongPushTiers(owner)).isEmpty();
+        assertThat(queries.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data())
+                .singleElement().satisfies(item -> assertThat(item.todaySongId()).isEqualTo(song));
+    }
+
+    @Test
+    void 같은_곡의_야간_반응_후보는_하나로_묶고_곡_랜딩을_유지한다() {
+        // given
+        Long owner = createMember();
+        Long song = createTodaySong(owner);
+        Instant now = nextDayAt(22);
+        org.mockito.Mockito.doReturn(now).when(timeRepository).currentTime();
+        for (int count = 0; count < 5; count++) {
+            todaySongs.react(createMember(), song, new TodaySongRequest.Reaction("heart"));
+        }
+        org.mockito.Mockito.doReturn(now.plusSeconds(120)).when(timeRepository).currentTime();
+        reactionNotices.dispatch(new Target(song, owner));
+
+        // when
+        Long parent = jdbc.queryForObject("""
+                SELECT id FROM notification_push_outbox WHERE recipient_id = ? AND type = 'NIGHT_DIGEST'
+                """, Long.class, owner);
+        Instant release = now.plus(Duration.ofHours(10));
+        var content = deliveries.digestContent(parent, owner, release, release.minus(Duration.ofDays(30)));
+
+        // then
+        assertThat(todaySongPushTiers(owner)).containsExactly(1, 5);
+        assertThat(content).hasValueSatisfying(push -> {
+            assertThat(push.type()).isEqualTo("TODAY_SONG_REACTION");
+            assertThat(push.todaySongId()).isEqualTo(song);
+            assertThat(push.reactionTier()).isEqualTo(5);
+            assertThat(push.count()).isEqualTo(5L);
+        });
+    }
+
+    private Instant nextDayAt(int hour) {
+        return Instant.now().atZone(KST).toLocalDate().plusDays(1).atTime(hour, 0).atZone(KST).toInstant();
+    }
+
+    private List<Integer> todaySongPushTiers(Long owner) {
+        return jdbc.queryForList("""
+                SELECT reaction_tier FROM notification_push_outbox
+                WHERE recipient_id = ? AND type = 'TODAY_SONG_REACTION' ORDER BY reaction_tier
+                """, Integer.class, owner);
+    }
+
+    private Long createTodaySong(Long owner) {
+        return transactions.execute(status -> {
+            Track track = Track.create("YOUTUBE", UUID.randomUUID().toString(), "곡", "가수",
+                    null, "https://example.com/cover.jpg", null, 45_000);
+            entityManager.persist(track);
+            TodaySong song = TodaySong.create(entityManager.getReference(Member.class, owner),
+                    track, track.getId(), 0, entityManager.getReference(MoodEmoji.class, "SLEEPY"));
+            entityManager.persist(song);
+            return song.getId();
+        });
+    }
 
     @Test
     void 가입완료와_첫PIN_유도는_한번만_생성하며_목록_SSE_읽음을_재사용한다() throws Exception {

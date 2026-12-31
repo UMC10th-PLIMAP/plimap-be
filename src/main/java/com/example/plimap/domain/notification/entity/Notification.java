@@ -3,6 +3,8 @@ package com.example.plimap.domain.notification.entity;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.pin.entity.Pin;
+import com.example.plimap.domain.todaysong.entity.TodaySong;
+import com.example.plimap.domain.todaysong.enums.ReactionEmoji;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -65,6 +67,14 @@ public class Notification {
             foreignKey = @ForeignKey(name = "fk_notification_pin"))
     private Pin pin;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "today_song_id", foreignKey = @ForeignKey(name = "fk_notification_today_song"))
+    private TodaySong todaySong;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reaction_emoji_id", length = 32)
+    private ReactionEmoji reactionEmoji;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "type", nullable = false, length = 20)
     private NotificationType type;
@@ -107,16 +117,19 @@ public class Notification {
     }
 
     private static void validateTarget(Member actor, Pin pin, NotificationType type, Integer saveCount) {
+        if (type == NotificationType.TODAY_SONG_REACTION) {
+            throw new IllegalArgumentException("오늘의 곡 반응 알림은 곡별로 집계해야 합니다.");
+        }
         boolean requiresActor = switch (type) {
             case FOLLOW, PIN_CREATED, PIN_LIKED, PIN_SAVED -> true;
-            case PIN_SAVE_MILESTONE, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED -> false;
+            default -> false;
         };
         if (requiresActor != (actor != null)) {
             throw new IllegalArgumentException("알림 유형과 행위자 존재 여부가 일치하지 않습니다.");
         }
         boolean requiresPin = switch (type) {
             case PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE -> true;
-            case FOLLOW, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED -> false;
+            default -> false;
         };
         if (requiresPin != (pin != null)) {
             throw new IllegalArgumentException("알림 유형과 대상 PIN 존재 여부가 일치하지 않습니다.");

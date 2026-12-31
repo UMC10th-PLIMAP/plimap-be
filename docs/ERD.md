@@ -34,6 +34,7 @@
 |  | magazine_sync_state | 매거진 동기화 시각·결과 |
 | **todaysong** | today_song | 회원별 오늘의 곡·재생 구간·기분·게시 상태 |
 |  | today_song_reaction | 회원별 오늘의 곡 반응과 최초 반응·변경 시각 |
+|  | today_song_reaction_notice | 곡별 반응 알림의 마지막 판정 단계와 다음 묶음 판정 시각 |
 |  | today_song_view | 조회자별 오늘의 곡 최근 읽음 시각 |
 |  | emotion_emoji | 기분 이모지 ID·표시 이름·이미지 URL·순서·활성 상태 |
 |  | emotion_keyword | 기분 이모지별 검색 키워드·가중치·설명 |
@@ -149,8 +150,8 @@ notification_push_outbox
 | `ReactionEmoji` | `today_song_reaction.reaction_emoji_id` | HOT_FACE, HUNDRED, FIRE, HEART, THUMBS_UP, PARTYING_FACE, SLIGHTLY_SMILING_FACE |
 | `ReportCategory` | `report.category` | PERSONAL_INFORMATION_EXPOSURE, OBSCENE_OR_HARMFUL, ABUSE_OR_HATE_SPEECH, COMMERCIAL_OR_PROMOTIONAL, OTHER |
 | `MoodSelectionSource` | `today_song.selected_via` | GRID, SEARCH (선택 정보 생략 시 NULL) |
-| `NotificationType` | `notification.type` | FOLLOW, PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED |
-| `NotificationChannelPolicy` | `notification_push_outbox.type` | PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, FOLLOW, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED, SUSPENSION, NIGHT_DIGEST |
+| `NotificationType` | `notification.type` | FOLLOW, PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, TODAY_SONG_REACTION, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED |
+| `NotificationChannelPolicy` | `notification_push_outbox.type` | PIN_CREATED, PIN_LIKED, PIN_SAVED, PIN_SAVE_MILESTONE, TODAY_SONG_REACTION, FOLLOW, WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED, SUSPENSION, NIGHT_DIGEST |
 | `PushOutboxStatus` | `notification_push_outbox.status` | PENDING, CANCELLED, COMPLETED, EXPIRED |
 | `InquiryCategory` | `inquiry.category` | ACCOUNT_SUSPENSION_OR_WITHDRAWAL, LOGIN_AUTH_ERROR, PIN_REGISTRATION_OR_PLAYBACK_ERROR, REPORT_SANCTION_APPEAL, APP_BUG_OR_ERROR, OTHER |
 | `AdminAction` | `admin_action_log.action` | PIN_REPORT_DISMISS, PIN_PENALTY, PROFILE_REPORT_DISMISS, PROFILE_PENALTY, NICKNAME_REGENERATE, MEMBER_INTERNAL_CHANGE, MEMBER_EMAIL_VIEW, ADMIN_LOGIN, RANKING_TRACK_EXCLUDE, RANKING_TRACK_INCLUDE, GENRE_MAPPING_CHANGE, TRACK_GENRE_OVERRIDE, TRACK_VIDEO_CHANGE, TRACK_PLAYBACK_FAILURE_CLEAR, MAGAZINE_VISIBILITY, MAGAZINE_SYNC |
@@ -862,6 +863,8 @@ CREATE TABLE notification
     recipient_id BIGINT      NOT NULL,
     actor_id     BIGINT,
     pin_id       BIGINT,
+    today_song_id BIGINT,
+    reaction_emoji_id VARCHAR(32),
     type         TEXT        NOT NULL,
     save_count   INTEGER,
     read_at      TIMESTAMPTZ,
@@ -887,9 +890,14 @@ CREATE TABLE notification
         FOREIGN KEY (pin_id) REFERENCES pin (id) ON DELETE RESTRICT,
     CONSTRAINT chk_notification_type
         CHECK (type IN ('FOLLOW', 'PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED', 'PIN_SAVE_MILESTONE',
-                        'WELCOME', 'FIRST_PIN_REMINDER', 'REPORT_RESOLVED', 'SUSPENSION_LIFTED')),
+                        'WELCOME', 'FIRST_PIN_REMINDER', 'REPORT_RESOLVED', 'SUSPENSION_LIFTED', 'TODAY_SONG_REACTION')),
     CONSTRAINT chk_notification_actor_required
-        CHECK ((actor_id IS NOT NULL) = (type IN ('FOLLOW', 'PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED'))),
+        CHECK ((actor_id IS NOT NULL) = (type IN ('FOLLOW', 'PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED')
+            OR (type = 'TODAY_SONG_REACTION' AND actor_count > 0))),
+    CONSTRAINT chk_notification_today_song CHECK (
+        (today_song_id IS NOT NULL) = (type = 'TODAY_SONG_REACTION')
+        AND (reaction_emoji_id IS NOT NULL) = (type = 'TODAY_SONG_REACTION' AND actor_count > 0)
+    ),
     CONSTRAINT chk_notification_pin_required
         CHECK ((pin_id IS NOT NULL) = (type IN ('PIN_CREATED', 'PIN_LIKED', 'PIN_SAVED', 'PIN_SAVE_MILESTONE'))),
     CONSTRAINT chk_notification_save_count
@@ -907,12 +915,16 @@ CREATE INDEX idx_notification_retention ON notification (created_at, id);
 CREATE UNIQUE INDEX uk_notification_like_group ON notification (recipient_id, pin_id, group_date)
     WHERE group_date IS NOT NULL;
 
+CREATE UNIQUE INDEX uk_notification_today_song ON notification (today_song_id) WHERE today_song_id IS NOT NULL;
+
 CREATE TABLE notification_settings (
     member_id BIGINT NOT NULL,
     like_and_save_enabled BOOLEAN NOT NULL DEFAULT true,
     follow_enabled BOOLEAN NOT NULL DEFAULT true,
     like_and_save_enabled_since TIMESTAMPTZ,
     follow_enabled_since TIMESTAMPTZ,
+    today_song_reaction_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    today_song_reaction_enabled_since TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_notification_settings PRIMARY KEY (member_id),
@@ -1049,6 +1061,7 @@ CREATE TABLE notification_push_outbox
     actor_id               BIGINT,
     pin_id                 BIGINT,
     notification_id        BIGINT,
+    reaction_tier           INTEGER,
     type                   VARCHAR(40) NOT NULL,
     event_id               UUID NOT NULL,
     deduplication_key      VARCHAR(100) NOT NULL,
@@ -1076,8 +1089,11 @@ CREATE TABLE notification_push_outbox
     CONSTRAINT ck_push_digest_parent
         CHECK (
             digest_parent_id IS NULL
-            OR (digest_parent_id <> id AND type IN ('PIN_LIKED', 'FOLLOW', 'PIN_SAVED', 'PIN_SAVE_MILESTONE'))
+            OR (digest_parent_id <> id AND type IN ('PIN_LIKED', 'FOLLOW', 'PIN_SAVED', 'PIN_SAVE_MILESTONE', 'TODAY_SONG_REACTION'))
         ),
+    CONSTRAINT ck_push_reaction_tier CHECK (
+        (reaction_tier IS NOT NULL) = (type = 'TODAY_SONG_REACTION') AND (reaction_tier IS NULL OR reaction_tier > 0)
+    ),
     CONSTRAINT ck_push_outbox_admission_block
         CHECK (
             (admission_block_reason IS NULL AND admission_blocked_at IS NULL)
@@ -1305,6 +1321,23 @@ CREATE TABLE today_song_view
 );
 
 CREATE INDEX idx_today_song_view_viewer ON today_song_view (viewer_id, today_song_id);
+
+CREATE TABLE today_song_reaction_notice (
+    today_song_id BIGINT NOT NULL,
+    last_notified_tier INTEGER NOT NULL DEFAULT 0,
+    dispatch_at TIMESTAMPTZ,
+    CONSTRAINT pk_today_song_reaction_notice PRIMARY KEY (today_song_id),
+    CONSTRAINT fk_today_song_reaction_notice_song FOREIGN KEY (today_song_id)
+        REFERENCES today_song (id) ON DELETE CASCADE,
+    CONSTRAINT ck_today_song_reaction_notice_tier CHECK (last_notified_tier >= 0)
+);
+
+CREATE INDEX idx_today_song_reaction_notice_dispatch
+    ON today_song_reaction_notice (dispatch_at, today_song_id) WHERE dispatch_at IS NOT NULL;
+
+ALTER TABLE notification
+    ADD CONSTRAINT fk_notification_today_song FOREIGN KEY (today_song_id)
+        REFERENCES today_song (id) ON DELETE CASCADE;
 
 -- ============================================
 -- 9. HOME

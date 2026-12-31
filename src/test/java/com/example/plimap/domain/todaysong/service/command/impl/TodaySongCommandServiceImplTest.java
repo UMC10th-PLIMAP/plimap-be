@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.member.service.command.MemberInteractionLock;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
 import com.example.plimap.domain.todaysong.entity.MoodEmoji;
 import com.example.plimap.domain.todaysong.entity.TodaySong;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -69,6 +71,12 @@ class TodaySongCommandServiceImplTest {
     @Mock
     private TodaySongViewRepository viewRepository;
 
+    @Mock
+    private MemberInteractionLock memberInteractionLock;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private TodaySongCommandServiceImpl service;
     private Track track;
 
@@ -76,7 +84,8 @@ class TodaySongCommandServiceImplTest {
     void setUp() {
         service = new TodaySongCommandServiceImpl(
                 todaySongRepository, memberCommandService, trackCommandService, Clock.fixed(NOW, ZoneOffset.UTC),
-                songQueryRepository, reactionRepository, moodEmojiRepository, viewRepository
+                songQueryRepository, reactionRepository, moodEmojiRepository, viewRepository,
+                memberInteractionLock, eventPublisher
         );
         track = Track.create("YOUTUBE", "video", "제목", "가수", null, "https://example.com/cover", null, 45_000);
     }
