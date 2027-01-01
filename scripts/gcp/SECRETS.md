@@ -113,10 +113,10 @@ Kakao와 Google에는 dev 전용 OAuth client를 사용합니다. 각 Provider C
 | `PROD_VPC_NETWORK` | `VpcNetwork` | 필수, Direct VPC egress 대상 network |
 | `PROD_VPC_SUBNET` | `VpcSubnet` | 필수, `asia-northeast3` Cloud Run 전용 subnet |
 | `PROD_PUBLIC_SMOKE_ENABLED` | `PublicSmokeEnabled` | 운영값 `true`; 재해 복구 중 DNS 미연결 시에만 일시 `false` |
-| `PROD_APP_CDS_ENABLED` | `AppCdsEnabled` | 기본 `true`; 분리 cold-start 실험은 `false` |
 | `PROD_STARTUP_MONITORING_ENABLED` | `StartupMonitoringEnabled` | 워크플로 기본 `true`; 수동 스크립트 기본 `false` |
-| `PROD_SPRING_AOT_ENABLED` | `SpringAotEnabled` | 기본 `false`; 단독 비교 및 실제 archive 사용을 검증한 AppCDS 조합 지원 |
-| `PROD_STARTUP_PROBE_POLICY` | `StartupProbePolicy` | 기본 `baseline` (5초/24회); `short` (4초/30회), `quick` (3초/40회). [전환·원복](STARTUP_EXPERIMENTS.md) |
+| `PROD_STARTUP_PROBE_POLICY` | `StartupProbePolicy` | 기본 `baseline` (5초/24회), `short` (4초/30회) 선택 가능. `quick` (3초/40회)은 AOT가 활성화된 실험 조합에 사용합니다. [전환·원복](STARTUP_EXPERIMENTS.md) |
+
+Prod 워크플로는 `baseline` 이미지의 `AppCdsEnabled`와 `SpringAotEnabled`를 각각 `false`로 전달합니다.
 
 `deploy-prod.ps1`은 다음 공개 애플리케이션 환경변수를 생성합니다.
 

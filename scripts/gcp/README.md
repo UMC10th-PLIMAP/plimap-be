@@ -16,8 +16,8 @@
 - `STARTUP_EXPERIMENTS.md`: 같은 이미지의 단독 비교, AOT+3초 및 새 이미지의 baseline·최종 조합 비교와 원복 절차입니다.
 - `set-startup-experiment.ps1`: 기대한 revision·digest에서 AppCDS·AOT·startup 검사 설정만 변경하고 다른 runtime 설정 유지·트래픽·복구를 확인합니다. `aot-quick`, `combined`, `combined-baseline` 후속 모드를 명시적으로 선택합니다.
 - `startup-experiment.ps1`, `test-startup-experiment.ps1`: 5초/24회·4초/30회·3초/40회 정책과 외부 호출 없는 전환·실패·복구 검증입니다.
-- `deploy-prod.ps1`의 `-SpringAotEnabled` 기본값은 `false`, `-StartupProbePolicy` 기본값은 `baseline`입니다. Prod 워크플로에서는 `PROD_SPRING_AOT_ENABLED`, `PROD_STARTUP_PROBE_POLICY`로 지정합니다.
-- `deploy-prod.ps1`의 `-AppCdsEnabled true|false`, `-StartupMonitoringEnabled true|false`는 env-vars-file에 명시되어 배포 시 설정이 유실되지 않습니다. AppCDS 기본값은 `true`, 수동 시작 계측 기본값은 `false`이고 Prod 워크플로에서는 두 값 모두 기본 `true`입니다. [검증·측정 절차](APPCDS.md)를 참고합니다.
+- Prod 워크플로는 `baseline` 타깃 이미지를 빌드하고 `-AppCdsEnabled false`와 `-SpringAotEnabled false`를 전달합니다. 시작 계측과 검사는 `PROD_STARTUP_MONITORING_ENABLED`와 `PROD_STARTUP_PROBE_POLICY`로 설정합니다.
+- 수동 `deploy-prod.ps1`의 기본값은 `-AppCdsEnabled true`, `-SpringAotEnabled false`, `-StartupMonitoringEnabled false`, `-StartupProbePolicy baseline`입니다. `baseline` 타깃 이미지를 수동 배포할 때는 두 최적화를 `false`로 명시합니다. [검증·측정 절차](APPCDS.md)를 참고합니다.
 - `configure-prod-5xx-discord-alert.ps1`: Prod 애플리케이션 5xx 로그를 Discord로 전달하는 Logging Sink, Pub/Sub, Cloud Run Function과 Eventarc를 구성합니다. 기본 실행은 plan-only입니다.
 - `send-prod-5xx-discord-test.ps1`: 같은 전달 경로를 확인하는 `[TEST]` 합성 로그 한 건을 기록합니다. 기본 실행은 plan-only입니다.
 - `prod-5xx-discord/`: Python Cloud Run Function 소스와 단위 테스트를 보관합니다.
@@ -116,7 +116,9 @@ Prod는 GitHub Actions의 `Deploy Prod` 워크플로 사용을 원칙으로 합�
   -DeployCommit "<40-character-commit-sha>" `
   -ProfileImageBucket "<prod-gcs-bucket>" `
   -VpcNetwork "<prod-vpc-network>" `
-  -VpcSubnet "<prod-cloud-run-subnet>"
+  -VpcSubnet "<prod-cloud-run-subnet>" `
+  -AppCdsEnabled false `
+  -SpringAotEnabled false
 ```
 
 스크립트는 다음 순서로 동작합니다.
