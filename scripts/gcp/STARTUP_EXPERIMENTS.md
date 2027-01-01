@@ -2,7 +2,7 @@
 
 ## 무엇을 비교하는가
 
-한 번의 코드 릴리스로 두 실험을 준비하되, **같은 이미지에서 설정을 하나씩 바꿔 비교**합니다. 설정 변경 시 Cloud Run revision은 새로 만들어집니다. 이미지 재빌드는 필요하지 않습니다.
+이 절차는 AppCDS archive와 Spring AOT 생성물을 포함하는 실험용 `runtime` 타깃 이미지에 적용합니다. Dev와 Prod 일상 배포는 `baseline` 타깃을 사용합니다. 실험에서는 **같은 `runtime` 이미지에서 설정을 하나씩 바꿔 비교**합니다. 설정 변경 시 Cloud Run revision이 새로 만들어집니다.
 
 | 모드 | AppCDS | Spring AOT | startup 검사 | 확인할 가설 |
 | --- | --- | --- | --- | --- |
@@ -25,26 +25,18 @@ startup 변경은 그림의 ⑦ 애플리케이션 초기화가 빨라지는 기
 - `quick`: `periodSeconds=3`, `failureThreshold=40`. 기존 두 정책을 보존하며 동일한 명목 기동 허용 시간 120초를 유지합니다. 간격만 3초로 바꾸고 24회를 유지하면 허용 시간이 72초로 줄어 다른 실험이 됩니다.
 - readiness·liveness, CPU·메모리, 최소 인스턴스, 네트워크, 인증·공개 경로, DB 설정은 실험 전환 스크립트에서 변경하지 않습니다. health에서 DB·Redis 검사를 끄지도 않습니다.
 - 모든 비교에서 `PLIMAP_STARTUP_MONITORING_ENABLED=true`를 유지합니다. 초기 단독 비교 모드는 AppCDS OFF를 보존하고, 후속 조합 모드에서만 AppCDS·AOT를 함께 켭니다. 기본값은 기존과 동일하며 조합은 명시적으로 선택합니다.
-- 배포 입력도 위 표의 명명된 조합과 기존 AppCDS 단독 기본값(ON·AOT OFF·5초)만 허용합니다. 기존 AppCDS 단독 상태는 `baseline`으로 원복할 수 있습니다. 실험 도구가 식별·원복할 수 없는 임의의 조합은 배포 전에 거부합니다.
+- 수동 실험 배포는 위 표의 조합과 AppCDS 단독 실행(ON·AOT OFF·5초)을 허용합니다. AppCDS 단독 상태는 `baseline` 모드로 전환할 수 있습니다. 실험 도구가 식별할 수 없는 조합은 배포 전에 거부합니다.
 
 이전 AppCDS 비교 이미지에는 이번 AOT 생성물과 코드 변경이 없습니다. **이전 결과를 이번 이미지의 대조군으로 재사용하지 않고 새 baseline을 측정**합니다.
 
-## 한 번의 릴리스 준비
+## 최초 실험 revision 준비
 
-1. PR을 `develop`에 병합하고 기존 릴리스 절차로 `main`에 반영합니다. main 배포 승인은 운영자가 수행합니다.
-2. GitHub `production` Environment Variables를 다음으로 둡니다. 실제 설정값은 배포 전에 확인합니다.
-
-   | 변수 | 최초 비교 배포 값 |
-   | --- | --- |
-   | `PROD_APP_CDS_ENABLED` | `false` |
-   | `PROD_STARTUP_MONITORING_ENABLED` | `true` |
-   | `PROD_SPRING_AOT_ENABLED` | `false` |
-   | `PROD_STARTUP_PROBE_POLICY` | `baseline` |
-
+1. 실험용 `runtime` 이미지를 별도로 빌드하고 운영 승인 절차를 따릅니다.
+2. 최초 비교 배포에는 `-AppCdsEnabled false`, `-SpringAotEnabled false`, `-StartupMonitoringEnabled true`, `-StartupProbePolicy baseline`을 명시합니다.
 3. 승인된 배포 결과에서 **실제 linux/amd64 실행 image digest**와 100% 트래픽 revision을 확보합니다. OCI index digest·태그를 대신 사용하지 않습니다.
 4. 실제 로그의 `SPRING_AOT_RUNTIME enabled=false`, `APP_CDS_CONFIGURATION enabled=false`와 위 설정을 확인합니다. 배포 직후 시작은 자연 cold 표본에서 제외합니다.
 
-기본 AOT 값은 OFF, startup 정책은 baseline입니다. Dev는 기존 AppCDS 기본값과 일반 JVM 실행을 유지합니다. AOT 생성물은 prod 전용이며 AOT ON에 `dev`, `test` 또는 추가 profile을 섞으면 시작을 거부합니다.
+AOT 생성물은 `prod` 전용이며 AOT ON에 `dev`, `test` 또는 추가 profile을 섞으면 시작을 거부합니다.
 
 ## 전환과 원복
 

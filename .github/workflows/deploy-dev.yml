@@ -56,7 +56,7 @@ jobs:
         run: echo "IMAGE=asia-northeast3-docker.pkg.dev/plimap/plimap-docker/api:${DEPLOY_SHA}" >> "$GITHUB_ENV"
 
       - name: Build container image
-        run: docker build --pull --tag "$IMAGE" .
+        run: docker build --pull --target baseline --tag "$IMAGE" .
 
       - name: Push container image
         run: docker push "$IMAGE"
