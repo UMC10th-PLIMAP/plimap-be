@@ -6,6 +6,7 @@ public enum NotificationType {
     PIN_LIKED,
     PIN_SAVED,
     PIN_SAVE_MILESTONE,
+    TODAY_SONG_REACTION,
     WELCOME,
     FIRST_PIN_REMINDER,
     REPORT_RESOLVED,

@@ -10,6 +10,9 @@ import static org.mockito.Mockito.when;
 import com.example.plimap.domain.member.entity.Member;
 import com.example.plimap.domain.member.enums.MemberRole;
 import com.example.plimap.domain.member.repository.MemberRepository;
+import com.example.plimap.domain.member.service.command.MemberCommandService;
+import com.example.plimap.domain.notification.enums.NotificationCategory;
+import com.example.plimap.domain.notification.service.query.NotificationQueryService;
 import com.example.plimap.domain.todaysong.dto.request.TodaySongRequest;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.EmojiItem;
 import com.example.plimap.domain.todaysong.dto.response.TodaySongResponse.EmojiKeyword;
@@ -72,6 +75,12 @@ class TodaySongIntegrationTest {
 
     @Autowired
     private TodaySongQueryService queryService;
+
+    @Autowired
+    private NotificationQueryService notificationQueryService;
+
+    @Autowired
+    private MemberCommandService memberCommandService;
 
     @Autowired
     private MemberRepository memberRepository;
@@ -832,6 +841,73 @@ class TodaySongIntegrationTest {
         var list = queryService.getReactions(owner, songId, null, 20);
         assertThat(list.count()).isOne();
         assertThat(list.reactions()).singleElement().satisfies(item -> assertThat(item.emojiId()).isIn("heart", "fire"));
+    }
+
+    @Test
+    void 반응_교체와_재시도는_읽음과_시각을_유지하고_새_반응은_같은_알림을_갱신한다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long first = createMemberForSongFixture();
+        Long second = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(491_001L, "notice-group")).todaySongId();
+        commandService.react(first, songId, new TodaySongRequest.Reaction("heart"));
+        var firstItem = notificationQueryService.findNotifications(owner, null, 20, NotificationCategory.MAJOR)
+                .data().getFirst();
+        jdbcTemplate.update("UPDATE notification SET read_at = clock_timestamp() WHERE id = ?", firstItem.notificationId());
+
+        // when
+        commandService.react(first, songId, new TodaySongRequest.Reaction("fire"));
+        commandService.react(first, songId, new TodaySongRequest.Reaction("fire"));
+
+        // then
+        assertThat(notificationQueryService.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.todaySongId()).isEqualTo(songId);
+                    assertThat(item.albumImageUrl()).isEqualTo("https://image.example/cover.jpg");
+                    assertThat(item.notificationId()).isEqualTo(firstItem.notificationId());
+                    assertThat(item.actorCount()).isOne();
+                    assertThat(item.reactionEmojiId()).isEqualTo("fire");
+                    assertThat(item.createdAt()).isEqualTo(firstItem.createdAt());
+                    assertThat(item.read()).isTrue();
+                });
+
+        commandService.react(second, songId, new TodaySongRequest.Reaction("heart"));
+        assertThat(notificationQueryService.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.notificationId()).isEqualTo(firstItem.notificationId());
+                    assertThat(item.actorId()).isEqualTo(second);
+                    assertThat(item.actorCount()).isEqualTo(2);
+                    assertThat(item.reactionEmojiId()).isNull();
+                    assertThat(item.createdAt()).isAfter(firstItem.createdAt());
+                    assertThat(item.read()).isFalse();
+                });
+    }
+
+    @Test
+    void 보관한_곡의_알림은_유지하고_차단된_반응자는_집계에서_제외한다() {
+        // given
+        Long owner = createMemberForSongFixture();
+        Long first = createMemberForSongFixture();
+        Long second = createMemberForSongFixture();
+        Long songId = commandService.createTodaySong(owner, prepareTrack(491_002L, "notice-block")).todaySongId();
+        commandService.react(first, songId, new TodaySongRequest.Reaction("heart"));
+        commandService.react(second, songId, new TodaySongRequest.Reaction("fire"));
+
+        // when
+        commandService.archiveTodaySong(owner, songId);
+        memberCommandService.block(owner, second);
+
+        // then
+        assertThat(notificationQueryService.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.todaySongId()).isEqualTo(songId);
+                    assertThat(item.actorId()).isEqualTo(first);
+                    assertThat(item.actorCount()).isOne();
+                    assertThat(item.reactionEmojiId()).isEqualTo("heart");
+                });
+        memberCommandService.block(first, owner);
+        assertThat(notificationQueryService.findNotifications(owner, null, 20, NotificationCategory.MAJOR).data()).isEmpty();
+        assertThat(notificationQueryService.countUnread(owner)).isZero();
     }
 
     private void saveReactionInNewTransaction(Long viewer, Long songId) {

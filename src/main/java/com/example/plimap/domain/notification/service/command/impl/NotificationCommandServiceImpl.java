@@ -14,6 +14,7 @@ import com.example.plimap.domain.notification.repository.NotificationRepository;
 import com.example.plimap.domain.notification.repository.NotificationLifecycleRepository;
 import com.example.plimap.domain.notification.service.command.NotificationCommandService;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
+import com.example.plimap.domain.notification.service.command.TodaySongReactionNotificationService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
 import com.example.plimap.domain.notification.service.NotificationRetentionPolicy;
 import com.example.plimap.domain.pin.entity.Pin;
@@ -54,6 +55,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     private final NotificationLifecycleRepository lifecycle;
     private final MemberInteractionLock memberInteractionLock;
     private final NotificationTimeRepository timeRepository;
+    private final TodaySongReactionNotificationService reactionNotifications;
 
     @Override
     public void createFollowNotification(Long recipientId, Long actorId, UUID eventId) {
@@ -220,6 +222,7 @@ public class NotificationCommandServiceImpl implements NotificationCommandServic
     @Transactional
     public void deleteByMemberId(Long memberId) {
         lifecycle.removeMemberContributions(memberId);
+        reactionNotifications.removeMemberContributions(memberId);
         notificationRepository.deleteByMemberId(memberId);
     }
 

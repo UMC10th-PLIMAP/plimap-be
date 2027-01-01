@@ -37,15 +37,21 @@ public class NotificationResponse {
             @Schema(description = "관련 PIN의 장소명. 관련 PIN이 없으면 null", nullable = true)
             String placeName,
 
-            @Schema(description = "관련 PIN의 앨범 이미지. 이미지나 관련 PIN이 없으면 null", nullable = true)
+            @Schema(description = "관련 PIN 또는 오늘의 곡의 앨범 이미지. 이미지가 없거나 해당 알림 유형에서 사용하지 않으면 null", nullable = true)
             String albumImageUrl,
+
+            @Schema(description = "오늘의 곡 반응 알림의 대상 곡 ID", nullable = true)
+            Long todaySongId,
+
+            @Schema(description = "반응자가 한 명인 오늘의 곡 알림의 이모지 ID", example = "heart", nullable = true)
+            String reactionEmojiId,
 
             @Schema(example = "false")
             boolean read,
 
             Instant createdAt,
 
-            @Schema(description = "좋아요 알림의 표시 행위자 수. 기존 단일 좋아요는 1, 좋아요 이외의 유형은 null",
+            @Schema(description = "핀 좋아요 또는 오늘의 곡 반응의 표시 행위자 수. 단일 반응은 1이며 그 외 유형은 null",
                     example = "3", nullable = true)
             Integer actorCount,
 

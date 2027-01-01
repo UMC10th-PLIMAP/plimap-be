@@ -25,6 +25,18 @@ public interface NotificationPushOutboxRepository extends Repository<Notificatio
 
     @Modifying
     @Query(value = """
+            INSERT INTO notification_push_outbox
+                (recipient_id, actor_id, notification_id, type, reaction_tier, event_id, deduplication_key,
+                 available_at, expires_at, status, created_at, updated_at)
+            VALUES (:recipientId, :actorId, :notificationId, 'TODAY_SONG_REACTION', :tier, :eventId,
+                    :key, :availableAt, :expiresAt, 'PENDING', :now, :now)
+            ON CONFLICT ON CONSTRAINT uk_notification_push_outbox_dedup DO NOTHING
+            """, nativeQuery = true)
+    int insertTodaySongCandidate(Long recipientId, Long actorId, Long notificationId, int tier, UUID eventId,
+                                 String key, Instant availableAt, Instant expiresAt, Instant now);
+
+    @Modifying
+    @Query(value = """
             UPDATE notification_push_outbox
                SET notification_id = :notificationId
              WHERE deduplication_key = :key

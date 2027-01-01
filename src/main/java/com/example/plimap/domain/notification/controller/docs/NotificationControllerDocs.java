@@ -38,11 +38,12 @@ public interface NotificationControllerDocs {
                     - PIN_CREATED: 내가 팔로우한 회원이 PIN을 등록했을 때
                     - PIN_LIKED: 다른 회원이 내 PIN에 좋아요를 눌렀을 때
                     - PIN_SAVED, PIN_SAVE_MILESTONE: 첫 저장 및 누적 저장 마일스톤
+                    - TODAY_SONG_REACTION: 내 오늘의 곡에 받은 반응을 곡당 한 건으로 표시합니다.
                     - WELCOME, FIRST_PIN_REMINDER, REPORT_RESOLVED, SUSPENSION_LIFTED: 소식 알림
 
                     **알림 분류(category)**
                     - ALL: 전체 알림을 조회합니다. 기본값입니다.
-                    - MAJOR: 좋아요, 팔로우 및 저장 알림을 조회합니다.
+                    - MAJOR: 좋아요, 팔로우, 저장 및 오늘의 곡 반응 알림을 조회합니다.
                     - SERVICE: 소식 알림을 조회합니다.
                     
                     저장 및 소식 알림의 신규 생성은 배포 환경의 기능 설정에 따릅니다.
@@ -52,6 +53,8 @@ public interface NotificationControllerDocs {
 
                     **actorCount**
                     - PIN_LIKED: 좋아요 묶음에 표시되는 행위자 수를 반환하며, 기존 단일 좋아요 알림은 1을 반환합니다.
+                    - TODAY_SONG_REACTION: 유효한 반응자 수입니다. todaySongId로 내 오늘의 곡 상세를 열며,
+                      1명일 때 reactionEmojiId를 반환합니다. 보관·만료된 곡의 알림도 30일 동안 조회할 수 있습니다.
                     - 다른 유형은 null을 반환합니다.
                     - 좋아요 묶음의 actorId와 actorNickname은 가장 최근의 유효한 행위자를 나타냅니다.
                     - 행위자가 없는 알림은 actorId, actorNickname, actorProfileImageUrl이 null이고 두 팔로우 값은 false입니다.
@@ -115,6 +118,24 @@ public interface NotificationControllerDocs {
                             "read": false,
                             "createdAt": "2026-07-29T08:00:00Z",
                             "actorCount": null,
+                            "saveCount": null
+                          },
+                          {
+                            "notificationId": 4,
+                            "type": "TODAY_SONG_REACTION",
+                            "actorId": 5,
+                            "actorNickname": "민지",
+                            "actorProfileImageUrl": null,
+                            "isFollowing": false,
+                            "isFollowingViewer": false,
+                            "pinId": null,
+                            "placeName": null,
+                            "albumImageUrl": "https://example.com/cover.jpg",
+                            "todaySongId": 123,
+                            "reactionEmojiId": "heart",
+                            "read": false,
+                            "createdAt": "2026-07-29T07:00:00Z",
+                            "actorCount": 1,
                             "saveCount": null
                           }
                         ],
@@ -261,15 +282,16 @@ public interface NotificationControllerDocs {
             **알림 수신 설정 항목**
             - likeAndSaveEnabled: 좋아요 및 저장 알림 수신 설정입니다.
             - followEnabled: 팔로우 알림 수신 설정입니다.
+            - todaySongReactionEnabled: 오늘의 곡 반응 알림 수신 설정입니다.
 
-            두 설정의 기본값은 true입니다.
+            각 설정의 기본값은 true입니다.
             알림 수신 설정은 OS 알림 권한과 별도로 관리합니다.
             설정을 OFF로 변경하더라도 인앱 알림 및 SSE는 유지됩니다.
             필수 푸시 알림은 수신 설정의 적용 대상에서 제외합니다.
             """)
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
-                    {"isSuccess":true,"code":"NOTIFICATION_SETTINGS_RETRIEVED_SUCCESS","message":"알림 설정을 조회했습니다.","result":{"likeAndSaveEnabled":true,"followEnabled":true}}
+                    {"isSuccess":true,"code":"NOTIFICATION_SETTINGS_RETRIEVED_SUCCESS","message":"알림 설정을 조회했습니다.","result":{"likeAndSaveEnabled":true,"followEnabled":true,"todaySongReactionEnabled":true}}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorApiResponse.class), examples = @ExampleObject(name = "COMMON_401_UNAUTHORIZED", value = CommonSwaggerErrorExamples.UNAUTHORIZED))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorApiResponse.class), examples = {
@@ -294,7 +316,7 @@ public interface NotificationControllerDocs {
             """)
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true, content = @Content(examples = @ExampleObject(value = """
-                    {"isSuccess":true,"code":"NOTIFICATION_SETTINGS_UPDATED_SUCCESS","message":"알림 설정을 변경했습니다.","result":{"likeAndSaveEnabled":false,"followEnabled":true}}
+                    {"isSuccess":true,"code":"NOTIFICATION_SETTINGS_UPDATED_SUCCESS","message":"알림 설정을 변경했습니다.","result":{"likeAndSaveEnabled":false,"followEnabled":true,"todaySongReactionEnabled":true}}
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorApiResponse.class), examples = {
                     @ExampleObject(name = "COMMON_400_VALIDATION_FAILED_EMPTY", value = NotificationSwaggerErrorExamples.SETTINGS_EMPTY),

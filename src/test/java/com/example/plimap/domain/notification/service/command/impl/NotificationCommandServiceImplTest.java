@@ -7,6 +7,7 @@ import com.example.plimap.domain.notification.entity.Notification;
 import com.example.plimap.domain.notification.enums.NotificationType;
 import com.example.plimap.domain.notification.repository.NotificationRepository;
 import com.example.plimap.domain.notification.service.command.NotificationPushOutboxService;
+import com.example.plimap.domain.notification.service.command.TodaySongReactionNotificationService;
 import com.example.plimap.domain.notification.sse.NotificationEmitterRegistry;
 import com.example.plimap.domain.pin.entity.Pin;
 import com.example.plimap.domain.pin.service.query.PinQueryService;
@@ -42,6 +43,8 @@ class NotificationCommandServiceImplTest {
     private final NotificationEmitterRegistry notificationEmitterRegistry = mock(NotificationEmitterRegistry.class);
     private final ProfileImageStorage profileImageStorage = mock(ProfileImageStorage.class);
     private final NotificationLifecycleRepository lifecycle = mock(NotificationLifecycleRepository.class);
+    private final TodaySongReactionNotificationService reactionNotifications =
+            mock(TodaySongReactionNotificationService.class);
     private final com.example.plimap.domain.notification.repository.NotificationTimeRepository timeRepository =
             mock(com.example.plimap.domain.notification.repository.NotificationTimeRepository.class);
 
@@ -51,7 +54,8 @@ class NotificationCommandServiceImplTest {
     }
     private final NotificationCommandServiceImpl notificationCommandService = new NotificationCommandServiceImpl(
             notificationRepository, memberQueryService, pinQueryService, notificationEmitterRegistry, profileImageStorage,
-            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class), timeRepository);
+            mock(NotificationPushOutboxService.class), lifecycle, mock(MemberInteractionLock.class), timeRepository,
+            reactionNotifications);
 
     @Test
     void 팔로우_알림을_생성하고_실시간으로_푸시한다() {
@@ -216,7 +220,9 @@ class NotificationCommandServiceImplTest {
         notificationCommandService.deleteByMemberId(1L);
 
         // then
-        verify(notificationRepository).deleteByMemberId(1L);
+        var cleanup = org.mockito.Mockito.inOrder(reactionNotifications, notificationRepository);
+        cleanup.verify(reactionNotifications).removeMemberContributions(1L);
+        cleanup.verify(notificationRepository).deleteByMemberId(1L);
     }
 
     private Notification persisted(Notification notification) {

@@ -1,5 +1,6 @@
 package com.example.plimap.domain.notification.repository;
 
+import com.example.plimap.global.visibility.Visibility;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -63,11 +64,28 @@ public class NotificationPushDeliveryRepository {
                 """).param("id", id).param("lease", lease).query(Boolean.class).single();
     }
 
+    // 발송 단계와 본문의 표시 대상·인원을 한 조회에서 판정한다.
+    private static final String TODAY_SONG_CONTENT = """
+            LEFT JOIN LATERAL (
+                SELECT n.today_song_id, visible.member_id, visible.nickname, visible.actor_count
+                FROM notification n
+                JOIN today_song song ON song.id = n.today_song_id AND song.member_id = o.recipient_id
+                JOIN LATERAL (
+            """ + TodaySongReactionSummarySql.visibleReactions("song.id", "o.recipient_id") + """
+                  AND (o.reaction_tier > 1 OR r.member_id = o.actor_id)
+            """ + TodaySongReactionSummarySql.LATEST_REACTOR + """
+                ) visible ON visible.actor_count >= o.reaction_tier
+                WHERE o.type = 'TODAY_SONG_REACTION' AND n.id = o.notification_id
+                  AND n.recipient_id = o.recipient_id AND n.withdrawn_at IS NULL AND song.deleted_at IS NULL
+            ) reaction ON TRUE
+            """;
+
     private static final String ELIGIBLE_ACTIVITY = """
-            (o.type = 'PIN_SAVE_MILESTONE' OR (actor.status = 'ACTIVE' AND actor.deleted_at IS NULL))
+            (o.type IN ('PIN_SAVE_MILESTONE','TODAY_SONG_REACTION') OR (actor.status = 'ACTIVE' AND actor.deleted_at IS NULL))
             AND NOT EXISTS (SELECT 1 FROM notification_settings settings WHERE settings.member_id = o.recipient_id
                 AND ((o.type IN ('PIN_LIKED','PIN_SAVED','PIN_SAVE_MILESTONE') AND NOT settings.like_and_save_enabled)
-                    OR (o.type = 'FOLLOW' AND NOT settings.follow_enabled)))
+                    OR (o.type = 'FOLLOW' AND NOT settings.follow_enabled)
+                    OR (o.type = 'TODAY_SONG_REACTION' AND NOT settings.today_song_reaction_enabled)))
             AND NOT EXISTS (SELECT 1 FROM member_block b
                 WHERE (b.blocker_id, b.blocked_id) IN
                       ((o.recipient_id, o.actor_id), (o.actor_id, o.recipient_id)))
@@ -88,6 +106,7 @@ public class NotificationPushDeliveryRepository {
                            OR (o.type = 'PIN_SAVED' AND m.step = 1 AND EXISTS (
                                SELECT 1 FROM place_bookmark b
                                WHERE b.place_id = s.id AND b.member_id = o.actor_id)))))
+                OR (o.type = 'TODAY_SONG_REACTION' AND reaction.today_song_id IS NOT NULL)
             )
             """;
 
@@ -97,6 +116,7 @@ public class NotificationPushDeliveryRepository {
                     SELECT 1 FROM notification_push_outbox o
                     JOIN member receiver ON receiver.id = o.recipient_id
                     LEFT JOIN member actor ON actor.id = o.actor_id
+                """ + TODAY_SONG_CONTENT + """
                     WHERE o.id = :id AND o.status = 'PENDING' AND o.admission_block_reason IS NULL
                       AND o.digest_parent_id IS NULL AND o.expires_at > :now
                       AND receiver.deleted_at IS NULL
@@ -109,7 +129,7 @@ public class NotificationPushDeliveryRepository {
                               AND (o.type = 'NIGHT_DIGEST' OR (
                 """ + ELIGIBLE_ACTIVITY + ")))))")
                 .param("id", id).param("now", now.atOffset(ZoneOffset.UTC))
-                .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
+                .param("threshold", Visibility.REPORT_HIDE_THRESHOLD)
                 .query(Boolean.class).single();
     }
 
@@ -117,10 +137,13 @@ public class NotificationPushDeliveryRepository {
         return jdbc.sql("""
                 WITH eligible AS (
                     SELECT DISTINCT ON (o.type, CASE WHEN o.type = 'PIN_LIKED' THEN o.pin_id ELSE o.notification_id END)
-                        o.type, o.pin_id, o.actor_id, o.notification_id, actor.nickname, n.save_count, o.created_at, o.id
+                        o.type, o.pin_id, COALESCE(reaction.member_id, o.actor_id) AS actor_id, o.notification_id,
+                        COALESCE(reaction.nickname, actor.nickname) AS nickname,
+                        n.save_count, reaction.today_song_id, o.reaction_tier, reaction.actor_count, o.created_at, o.id
                     FROM notification_push_outbox o
                     LEFT JOIN member actor ON actor.id = o.actor_id
                     JOIN notification n ON n.id = o.notification_id AND n.recipient_id = o.recipient_id AND n.type = o.type
+                """ + TODAY_SONG_CONTENT + """
                     WHERE o.digest_parent_id = :parent AND o.recipient_id = :member
                       AND o.status = 'PENDING' AND o.expires_at > :now
                       AND n.read_at IS NULL AND n.withdrawn_at IS NULL AND n.created_at > :cutoff
@@ -132,13 +155,16 @@ public class NotificationPushDeliveryRepository {
                 SELECT *, count(*) OVER () AS item_count FROM eligible ORDER BY created_at DESC, id DESC LIMIT 1
                 """).param("parent", parentId).param("member", memberId)
                 .param("now", now.atOffset(ZoneOffset.UTC)).param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
-                .param("threshold", com.example.plimap.global.visibility.Visibility.REPORT_HIDE_THRESHOLD)
+                .param("threshold", Visibility.REPORT_HIDE_THRESHOLD)
                 .query((rs, row) -> {
                     long count = rs.getLong("item_count");
-                    return count > 1 ? new PushContent("NIGHT_DIGEST", null, null, null, null, count, null)
+                    return count > 1 ? new PushContent("NIGHT_DIGEST", null, null, null, null, count, null, null, null)
                             : new PushContent(rs.getString("type"), rs.getObject("pin_id", Long.class),
                                     rs.getObject("actor_id", Long.class), rs.getLong("notification_id"),
-                                    rs.getString("nickname"), count, rs.getObject("save_count", Integer.class));
+                                    rs.getString("nickname"),
+                                    rs.getObject("reaction_tier") == null ? count : rs.getLong("actor_count"),
+                                    rs.getObject("save_count", Integer.class),
+                                    rs.getObject("today_song_id", Long.class), rs.getObject("reaction_tier", Integer.class));
                 }).optional();
     }
 
@@ -185,11 +211,13 @@ public class NotificationPushDeliveryRepository {
     public Optional<Attempt> findAttempt(Long outboxId, Long deliveryId) {
         return jdbc.sql("""
                 SELECT d.token, p.session_id, p.registration_version, p.attempts + 1 AS attempt,
-                       o.type, o.pin_id, o.actor_id, o.notification_id, o.id AS outbox_id, actor.nickname,
-                       milestone.step AS save_count
+                       o.type, o.pin_id, COALESCE(reaction.member_id, o.actor_id) AS actor_id,
+                       o.notification_id, o.id AS outbox_id, COALESCE(reaction.nickname, actor.nickname) AS nickname,
+                       milestone.step AS save_count, reaction.today_song_id, o.reaction_tier, reaction.actor_count
                 FROM notification_push_delivery p
                 JOIN notification_push_outbox o ON o.id = p.outbox_id
                 LEFT JOIN member actor ON actor.id = o.actor_id
+                """ + TODAY_SONG_CONTENT + """
                 LEFT JOIN pin_save_milestone milestone ON milestone.event_id = o.event_id AND o.type = 'PIN_SAVE_MILESTONE'
                 JOIN device_token d ON d.fcm_session_id = p.session_id
                   AND d.member_id = o.recipient_id AND d.registration_version = p.registration_version
@@ -197,14 +225,17 @@ public class NotificationPushDeliveryRepository {
                 WHERE p.id = :delivery AND o.id = :outbox AND p.status IN ('PENDING','RETRY')
                   AND p.attempts < 3 AND p.next_attempt_at <= clock_timestamp()
                   AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
+                  AND (o.type <> 'TODAY_SONG_REACTION' OR reaction.today_song_id IS NOT NULL)
                 """).param("delivery", deliveryId).param("outbox", outboxId)
+                .param("threshold", Visibility.REPORT_HIDE_THRESHOLD)
                 .query((rs, row) -> new Attempt(rs.getString("token"), rs.getObject("session_id", UUID.class),
                         rs.getObject("registration_version", UUID.class), rs.getInt("attempt"),
                         rs.getString("type"), rs.getObject("pin_id", Long.class), rs.getLong("actor_id"),
                         rs.getObject("notification_id", Long.class), rs.getLong("outbox_id"))
                         .withContent(new PushContent(rs.getString("type"), rs.getObject("pin_id", Long.class),
                                 rs.getObject("actor_id", Long.class), rs.getObject("notification_id", Long.class),
-                                rs.getString("nickname"), 0, rs.getObject("save_count", Integer.class)), null)).optional();
+                                rs.getString("nickname"), rs.getLong("actor_count"), rs.getObject("save_count", Integer.class),
+                                rs.getObject("today_song_id", Long.class), rs.getObject("reaction_tier", Integer.class)), null)).optional();
     }
 
     public void markSending(Long deliveryId) {
@@ -277,7 +308,7 @@ public class NotificationPushDeliveryRepository {
     }
 
     public record PushContent(String type, Long pinId, Long actorId, Long notificationId,
-                              String nickname, long count, Integer saveCount) {}
+                              String nickname, long count, Integer saveCount, Long todaySongId, Integer reactionTier) {}
 
     // 토큰이 자동 생성된 toString()에 포함되지 않도록 일반 클래스를 사용한다.
     @lombok.Getter

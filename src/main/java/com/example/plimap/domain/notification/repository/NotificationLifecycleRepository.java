@@ -175,6 +175,7 @@ public class NotificationLifecycleRepository {
                 UPDATE notification SET withdrawn_at = clock_timestamp(), withdrawal_reason = 'BLOCKED',
                     group_date = NULL, updated_at = clock_timestamp()
                 WHERE (recipient_id, actor_id) IN ((:first, :second), (:second, :first))
+                  AND type <> 'TODAY_SONG_REACTION'
                   AND (group_date IS NULL OR actor_count = 0)
                 """).param("first", firstId).param("second", secondId).update();
         jdbc.sql("""
